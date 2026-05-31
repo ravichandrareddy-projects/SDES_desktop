@@ -1,0 +1,16 @@
+# PROJECT OVERVIEW
+This is SDES V3 (Strict Discipline Enforcement System), an AI-driven productivity operating system and application blocker.
+- **Frontend Stack:** React, TypeScript, Vite, Tailwind CSS (Glassmorphic dark UI), Radix UI.
+- **Backend Stack:** Tauri v2, Rust.
+- **Database:** Local SQLite via `rusqlite` crate.
+- **Target OS:** Windows 10/11 native APIs.
+
+# RUST & TAURI BACKEND RULES
+1. **Architecture:** All backend logic lives in `src-tauri/src/`. Never write Node.js or Python backend code; this is strictly a Rust application.
+2. **Database (Phase 1):** Use `rusqlite`. The database must be stored locally in the `%APPDATA%/Roaming/SDES_V3/` directory. Do not use cloud databases.
+3. **OS Interaction (Phase 2):** Use the `winreg` crate to read Windows Registries and the `sysinfo` crate for process monitoring. Do not use generic cross-platform fallbacks if a native Windows API exists.
+4. **IPC Commands:** Every backend action must be wrapped in a `#[tauri::command]` so the React frontend can call it asynchronously. Always return `Result<T, String>` for error handling across the bridge.
+5. **No Placeholders:** Write complete, production-ready Rust code. Do not leave "TODO" comments for critical system discovery logic.
+
+# FRONTEND RULES
+1. The UI is already built. Focus purely on connecting the frontend `invoke()` calls to the Rust backend.

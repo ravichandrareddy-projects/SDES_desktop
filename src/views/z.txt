@@ -1,0 +1,981 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Bell,
+  Settings,
+  ChevronDown,
+  Calendar,
+  Activity,
+  Shield,
+  LayoutDashboard,
+  Clock,
+  History,
+  BarChart2,
+  AppWindow,
+  Zap,
+  Play,
+  Pause,
+  Code2,
+  Chrome,
+  Youtube,
+  FolderOpen,
+  AlertTriangle,
+  XCircle,
+  CheckCircle,
+  Circle,
+  Star,
+  ArrowRight,
+  Cpu,
+  HardDrive,
+  MemoryStick,
+  Timer,
+  ChevronRight,
+  Ban,
+  Coffee,
+} from "lucide-react";
+
+/* ─────────────────────────────────────────
+   SVG RING COMPONENT
+───────────────────────────────────────── */
+interface RingProps {
+  pct: number;
+  size: number;
+  stroke: number;
+  color: string;
+  glow?: string;
+  bg?: string;
+  children?: React.ReactNode;
+  animate?: boolean;
+}
+
+function Ring({ pct, size, stroke, color, glow, bg = "#0f172a55", children, animate = true }: RingProps) {
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const dash = (pct / 100) * circ;
+  const [animDash, setAnimDash] = useState(0);
+
+  useEffect(() => {
+    if (!animate) { setAnimDash(dash); return; }
+    const t = setTimeout(() => setAnimDash(dash), 120);
+    return () => clearTimeout(t);
+  }, [dash, animate]);
+
+  return (
+    <svg width={size} height={size} className="block" style={{ filter: glow ? `drop-shadow(0 0 8px ${glow})` : undefined }}>
+      <defs>
+        <linearGradient id={`grad-${color.replace('#','')}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={color} stopOpacity="1" />
+          <stop offset="100%" stopColor={color === '#06b6d4' ? '#a855f7' : color} stopOpacity="1" />
+        </linearGradient>
+      </defs>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={bg} strokeWidth={stroke} />
+      <circle
+        cx={size / 2} cy={size / 2} r={r}
+        fill="none"
+        stroke={`url(#grad-${color.replace('#','')})`}
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${animDash} ${circ}`}
+        strokeDashoffset={0}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{ transition: "stroke-dasharray 1.2s cubic-bezier(.4,0,.2,1)" }}
+      />
+      {children && (
+        <foreignObject x={stroke} y={stroke} width={size - stroke * 2} height={size - stroke * 2}>
+          <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {children}
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+/* ─────────────────────────────────────────
+   MINI HEALTH RING
+───────────────────────────────────────── */
+function HealthRing({ pct, label, color }: { pct: number; label: string; color: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <Ring pct={pct} size={72} stroke={6} color={color} glow={color} bg="#1e293b">
+        <span style={{ color, fontFamily: "'Orbitron', monospace", fontSize: 13, fontWeight: 700 }}>{pct}%</span>
+      </Ring>
+      <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "'Rajdhani', sans-serif" }}>{label}</span>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   ANIMATED LINE CHART (SVG)
+───────────────────────────────────────── */
+function MiniLineChart() {
+  const points = [62, 70, 55, 80, 75, 90, 85, 78, 88, 95];
+  const w = 260, h = 80;
+  const minV = Math.min(...points), maxV = Math.max(...points);
+  const toX = (i: number) => (i / (points.length - 1)) * w;
+  const toY = (v: number) => h - ((v - minV) / (maxV - minV)) * (h - 10) - 5;
+  const path = points.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" ");
+  const area = path + ` L${w},${h} L0,${h} Z`;
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+      <defs>
+        <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.02" />
+        </linearGradient>
+        <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#a855f7" />
+          <stop offset="100%" stopColor="#06b6d4" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill="url(#chartGrad)" />
+      <path d={path} fill="none" stroke="url(#lineGrad)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((v, i) => (
+        <circle key={i} cx={toX(i)} cy={toY(v)} r={i === points.length - 1 ? 4 : 3}
+          fill={i === points.length - 1 ? "#06b6d4" : "#a855f7"}
+          style={{ filter: "drop-shadow(0 0 4px #06b6d4)" }}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/* ─────────────────────────────────────────
+   GLASS PANEL
+───────────────────────────────────────── */
+function Glass({ children, className = "", style = {} }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
+  return (
+    <div
+      className={`rounded-2xl border border-white/10 ${className}`}
+      style={{
+        background: "rgba(8,15,35,0.55)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
+        boxShadow: "0 4px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.07)",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   ANIMATED FADE-IN
+───────────────────────────────────────── */
+function FadeIn({ children, delay = 0, className = "" }: { children: React.ReactNode; delay?: number; className?: string }) {
+  const [vis, setVis] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setVis(true), delay);
+    return () => clearTimeout(t);
+  }, [delay]);
+
+  return (
+    <div
+      className={className}
+      style={{
+        opacity: vis ? 1 : 0,
+        transform: vis ? "translateY(0)" : "translateY(18px)",
+        transition: "opacity 0.6s ease, transform 0.6s ease",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   PULSING DOT
+───────────────────────────────────────── */
+function PulseDot({ color = "#22c55e" }: { color?: string }) {
+  return (
+    <span style={{ display: "inline-block", position: "relative", width: 10, height: 10 }}>
+      <span style={{ display: "block", width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: `0 0 6px ${color}` }} />
+      <span style={{
+        position: "absolute", inset: 0, borderRadius: "50%", background: color, opacity: 0.4,
+        animation: "ping 1.4s cubic-bezier(0,0,0.2,1) infinite",
+      }} />
+    </span>
+  );
+}
+
+/* ─────────────────────────────────────────
+   LIVE TIMER HOOK
+───────────────────────────────────────── */
+function useLiveTimer(init = 6141) {
+  const [secs, setSecs] = useState(init);
+  useEffect(() => {
+    const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const h = Math.floor(secs / 3600).toString().padStart(2, "0");
+  const m = Math.floor((secs % 3600) / 60).toString().padStart(2, "0");
+  const s = (secs % 60).toString().padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+/* ─────────────────────────────────────────
+   MAIN COMPONENT
+───────────────────────────────────────── */
+export default function HomeView() {
+  const sessionTime = useLiveTimer(6141);
+  const breakTime = useLiveTimer(1059);
+  const [paused, setPaused] = useState(false);
+  const [activeNav, setActiveNav] = useState("Dashboard");
+
+  const navItems = [
+    { icon: LayoutDashboard, label: "Dashboard" },
+    { icon: Calendar, label: "Schedule" },
+    { icon: History, label: "Focus History" },
+    { icon: BarChart2, label: "Reports" },
+    { icon: AppWindow, label: "Applications" },
+    { icon: Shield, label: "Enforcement" },
+    { icon: Settings, label: "Settings" },
+  ];
+
+  const sessionItems = [
+    { icon: Code2, color: "#007acc", label: "VS Code", sub: "C:\\Python\\Projects" },
+    { icon: Chrome, color: "#4285f4", label: "Google Chrome", sub: "GeeksforGeeks – Python" },
+    { icon: Youtube, color: "#ff0000", label: "YouTube", sub: "Python Tutorial – Mosh" },
+    { icon: FolderOpen, color: "#fbbf24", label: "File Explorer", sub: "C:\\Python\\Notes" },
+  ];
+
+  const schedule = [
+    { time: "09:00 AM – 11:00 AM", task: "Python Programming", remaining: "01:42:21", status: "current" },
+    { time: "11:00 AM – 01:00 PM", task: "DSA – Arrays & Strings", remaining: "", status: "next" },
+    { time: "01:00 PM – 02:00 PM", task: "Lunch Break", remaining: "", status: "upcoming" },
+    { time: "02:00 PM – 04:00 PM", task: "Machine Learning Basics", remaining: "", status: "upcoming" },
+  ];
+
+  const enforcementLog = [
+    { type: "blocked", label: "Blocked", site: "gaming-video.com", time: "10:24 AM" },
+    { type: "terminated", label: "Terminated", site: "Discord.exe", time: "10:18 AM" },
+    { type: "warning", label: "Warning", site: "YouTube – Entertainment", time: "09:57 AM" },
+    { type: "blocked", label: "Blocked", site: "instagram.com", time: "09:43 AM" },
+    { type: "blocked", label: "Blocked", site: "reddit.com", time: "09:21 AM" },
+  ];
+
+  const resources = [
+    { icon: Code2, color: "#007acc", label: "VS Code" },
+    { icon: Activity, color: "#f97316", label: "Jupyter" },
+    { icon: BarChart2, color: "#a855f7", label: "PyCharm" },
+    { icon: Zap, color: "#22c55e", label: "Anaconda" },
+  ];
+
+  const missions = [
+    { label: "Python Programming", done: true },
+    { label: "DSA – Arrays & Strings", done: true },
+    { label: "Machine Learning Basics", done: false },
+  ];
+
+  const timerPct = (6141 / 7200) * 100;
+
+  return (
+    <>
+      {/* ── GOOGLE FONTS ── */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap');
+
+        @keyframes ping {
+          75%, 100% { transform: scale(2); opacity: 0; }
+        }
+        @keyframes aurora-pulse {
+          0%, 100% { opacity: 0.7; }
+          50% { opacity: 1; }
+        }
+        @keyframes rotate-ring {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @keyframes glow-pulse {
+          0%, 100% { box-shadow: 0 0 20px #06b6d455, 0 0 40px #06b6d422; }
+          50% { box-shadow: 0 0 30px #06b6d488, 0 0 60px #a855f744; }
+        }
+        @keyframes text-glow {
+          0%, 100% { text-shadow: 0 0 10px #06b6d4, 0 0 20px #06b6d466; }
+          50% { text-shadow: 0 0 20px #06b6d4, 0 0 40px #a855f766, 0 0 60px #06b6d433; }
+        }
+        @keyframes scan-line {
+          0% { transform: translateY(-100%); }
+          100% { transform: translateY(100vh); }
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+          --cyan: #06b6d4;
+          --purple: #a855f7;
+          --green: #22c55e;
+          --amber: #f59e0b;
+          --red: #ef4444;
+          --panel-bg: rgba(8,15,35,0.55);
+          --border: rgba(255,255,255,0.08);
+        }
+
+        body { overflow: hidden; }
+
+        .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #06b6d433; border-radius: 2px; }
+
+        .nav-item:hover { background: rgba(6,182,212,0.1); }
+        .nav-item.active { background: rgba(6,182,212,0.15); border-left: 2px solid #06b6d4; }
+
+        .glow-cyan { animation: glow-pulse 2.5s ease-in-out infinite; }
+        .timer-glow { animation: text-glow 2s ease-in-out infinite; }
+
+        .enforce-row:hover { background: rgba(255,255,255,0.04); }
+        .resource-card:hover { background: rgba(6,182,212,0.12); border-color: rgba(6,182,212,0.4); transform: translateY(-2px); }
+        .resource-card { transition: all 0.2s ease; }
+
+        .outer-ring {
+          position: absolute; inset: -8px; border-radius: 50%;
+          border: 1px solid rgba(6,182,212,0.2);
+          animation: rotate-ring 12s linear infinite;
+        }
+        .outer-ring::before {
+          content: ''; position: absolute; top: 4px; left: 50%; width: 6px; height: 6px;
+          background: #06b6d4; border-radius: 50%; transform: translateX(-50%);
+          box-shadow: 0 0 8px #06b6d4;
+        }
+      `}</style>
+
+      {/* ── ROOT WRAPPER ── */}
+      <div
+        style={{
+          width: "100vw",
+          height: "100vh",
+          overflow: "hidden",
+          fontFamily: "'Rajdhani', sans-serif",
+          position: "relative",
+          background: "#030712",
+        }}
+      >
+        {/* ── AURORA BACKGROUND ── */}
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 0,
+          backgroundImage: `url('/background.png')`,
+          backgroundSize: "cover",
+          backgroundPosition: "center top",
+          opacity: 0.55,
+          animation: "aurora-pulse 8s ease-in-out infinite",
+        }} />
+
+        {/* Gradient overlay for readability */}
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 1,
+          background: "linear-gradient(135deg, rgba(3,7,18,0.82) 0%, rgba(5,10,25,0.65) 50%, rgba(3,7,18,0.82) 100%)",
+        }} />
+
+        {/* Subtle scan line */}
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none", overflow: "hidden",
+        }}>
+          <div style={{
+            position: "absolute", width: "100%", height: 1,
+            background: "linear-gradient(90deg, transparent, rgba(6,182,212,0.08), transparent)",
+            animation: "scan-line 8s linear infinite",
+          }} />
+        </div>
+
+        {/* ── MAIN LAYOUT ── */}
+        <div style={{ position: "relative", zIndex: 3, display: "flex", flexDirection: "column", height: "100vh" }}>
+
+          {/* ══════════════════════════════════
+              TITLE BAR
+          ══════════════════════════════════ */}
+          <div style={{
+            display: "flex", alignItems: "center", padding: "0 16px",
+            height: 40, background: "rgba(3,7,18,0.7)", borderBottom: "1px solid rgba(255,255,255,0.06)",
+            flexShrink: 0,
+          }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {["#ef4444", "#fbbf24", "#22c55e"].map((c, i) => (
+                <div key={i} style={{ width: 12, height: 12, borderRadius: "50%", background: c, opacity: 0.8 }} />
+              ))}
+            </div>
+            <div style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 24 }}>
+              {/* Active Mode */}
+              <Glass className="px-4 py-1" style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(6,182,212,0.08)" }}>
+                <Activity size={12} color="#06b6d4" />
+                <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.12em", fontFamily: "'Rajdhani', sans-serif" }}>ACTIVE MODE</span>
+                <span style={{ color: "#06b6d4", fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", fontFamily: "'Orbitron', monospace" }}>DEEP FOCUS</span>
+              </Glass>
+              {/* Session Time */}
+              <Glass className="px-4 py-1" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Clock size={12} color="#a855f7" />
+                <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.1em" }}>SESSION TIME</span>
+                <span style={{ color: "#fff", fontSize: 11, fontFamily: "'Share Tech Mono', monospace", fontWeight: 700 }}>{sessionTime}</span>
+              </Glass>
+              {/* Break */}
+              <Glass className="px-4 py-1" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Coffee size={12} color="#f59e0b" />
+                <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.1em" }}>BREAK IN</span>
+                <span style={{ color: "#f59e0b", fontSize: 11, fontFamily: "'Share Tech Mono', monospace", fontWeight: 700 }}>{breakTime}</span>
+              </Glass>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <button style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", padding: 4, borderRadius: 6 }}>
+                <Bell size={16} />
+              </button>
+              <button style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", padding: 4, borderRadius: 6 }}>
+                <Settings size={16} />
+              </button>
+              <Glass className="px-3 py-1" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ width: 24, height: 24, borderRadius: "50%", background: "linear-gradient(135deg, #06b6d4, #a855f7)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>V</div>
+                <div>
+                  <div style={{ color: "#64748b", fontSize: 9, letterSpacing: "0.1em" }}>Welcome back,</div>
+                  <div style={{ color: "#fff", fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", fontFamily: "'Orbitron', monospace" }}>VALTOOY</div>
+                </div>
+                <ChevronDown size={12} color="#64748b" />
+              </Glass>
+            </div>
+          </div>
+
+          {/* ══════════════════════════════════
+              BODY (SIDEBAR + CONTENT)
+          ══════════════════════════════════ */}
+          <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
+
+            {/* ── SIDEBAR ── */}
+            <div style={{
+              width: 180, flexShrink: 0,
+              background: "rgba(3,7,18,0.75)",
+              borderRight: "1px solid rgba(255,255,255,0.06)",
+              display: "flex", flexDirection: "column",
+              padding: "16px 0",
+            }}>
+              {/* Logo */}
+              <div style={{ padding: "0 16px 16px", borderBottom: "1px solid rgba(255,255,255,0.06)", marginBottom: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{
+                    width: 36, height: 36, borderRadius: 10,
+                    background: "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(168,85,247,0.3))",
+                    border: "1px solid rgba(6,182,212,0.4)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    boxShadow: "0 0 16px rgba(6,182,212,0.3)",
+                  }}>
+                    <Shield size={18} color="#06b6d4" />
+                  </div>
+                  <div>
+                    <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "'Orbitron', monospace", letterSpacing: "0.05em" }}>SDES V3</div>
+                    <div style={{ color: "#06b6d4", fontSize: 10, letterSpacing: "0.1em" }}>Focus Engine</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Nav */}
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, padding: "0 8px" }}>
+                {navItems.map(({ icon: Icon, label }) => (
+                  <button
+                    key={label}
+                    className={`nav-item ${activeNav === label ? "active" : ""}`}
+                    onClick={() => setActiveNav(label)}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 10, padding: "9px 10px",
+                      borderRadius: 8, border: "none", cursor: "pointer",
+                      background: activeNav === label ? "rgba(6,182,212,0.15)" : "transparent",
+                      borderLeft: activeNav === label ? "2px solid #06b6d4" : "2px solid transparent",
+                      color: activeNav === label ? "#06b6d4" : "#64748b",
+                      fontSize: 13, fontFamily: "'Rajdhani', sans-serif", fontWeight: 600,
+                      letterSpacing: "0.04em", transition: "all 0.2s ease", textAlign: "left",
+                    }}
+                  >
+                    <Icon size={15} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Guardian */}
+              <div style={{ padding: "12px 8px 0", borderTop: "1px solid rgba(255,255,255,0.06)", marginTop: 8 }}>
+                <Glass className="p-3" style={{ background: "rgba(6,182,212,0.06)" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Shield size={14} color="#06b6d4" />
+                    <div>
+                      <div style={{ color: "#fff", fontSize: 11, fontWeight: 700, letterSpacing: "0.05em" }}>SDES Guardian</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
+                        <PulseDot color="#22c55e" />
+                        <span style={{ color: "#22c55e", fontSize: 10, letterSpacing: "0.06em" }}>Active & Protected</span>
+                      </div>
+                    </div>
+                  </div>
+                </Glass>
+                <button
+                  style={{
+                    width: "100%", marginTop: 8, padding: "9px 12px",
+                    background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(168,85,247,0.2))",
+                    border: "1px solid rgba(6,182,212,0.3)", borderRadius: 10, cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "'Rajdhani', sans-serif",
+                    letterSpacing: "0.06em",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Zap size={13} />
+                    Quick Actions
+                  </div>
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            </div>
+
+            {/* ── MAIN CONTENT ── */}
+            <div style={{ flex: 1, overflow: "hidden auto", padding: "12px 14px" }} className="scrollbar-thin">
+
+              {/* ══════ 3-COL MAIN GRID ══════ */}
+              <div style={{ display: "grid", gridTemplateColumns: "290px 1fr 290px", gap: 12 }}>
+
+                {/* ──────────────────────
+                    LEFT COLUMN
+                ────────────────────── */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+
+                  {/* FOCUS SCORE */}
+                  <FadeIn delay={100}>
+                    <Glass className="p-4">
+                      <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>FOCUS SCORE</div>
+                      <div style={{ display: "flex", justifyContent: "center", position: "relative" }}>
+                        <div style={{ position: "relative" }}>
+                          <div className="outer-ring" />
+                          <Ring pct={100} size={140} stroke={10} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)">
+                            <div style={{ textAlign: "center" }}>
+                              <div style={{
+                                color: "#fff", fontSize: 36, fontWeight: 900,
+                                fontFamily: "'Orbitron', monospace",
+                                textShadow: "0 0 20px #06b6d4",
+                              }}>100</div>
+                              <div style={{ color: "#06b6d4", fontSize: 11, letterSpacing: "0.08em", fontWeight: 600 }}>Optimal Focus</div>
+                            </div>
+                          </Ring>
+                        </div>
+                      </div>
+                      <div style={{ marginTop: 12 }}>
+                        {/* Wave SVG */}
+                        <svg viewBox="0 0 260 30" style={{ width: "100%", opacity: 0.6 }}>
+                          <path d="M0,15 Q20,5 40,15 T80,15 T120,15 T160,15 T200,15 T240,15 T260,15"
+                            fill="none" stroke="#06b6d4" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                      </div>
+                      <p style={{ color: "#64748b", fontSize: 11, textAlign: "center", marginTop: 6, letterSpacing: "0.04em" }}>
+                        Keep going! You are doing awesome.
+                      </p>
+                    </Glass>
+                  </FadeIn>
+
+                  {/* RESUME SESSION */}
+                  <FadeIn delay={200}>
+                    <Glass className="p-4">
+                      <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>RESUME PREVIOUS SESSION</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {sessionItems.map(({ icon: Icon, color, label, sub }) => (
+                          <div key={label} style={{
+                            display: "flex", alignItems: "center", gap: 10, padding: "7px 10px",
+                            borderRadius: 8, background: "rgba(255,255,255,0.03)",
+                            border: "1px solid rgba(255,255,255,0.05)",
+                            cursor: "pointer", transition: "all 0.2s",
+                          }}
+                            onMouseEnter={e => (e.currentTarget.style.background = "rgba(6,182,212,0.07)")}
+                            onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
+                          >
+                            <div style={{ width: 28, height: 28, borderRadius: 6, background: `${color}22`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              <Icon size={14} color={color} />
+                            </div>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600 }}>{label}</div>
+                              <div style={{ color: "#475569", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        className="glow-cyan"
+                        style={{
+                          width: "100%", marginTop: 14, padding: "10px 0",
+                          background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(168,85,247,0.15))",
+                          border: "1px solid rgba(6,182,212,0.4)", borderRadius: 10,
+                          color: "#06b6d4", fontSize: 13, fontWeight: 700,
+                          fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.08em",
+                          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                        }}
+                      >
+                        <Play size={13} fill="#06b6d4" />
+                        Resume Workspace
+                      </button>
+                    </Glass>
+                  </FadeIn>
+                </div>
+
+                {/* ──────────────────────
+                    CENTER COLUMN
+                ────────────────────── */}
+                <FadeIn delay={0}>
+                  <Glass style={{
+                    display: "flex", flexDirection: "column", alignItems: "center",
+                    justifyContent: "center", padding: "28px 24px",
+                    height: "100%",
+                    background: "rgba(5,12,30,0.5)",
+                    boxShadow: "0 0 60px rgba(6,182,212,0.08), 0 0 120px rgba(168,85,247,0.06), inset 0 1px 0 rgba(255,255,255,0.07)",
+                  }}>
+                    {/* Current Task Label */}
+                    <div style={{ color: "#64748b", fontSize: 11, letterSpacing: "0.2em", marginBottom: 8, fontFamily: "'Rajdhani', sans-serif" }}>CURRENT TASK</div>
+                    <div style={{
+                      color: "#fff", fontSize: 24, fontWeight: 900, textAlign: "center",
+                      fontFamily: "'Orbitron', monospace", letterSpacing: "0.06em",
+                      textShadow: "0 0 30px rgba(255,255,255,0.4)", marginBottom: 16,
+                    }}>PYTHON<br />PROGRAMMING</div>
+
+                    {/* Badge */}
+                    <div style={{
+                      padding: "4px 14px", borderRadius: 20,
+                      background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.35)",
+                      color: "#06b6d4", fontSize: 10, fontWeight: 700, letterSpacing: "0.15em",
+                      display: "flex", alignItems: "center", gap: 6, marginBottom: 24,
+                    }}>
+                      <Zap size={10} fill="#06b6d4" />
+                      DEEP WORK MODE
+                    </div>
+
+                    {/* Main Timer Ring */}
+                    <div style={{ position: "relative", marginBottom: 24 }}>
+                      {/* Outer decorative rings */}
+                      <svg width={300} height={300} style={{ position: "absolute", inset: "-20px", width: "calc(100% + 40px)", height: "calc(100% + 40px)", pointerEvents: "none" }}>
+                        <defs>
+                          <linearGradient id="outerGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.3" />
+                            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.3" />
+                          </linearGradient>
+                        </defs>
+                        <circle cx="50%" cy="50%" r="48%" fill="none" stroke="url(#outerGlow)" strokeWidth="1" strokeDasharray="4 8" />
+                      </svg>
+
+                      <Ring pct={timerPct} size={240} stroke={12} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.06)">
+                        <div style={{ textAlign: "center" }}>
+                          <div
+                            className="timer-glow"
+                            style={{
+                              color: "#fff", fontSize: 42, fontWeight: 900,
+                              fontFamily: "'Share Tech Mono', monospace",
+                              letterSpacing: "0.05em", lineHeight: 1,
+                            }}
+                          >
+                            {sessionTime}
+                          </div>
+                        </div>
+                      </Ring>
+                    </div>
+
+                    {/* Pause/Play */}
+                    <button
+                      onClick={() => setPaused(p => !p)}
+                      style={{
+                        width: 52, height: 52, borderRadius: "50%",
+                        background: "rgba(255,255,255,0.07)",
+                        border: "2px solid rgba(255,255,255,0.2)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        cursor: "pointer", transition: "all 0.2s",
+                        boxShadow: "0 0 20px rgba(6,182,212,0.2)",
+                      }}
+                      onMouseEnter={e => (e.currentTarget.style.background = "rgba(6,182,212,0.2)")}
+                      onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.07)")}
+                    >
+                      {paused ? <Play size={20} color="#fff" fill="#fff" /> : <Pause size={20} color="#fff" fill="#fff" />}
+                    </button>
+                  </Glass>
+                </FadeIn>
+
+                {/* ──────────────────────
+                    RIGHT COLUMN
+                ────────────────────── */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+
+                  {/* UPCOMING SCHEDULE */}
+                  <FadeIn delay={150}>
+                    <Glass className="p-4">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                        <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>UPCOMING SCHEDULE</div>
+                        <Calendar size={14} color="#06b6d4" />
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        {schedule.map((item, i) => (
+                          <div key={i} style={{
+                            padding: "10px 10px",
+                            borderRadius: 8,
+                            background: item.status === "current" ? "rgba(6,182,212,0.08)" : item.status === "next" ? "rgba(168,85,247,0.06)" : "transparent",
+                            borderLeft: `2px solid ${item.status === "current" ? "#06b6d4" : item.status === "next" ? "#a855f7" : "transparent"}`,
+                            marginBottom: 4,
+                          }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                              <div>
+                                {item.status === "current" && (
+                                  <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
+                                    <PulseDot color="#22c55e" />
+                                    <span style={{ color: "#22c55e", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700 }}>Current</span>
+                                  </div>
+                                )}
+                                {item.status === "next" && (
+                                  <div style={{ color: "#a855f7", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 3 }}>Next</div>
+                                )}
+                                <div style={{ color: item.status === "current" ? "#fff" : "#cbd5e1", fontSize: 13, fontWeight: 700 }}>{item.task}</div>
+                                <div style={{ color: "#475569", fontSize: 10, marginTop: 2 }}>{item.time}</div>
+                              </div>
+                              {item.remaining && (
+                                <div style={{ textAlign: "right" }}>
+                                  <div style={{ color: "#06b6d4", fontSize: 12, fontFamily: "'Share Tech Mono', monospace", fontWeight: 700 }}>{item.remaining}</div>
+                                  <div style={{ color: "#475569", fontSize: 9, letterSpacing: "0.08em" }}>remaining</div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button style={{
+                        width: "100%", marginTop: 8, padding: "8px 0",
+                        background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                        borderRadius: 8, color: "#94a3b8", fontSize: 12, fontWeight: 600,
+                        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                        fontFamily: "'Rajdhani', sans-serif",
+                      }}>
+                        View Full Schedule <ArrowRight size={12} />
+                      </button>
+                    </Glass>
+                  </FadeIn>
+
+                  {/* PC HEALTH */}
+                  <FadeIn delay={250}>
+                    <Glass className="p-4">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                          <Activity size={13} color="#06b6d4" />
+                          <span style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>PC HEALTH</span>
+                        </div>
+                        <span style={{ color: "#475569", fontSize: 10 }}>Last checked: 10 min ago</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-around", marginBottom: 14 }}>
+                        <HealthRing pct={34} label="CPU" color="#06b6d4" />
+                        <HealthRing pct={62} label="RAM" color="#a855f7" />
+                        <HealthRing pct={48} label="DISK" color="#f59e0b" />
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                          <Ring pct={100} size={72} stroke={6} color="#22c55e" glow="#22c55e" bg="#1e293b">
+                            <span style={{ color: "#22c55e", fontFamily: "'Orbitron', monospace", fontSize: 10, fontWeight: 700 }}>3h27m</span>
+                          </Ring>
+                          <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "'Rajdhani', sans-serif" }}>UPTIME</span>
+                        </div>
+                      </div>
+                      <div style={{
+                        display: "flex", alignItems: "center", justifyContent: "space-between",
+                        padding: "10px 12px", borderRadius: 8,
+                        background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)",
+                      }}>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                          <AlertTriangle size={14} color="#f59e0b" style={{ marginTop: 1, flexShrink: 0 }} />
+                          <div>
+                            <div style={{ color: "#fcd34d", fontSize: 11, fontWeight: 700 }}>High memory usage detected.</div>
+                            <div style={{ color: "#92400e", fontSize: 10 }}>Consider closing unnecessary apps.</div>
+                          </div>
+                        </div>
+                        <button style={{
+                          padding: "5px 12px", borderRadius: 6, background: "rgba(255,255,255,0.06)",
+                          border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0",
+                          fontSize: 10, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap",
+                          fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.06em",
+                        }}>
+                          Optimize Now
+                        </button>
+                      </div>
+                    </Glass>
+                  </FadeIn>
+                </div>
+              </div>
+
+              {/* ══════ 4-COL BOTTOM GRID ══════ */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginTop: 12 }}>
+
+                {/* PRODUCTIVITY TREND */}
+                <FadeIn delay={300}>
+                  <Glass className="p-4" style={{ height: "100%" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                      <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>PRODUCTIVITY TREND</div>
+                      <div style={{
+                        padding: "2px 10px", borderRadius: 6, background: "rgba(255,255,255,0.06)",
+                        border: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8", fontSize: 10,
+                        display: "flex", alignItems: "center", gap: 4, cursor: "pointer",
+                      }}>
+                        7 Days <ChevronDown size={10} />
+                      </div>
+                    </div>
+                    <div style={{ marginBottom: 8 }}>
+                      <MiniLineChart />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                      {["20 May","21 May","22 May","23 May","24 May","25 May","26 May"].map(d => (
+                        <span key={d} style={{ color: "#334155", fontSize: 8 }}>{d}</span>
+                      ))}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
+                      {[
+                        { label: "Avg Focus Score", value: "82", delta: "+12%", up: true },
+                        { label: "Total Focus Time", value: "32h 45m", delta: "+18%", up: true },
+                        { label: "Tasks Completed", value: "26", delta: "+15%", up: true },
+                        { label: "Violations", value: "3", delta: "-25%", up: false },
+                      ].map(({ label, value, delta, up }) => (
+                        <div key={label} style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
+                          <div style={{ color: "#475569", fontSize: 9, letterSpacing: "0.06em", marginBottom: 3 }}>{label}</div>
+                          <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                            <span style={{ color: "#fff", fontSize: 16, fontWeight: 700, fontFamily: "'Orbitron', monospace" }}>{value}</span>
+                            <span style={{ color: up ? "#22c55e" : "#ef4444", fontSize: 10, fontWeight: 600 }}>▲ {delta}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </Glass>
+                </FadeIn>
+
+                {/* ENFORCEMENT LOG */}
+                <FadeIn delay={350}>
+                  <Glass className="p-4" style={{ height: "100%" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                      <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>ENFORCEMENT LOG</div>
+                      <button style={{ color: "#06b6d4", fontSize: 11, fontWeight: 600, background: "none", border: "none", cursor: "pointer", fontFamily: "'Rajdhani', sans-serif" }}>View All</button>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      {enforcementLog.map((item, i) => (
+                        <div key={i} className="enforce-row" style={{
+                          display: "flex", alignItems: "center", gap: 8, padding: "8px 6px",
+                          borderRadius: 8, cursor: "pointer", transition: "all 0.2s",
+                        }}>
+                          <div style={{ flexShrink: 0 }}>
+                            {item.type === "blocked" && <XCircle size={14} color="#ef4444" />}
+                            {item.type === "terminated" && <Ban size={14} color="#ef4444" />}
+                            {item.type === "warning" && <AlertTriangle size={14} color="#f59e0b" />}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ color: item.type === "warning" ? "#fcd34d" : "#fca5a5", fontSize: 11, fontWeight: 700 }}>{item.label}</div>
+                            <div style={{ color: "#475569", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.site}</div>
+                          </div>
+                          <div style={{ color: "#334155", fontSize: 10, flexShrink: 0 }}>{item.time}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </Glass>
+                </FadeIn>
+
+                {/* RECOMMENDED RESOURCES */}
+                <FadeIn delay={400}>
+                  <Glass className="p-4" style={{ height: "100%" }}>
+                    <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>RECOMMENDED RESOURCES</div>
+                    <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+                      {["Apps", "Websites", "Videos"].map(tab => (
+                        <button key={tab} style={{
+                          padding: "4px 12px", borderRadius: 20, fontSize: 11, fontWeight: 600, cursor: "pointer",
+                          background: tab === "Apps" ? "rgba(6,182,212,0.2)" : "rgba(255,255,255,0.04)",
+                          border: tab === "Apps" ? "1px solid rgba(6,182,212,0.4)" : "1px solid rgba(255,255,255,0.08)",
+                          color: tab === "Apps" ? "#06b6d4" : "#64748b",
+                          fontFamily: "'Rajdhani', sans-serif", transition: "all 0.2s",
+                        }}>
+                          {tab}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      {resources.map(({ icon: Icon, color, label }) => (
+                        <button key={label} className="resource-card" style={{
+                          padding: "14px 10px", borderRadius: 10, cursor: "pointer",
+                          background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
+                          display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+                        }}>
+                          <div style={{ width: 36, height: 36, borderRadius: 8, background: `${color}22`, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 12px ${color}44` }}>
+                            <Icon size={18} color={color} />
+                          </div>
+                          <span style={{ color: "#cbd5e1", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em" }}>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button style={{
+                      width: "100%", marginTop: 12, padding: "8px 0",
+                      background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
+                      borderRadius: 8, color: "#94a3b8", fontSize: 11, fontWeight: 600,
+                      cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                      fontFamily: "'Rajdhani', sans-serif",
+                    }}>
+                      Explore All Resources <ChevronRight size={12} />
+                    </button>
+                  </Glass>
+                </FadeIn>
+
+                {/* TODAY'S MISSION */}
+                <FadeIn delay={450}>
+                  <Glass className="p-4" style={{ height: "100%" }}>
+                    <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>TODAY'S MISSION</div>
+                    <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+                      <div style={{ position: "relative" }}>
+                        <Ring pct={75} size={110} stroke={10} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)">
+                          <div style={{ textAlign: "center" }}>
+                            <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "'Orbitron', monospace", textShadow: "0 0 15px #06b6d4" }}>75%</div>
+                            <div style={{ color: "#64748b", fontSize: 9, letterSpacing: "0.1em" }}>COMPLETE</div>
+                          </div>
+                        </Ring>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {missions.map(({ label, done }) => (
+                        <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0" }}>
+                          {done
+                            ? <CheckCircle size={15} color="#22c55e" fill="rgba(34,197,94,0.15)" />
+                            : <Circle size={15} color="#475569" />
+                          }
+                          <span style={{ color: done ? "#94a3b8" : "#e2e8f0", fontSize: 12, fontWeight: 600, textDecoration: done ? "line-through" : "none" }}>
+                            {label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{
+                      marginTop: 14, padding: "8px 12px", borderRadius: 8,
+                      background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.2)",
+                      display: "flex", alignItems: "center", gap: 6,
+                    }}>
+                      <Star size={12} color="#fbbf24" fill="#fbbf24" />
+                      <span style={{ color: "#fcd34d", fontSize: 11, fontWeight: 600 }}>Great progress! Keep it up.</span>
+                    </div>
+                  </Glass>
+                </FadeIn>
+
+              </div>
+            </div>
+          </div>
+
+          {/* ══════════════════════════════════
+              STATUS BAR
+          ══════════════════════════════════ */}
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            padding: "0 20px", height: 28,
+            background: "rgba(3,7,18,0.85)", borderTop: "1px solid rgba(255,255,255,0.06)",
+            flexShrink: 0,
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <PulseDot color="#22c55e" />
+              <span style={{ color: "#475569", fontSize: 10, letterSpacing: "0.08em" }}>All systems operational</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <Activity size={11} color="#06b6d4" />
+              <span style={{ color: "#334155", fontSize: 10, letterSpacing: "0.04em" }}>Stay focused. Your future is being built.</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <Clock size={11} color="#475569" />
+                <span style={{ color: "#475569", fontSize: 10, fontFamily: "'Share Tech Mono', monospace" }}>10:30 AM</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <Calendar size={11} color="#475569" />
+                <span style={{ color: "#475569", fontSize: 10, fontFamily: "'Share Tech Mono', monospace" }}>26 May 2026</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </>
+  );
+}

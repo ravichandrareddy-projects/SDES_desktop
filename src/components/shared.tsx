@@ -1,0 +1,245 @@
+import { useState, useEffect } from "react";
+
+/* ─────────────────────────────────────────
+   SVG RING COMPONENT
+───────────────────────────────────────── */
+export interface RingProps {
+  pct: number;
+  size: number;
+  stroke: number;
+  color: string;
+  glow?: string;
+  bg?: string;
+  children?: React.ReactNode;
+  animate?: boolean;
+}
+
+export function Ring({ pct, size, stroke, color, glow, bg = "#0f172a55", children, animate = true }: RingProps) {
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const dash = (pct / 100) * circ;
+  const [animDash, setAnimDash] = useState(0);
+
+  useEffect(() => {
+    if (!animate) { setAnimDash(dash); return; }
+    const t = setTimeout(() => setAnimDash(dash), 120);
+    return () => clearTimeout(t);
+  }, [dash, animate]);
+
+  return (
+    <svg width={size} height={size} className="block" style={{ filter: glow ? `drop-shadow(0 0 8px ${glow})` : undefined }}>
+      <defs>
+        <linearGradient id={`grad-${color.replace("#", "")}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={color} stopOpacity="1" />
+          <stop offset="100%" stopColor={color === "#06b6d4" ? "#a855f7" : color} stopOpacity="1" />
+        </linearGradient>
+      </defs>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={bg} strokeWidth={stroke} />
+      <circle
+        cx={size / 2} cy={size / 2} r={r}
+        fill="none"
+        stroke={`url(#grad-${color.replace("#", "")})`}
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${animDash} ${circ}`}
+        strokeDashoffset={0}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{ transition: "stroke-dasharray 1.2s cubic-bezier(.4,0,.2,1)" }}
+      />
+      {children && (
+        <foreignObject x={stroke} y={stroke} width={size - stroke * 2} height={size - stroke * 2}>
+          <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {children}
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+/* ─────────────────────────────────────────
+   MINI HEALTH RING
+───────────────────────────────────────── */
+export function HealthRing({ pct, label, color }: { pct: number; label: string; color: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <Ring pct={pct} size={72} stroke={6} color={color} glow={color} bg="#1e293b">
+        <span style={{ color, fontFamily: "'Orbitron', monospace", fontSize: 13, fontWeight: 700 }}>{pct}%</span>
+      </Ring>
+      <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "'Rajdhani', sans-serif" }}>{label}</span>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   ANIMATED LINE CHART (SVG)
+───────────────────────────────────────── */
+export function MiniLineChart({ color = "#06b6d4", data }: { color?: string; data?: number[] }) {
+  const points = data || [62, 70, 55, 80, 75, 90, 85, 78, 88, 95];
+  const w = 260, h = 80;
+  const minV = Math.min(...points), maxV = Math.max(...points);
+  const toX = (i: number) => (i / (points.length - 1)) * w;
+  const toY = (v: number) => h - ((v - minV) / (maxV - minV)) * (h - 10) - 5;
+  const path = points.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" ");
+  const area = path + ` L${w},${h} L0,${h} Z`;
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+      <defs>
+        <linearGradient id={`chartGrad-${color.replace("#", "")}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.35" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+        <linearGradient id={`lineGrad-${color.replace("#", "")}`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#a855f7" />
+          <stop offset="100%" stopColor={color} />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#chartGrad-${color.replace("#", "")})`} />
+      <path d={path} fill="none" stroke={`url(#lineGrad-${color.replace("#", "")})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((v, i) => (
+        <circle key={i} cx={toX(i)} cy={toY(v)} r={i === points.length - 1 ? 4 : 3}
+          fill={i === points.length - 1 ? color : "#a855f7"}
+          style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/* ─────────────────────────────────────────
+   GLASS PANEL
+───────────────────────────────────────── */
+export function Glass({ children, className = "", style = {} }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
+  return (
+    <div
+      className={`rounded-2xl border border-white/10 ${className}`}
+      style={{
+        background: "rgba(8,15,35,0.55)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
+        boxShadow: "0 4px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.07)",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   ANIMATED FADE-IN
+───────────────────────────────────────── */
+export function FadeIn({ children, delay = 0, className = "" }: { children: React.ReactNode; delay?: number; className?: string }) {
+  const [vis, setVis] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setVis(true), delay);
+    return () => clearTimeout(t);
+  }, [delay]);
+
+  return (
+    <div
+      className={className}
+      style={{
+        opacity: vis ? 1 : 0,
+        transform: vis ? "translateY(0)" : "translateY(18px)",
+        transition: "opacity 0.6s ease, transform 0.6s ease",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   PULSING DOT
+───────────────────────────────────────── */
+export function PulseDot({ color = "#22c55e" }: { color?: string }) {
+  return (
+    <span style={{ display: "inline-block", position: "relative", width: 10, height: 10 }}>
+      <span style={{ display: "block", width: 10, height: 10, borderRadius: "50%", background: color, boxShadow: `0 0 6px ${color}` }} />
+      <span style={{
+        position: "absolute", inset: 0, borderRadius: "50%", background: color, opacity: 0.4,
+        animation: "ping 1.4s cubic-bezier(0,0,0.2,1) infinite",
+      }} />
+    </span>
+  );
+}
+
+/* ─────────────────────────────────────────
+   LIVE TIMER HOOK
+───────────────────────────────────────── */
+export function useLiveTimer(init = 6141) {
+  const [secs, setSecs] = useState(init);
+  useEffect(() => {
+    const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const h = Math.floor(secs / 3600).toString().padStart(2, "0");
+  const m = Math.floor((secs % 3600) / 60).toString().padStart(2, "0");
+  const s = (secs % 60).toString().padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+/** Countdown driven by backend `remainingSeconds`; pauses when `paused` is true. */
+export function useCountdownTimer(initialSeconds: number, paused = false) {
+  const [secs, setSecs] = useState(Math.max(0, initialSeconds));
+
+  useEffect(() => {
+    setSecs(Math.max(0, initialSeconds));
+  }, [initialSeconds]);
+
+  useEffect(() => {
+    if (paused) return;
+    const id = setInterval(() => setSecs((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [paused]);
+
+  const h = Math.floor(secs / 3600).toString().padStart(2, "0");
+  const m = Math.floor((secs % 3600) / 60).toString().padStart(2, "0");
+  const s = (secs % 60).toString().padStart(2, "0");
+  return { display: `${h}:${m}:${s}`, seconds: secs };
+}
+
+/* ─────────────────────────────────────────
+   TOGGLE SWITCH COMPONENT
+───────────────────────────────────────── */
+export function ToggleSwitch({ enabled, onChange }: { enabled: boolean; onChange?: (v: boolean) => void }) {
+  return (
+    <button
+      onClick={() => onChange?.(!enabled)}
+      style={{
+        width: 44, height: 24, borderRadius: 12,
+        background: enabled ? "#06b6d4" : "#334155",
+        border: "none", cursor: "pointer", position: "relative",
+        transition: "background 0.2s ease",
+      }}
+    >
+      <div style={{
+        width: 18, height: 18, borderRadius: "50%", background: "#fff",
+        position: "absolute", top: 3,
+        left: enabled ? 23 : 3,
+        transition: "left 0.2s ease",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
+      }} />
+    </button>
+  );
+}
+
+/* ─────────────────────────────────────────
+   MINI SPARKLINE (for stat cards)
+───────────────────────────────────────── */
+export function MiniSparkline({ data, color = "#06b6d4" }: { data: number[]; color?: string }) {
+  const w = 100, h = 30;
+  const min = Math.min(...data), max = Math.max(...data);
+  const points = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * w;
+    const y = h - ((v - min) / (max - min || 1)) * (h - 4) - 2;
+    return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  return (
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible" style={{ opacity: 0.6 }}>
+      <path d={points} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

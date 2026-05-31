@@ -1,0 +1,536 @@
+use crate::db::{self, FocusSessionState};
+use chrono::{Local, NaiveTime, Timelike};
+use rusqlite::Connection;
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use sysinfo::{Pid, ProcessesToUpdate, System};
+use tauri::{AppHandle, Emitter};
+
+const GUARDIAN_TICK_SECS: u64 = 5;
+const SCHEDULE_SYNC_TICKS: u64 = 12; // 12 × 5s = 60s
+const GRACE_PERIOD_SECS: u64 = 15;
+const VIOLATION_SCORE_DELTA: i32 = -5;
+const BLOCK_COMPLETION_BONUS: i32 = 5;
+
+/// Hardcoded, unbreakable system infrastructure — always permitted during enforcement.
+const SYSTEM_INFRASTRUCTURE_WHITELIST: &[&str] = &[
+    "sdes.exe",
+    "sdes_v3.exe",
+    "tauri-app.exe",
+    "taskmgr.exe",
+    "explorer.exe",
+    "systemsettings.exe",
+    "applicationframehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+];
+
+struct PendingGrace {
+    process_name: String,
+    warned_at: Instant,
+    schedule_id: i64,
+    task_name: Option<String>,
+}
+
+static GUARDIAN_STARTED: OnceLock<()> = OnceLock::new();
+static GUARDIAN_LOOP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static LAST_GUARDIAN_HEARTBEAT: AtomicU64 = AtomicU64::new(0);
+static ENFORCEMENT_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
+static PENDING_GRACE: OnceLock<Mutex<HashMap<u32, PendingGrace>>> = OnceLock::new();
+static SCHEDULE_SYNC_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn enforcement_lock() -> &'static Mutex<()> {
+    ENFORCEMENT_MUTEX.get_or_init(|| Mutex::new(()))
+}
+
+fn pending_grace_map() -> &'static Mutex<HashMap<u32, PendingGrace>> {
+    PENDING_GRACE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Spawns the background Guardian loop once per application lifetime.
+pub fn spawn_guardian_loop(app: AppHandle, db_path: PathBuf) {
+    let _ = GUARDIAN_STARTED.set(());
+    if GUARDIAN_LOOP_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if !GUARDIAN_LOOP_ACTIVE.load(Ordering::Relaxed) {
+                break;
+            }
+            touch_guardian_heartbeat();
+            let app_handle = app.clone();
+            let path = db_path.clone();
+            let tick = SCHEDULE_SYNC_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let run_schedule_sync = tick % SCHEDULE_SYNC_TICKS == 0;
+
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                if run_schedule_sync {
+                    if let Err(err) = schedule_sync_tick(&app_handle, &path) {
+                        eprintln!("[SDES Guardian] schedule sync error: {err}");
+                    }
+                }
+                if let Err(err) = enforcement_tick(&app_handle, &path) {
+                    eprintln!("[SDES Guardian] tick error: {err}");
+                }
+            })
+            .await;
+
+            tokio::time::sleep(Duration::from_secs(GUARDIAN_TICK_SECS)).await;
+        }
+    });
+}
+
+pub fn touch_guardian_heartbeat() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    LAST_GUARDIAN_HEARTBEAT.store(now, Ordering::Relaxed);
+}
+
+pub fn guardian_heartbeat_age_secs() -> u64 {
+    let last = LAST_GUARDIAN_HEARTBEAT.load(Ordering::Relaxed);
+    if last == 0 {
+        return u64::MAX;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    now.saturating_sub(last)
+}
+
+pub fn restart_guardian_if_stale(app: AppHandle, db_path: PathBuf) -> bool {
+    if guardian_heartbeat_age_secs() <= GUARDIAN_STALE_SECS {
+        return false;
+    }
+    GUARDIAN_LOOP_ACTIVE.store(false, Ordering::SeqCst);
+    spawn_guardian_loop(app, db_path);
+    true
+}
+
+const GUARDIAN_STALE_SECS: u64 = 30;
+
+pub fn guardian_is_running() -> bool {
+    GUARDIAN_STARTED.get().is_some()
+}
+
+pub fn find_active_schedule_id(conn: &Connection) -> Option<i64> {
+    resolve_schedule_id(conn, None).ok()
+}
+
+pub fn resolve_schedule_id(conn: &Connection, schedule_id: Option<i64>) -> Result<i64, String> {
+    if let Some(id) = schedule_id {
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schedules WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("validate schedule: {e}"))?;
+        if exists == 0 {
+            return Err(format!("schedule block {id} not found"));
+        }
+        return Ok(id);
+    }
+
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    let now_minutes = (Local::now().hour() as i64) * 60 + (Local::now().minute() as i64);
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, start_time, end_time, task_name, status
+             FROM schedules
+             WHERE date_stamp = ?1
+             ORDER BY start_time ASC",
+        )
+        .map_err(|e| format!("prepare schedule lookup: {e}"))?;
+
+    let rows = stmt
+        .query_map([today], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|e| format!("query schedules: {e}"))?;
+
+    for row in rows {
+        let (id, start, end, task, status) =
+            row.map_err(|e| format!("read schedule row: {e}"))?;
+        if is_break_block(&task, &status) {
+            continue;
+        }
+        let start_min = parse_hhmm(&start).unwrap_or(0);
+        let end_min = parse_hhmm(&end).unwrap_or(0);
+        if now_minutes >= start_min && now_minutes < end_min {
+            return Ok(id);
+        }
+    }
+
+    Err("no active schedule block found for the current time".to_string())
+}
+
+/// Every minute: auto start/stop focus sessions based on the live schedule.
+fn schedule_sync_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
+    let conn = db::open_connection(db_path)?;
+    let session = read_session(&conn)?;
+    let active_block = find_active_schedule_id(&conn);
+
+    match active_block {
+        Some(schedule_id) if !session.is_active => {
+            let updated = start_session(&conn, Some(schedule_id))?;
+            let _ = app.emit(
+                "focus-session-started",
+                json!({
+                    "schedule_id": schedule_id,
+                    "task_name": updated.task_name,
+                    "message": "Focus block started — enforcement active.",
+                }),
+            );
+        }
+        Some(schedule_id) if session.schedule_id != Some(schedule_id) => {
+            let updated = start_session(&conn, Some(schedule_id))?;
+            let _ = app.emit(
+                "focus-session-started",
+                json!({
+                    "schedule_id": schedule_id,
+                    "task_name": updated.task_name,
+                    "message": "Switched to current focus block.",
+                }),
+            );
+        }
+        None if session.is_active => {
+            award_block_completion_if_clean(&conn, &session)?;
+            stop_session(&conn)?;
+            clear_pending_grace();
+            let _ = app.emit(
+                "focus-session-stopped",
+                json!({ "message": "No active schedule — SDES sleeping, enforcement paused." }),
+            );
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionState) -> Result<(), String> {
+    let schedule_id = session.schedule_id.unwrap_or(0);
+    let task_name = session.task_name.as_deref().unwrap_or("Focus Block");
+    let since = session.started_at.as_deref().unwrap_or("1970-01-01 00:00:00");
+    let violations = db::count_violations_since(conn, since)?;
+    if violations == 0 && schedule_id > 0 {
+        let new_score = db::log_block_completion_bonus(conn, schedule_id, task_name)?;
+        let _ = conn.execute(
+            "UPDATE schedules SET status = 'completed' WHERE id = ?1",
+            [schedule_id],
+        );
+        eprintln!(
+            "[SDES Guardian] Block '{task_name}' completed cleanly — +{BLOCK_COMPLETION_BONUS} (score: {new_score})"
+        );
+    }
+    Ok(())
+}
+
+pub fn start_session(conn: &Connection, schedule_id: Option<i64>) -> Result<FocusSessionState, String> {
+    let id = resolve_schedule_id(conn, schedule_id)?;
+    conn.execute(
+        "UPDATE focus_sessions
+         SET is_active = 1,
+             schedule_id = ?1,
+             started_at = datetime('now'),
+             ended_at = NULL
+         WHERE id = 1",
+        [id],
+    )
+    .map_err(|e| format!("activate focus session: {e}"))?;
+
+    read_session(conn)
+}
+
+pub fn stop_session(conn: &Connection) -> Result<FocusSessionState, String> {
+    conn.execute(
+        "UPDATE focus_sessions
+         SET is_active = 0,
+             ended_at = datetime('now')
+         WHERE id = 1",
+        [],
+    )
+    .map_err(|e| format!("deactivate focus session: {e}"))?;
+
+    read_session(conn)
+}
+
+fn read_session(conn: &Connection) -> Result<FocusSessionState, String> {
+    read_session_public(conn)
+}
+
+pub fn read_session_public(conn: &Connection) -> Result<FocusSessionState, String> {
+    conn.query_row(
+        "SELECT fs.is_active, fs.schedule_id, s.task_name, fs.started_at
+         FROM focus_sessions fs
+         LEFT JOIN schedules s ON s.id = fs.schedule_id
+         WHERE fs.id = 1",
+        [],
+        |row| {
+            let is_active: i64 = row.get(0)?;
+            Ok(FocusSessionState {
+                is_active: is_active != 0,
+                schedule_id: row.get(1)?,
+                task_name: row.get(2)?,
+                started_at: row.get(3)?,
+            })
+        },
+    )
+    .map_err(|e| format!("read focus session: {e}"))
+}
+
+fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
+    let _guard = enforcement_lock()
+        .lock()
+        .map_err(|e| format!("guardian mutex poisoned: {e}"))?;
+
+    let conn = db::open_connection(db_path)?;
+    let session = read_session(&conn)?;
+
+    if !session.is_active {
+        clear_pending_grace();
+        return Ok(());
+    }
+
+    let schedule_id = session
+        .schedule_id
+        .ok_or_else(|| "active session missing schedule_id".to_string())?;
+
+    let db_permitted = build_database_permitted_set(&conn, schedule_id)?;
+    let own_pid = u32::from(sysinfo::get_current_pid().map_err(|e| e.to_string())?);
+
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::All, true);
+
+    let mut seen_pids = HashSet::new();
+
+    for (pid, process) in system.processes() {
+        let pid_u32 = pid.as_u32();
+        if pid_u32 == own_pid || pid_u32 <= 4 {
+            continue;
+        }
+
+        let process_name = normalize_exe_name(&process.name().to_string_lossy());
+        if process_name.is_empty() {
+            continue;
+        }
+
+        seen_pids.insert(pid_u32);
+
+        if is_system_infrastructure_process(&process_name)
+            || is_database_permitted_process(&process_name, &db_permitted)
+        {
+            remove_pending_grace(pid_u32);
+            continue;
+        }
+
+        handle_violating_process(
+            app,
+            &conn,
+            &mut system,
+            pid,
+            pid_u32,
+            &process_name,
+            schedule_id,
+            &session.task_name,
+        )?;
+    }
+
+    prune_stale_grace(&seen_pids);
+    Ok(())
+}
+
+fn handle_violating_process(
+    app: &AppHandle,
+    conn: &Connection,
+    system: &mut System,
+    pid: Pid,
+    pid_u32: u32,
+    process_name: &str,
+    schedule_id: i64,
+    task_name: &Option<String>,
+) -> Result<(), String> {
+    let now = Instant::now();
+    let mut pending = pending_grace_map()
+        .lock()
+        .map_err(|e| format!("grace map lock: {e}"))?;
+
+    if let Some(entry) = pending.get(&pid_u32) {
+        if now.duration_since(entry.warned_at) >= Duration::from_secs(GRACE_PERIOD_SECS) {
+            drop(pending);
+            if recently_logged(conn, process_name)? {
+                return Ok(());
+            }
+            if let Some(process) = system.process(pid) {
+                if process.kill().is_err() {
+                    return Ok(());
+                }
+            }
+            let new_score =
+                db::log_enforcement_violation(conn, process_name, VIOLATION_SCORE_DELTA)?;
+            remove_pending_grace(pid_u32);
+
+            let payload = json!({
+                "process_name": process_name,
+                "score_delta": VIOLATION_SCORE_DELTA,
+                "focus_score": new_score,
+                "schedule_id": schedule_id,
+                "task_name": task_name,
+            });
+            app.emit("enforcement-violation", payload)
+                .map_err(|e| format!("emit enforcement-violation: {e}"))?;
+        }
+        return Ok(());
+    }
+
+    pending.insert(
+        pid_u32,
+        PendingGrace {
+            process_name: process_name.to_string(),
+            warned_at: now,
+            schedule_id,
+            task_name: task_name.clone(),
+        },
+    );
+    drop(pending);
+
+    let payload = json!({
+        "process_name": process_name,
+        "grace_seconds": GRACE_PERIOD_SECS,
+        "schedule_id": schedule_id,
+        "task_name": task_name,
+        "message": format!("Close {process_name} within {GRACE_PERIOD_SECS}s or it will be terminated."),
+    });
+    app.emit("warning-animation", payload)
+        .map_err(|e| format!("emit warning-animation: {e}"))?;
+
+    Ok(())
+}
+
+fn remove_pending_grace(pid: u32) {
+    if let Ok(mut map) = pending_grace_map().lock() {
+        map.remove(&pid);
+    }
+}
+
+fn clear_pending_grace() {
+    if let Ok(mut map) = pending_grace_map().lock() {
+        map.clear();
+    }
+}
+
+fn prune_stale_grace(seen_pids: &HashSet<u32>) {
+    if let Ok(mut map) = pending_grace_map().lock() {
+        map.retain(|pid, _| seen_pids.contains(pid));
+    }
+}
+
+fn is_system_infrastructure_process(process_name: &str) -> bool {
+    SYSTEM_INFRASTRUCTURE_WHITELIST
+        .iter()
+        .any(|&allowed| process_name == normalize_exe_name(allowed))
+}
+
+fn build_database_permitted_set(conn: &Connection, schedule_id: i64) -> Result<HashSet<String>, String> {
+    let mut permitted = HashSet::new();
+
+    let mut stmt = conn
+        .prepare("SELECT exe_name FROM installed_apps WHERE is_whitelisted = 1")
+        .map_err(|e| format!("prepare whitelisted apps: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("query whitelisted apps: {e}"))?;
+    for exe in rows.flatten() {
+        permitted.insert(normalize_exe_name(&exe));
+    }
+
+    let mut resource_stmt = conn
+        .prepare("SELECT resource_value FROM assigned_resources WHERE schedule_id = ?1")
+        .map_err(|e| format!("prepare assigned resources: {e}"))?;
+    let resources = resource_stmt
+        .query_map([schedule_id], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("query assigned resources: {e}"))?;
+
+    for value in resources.flatten() {
+        if let Some(exe) = exe_from_resource_path(&value) {
+            permitted.insert(normalize_exe_name(&exe));
+        }
+        permitted.insert(normalize_exe_name(&value));
+    }
+
+    Ok(permitted)
+}
+
+fn is_database_permitted_process(process_name: &str, permitted: &HashSet<String>) -> bool {
+    permitted.contains(process_name)
+}
+
+fn normalize_exe_name(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('"');
+    let file = Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(trimmed);
+    let lower = file.to_ascii_lowercase();
+    if lower.ends_with(".exe") {
+        lower
+    } else if lower.contains('.') {
+        lower
+    } else {
+        format!("{lower}.exe")
+    }
+}
+
+fn exe_from_resource_path(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_matches('"');
+    let path = Path::new(trimmed);
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
+        .map(|s| s.to_string())
+}
+
+fn recently_logged(conn: &Connection, process_name: &str) -> Result<bool, String> {
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM focus_logs
+             WHERE event_type = 'VIOLATION'
+               AND target = ?1
+               AND datetime(created_at) >= datetime('now', '-60 seconds')",
+            [process_name],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("check recent violation: {e}"))?;
+    Ok(count > 0)
+}
+
+fn parse_hhmm(value: &str) -> Option<i64> {
+    NaiveTime::parse_from_str(value, "%H:%M")
+        .ok()
+        .map(|t| t.hour() as i64 * 60 + t.minute() as i64)
+}
+
+fn is_break_block(task_name: &str, status: &str) -> bool {
+    status.eq_ignore_ascii_case("break")
+        || task_name.to_ascii_lowercase().contains("break")
+        || task_name.to_ascii_lowercase().contains("lunch")
+}

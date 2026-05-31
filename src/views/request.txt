@@ -1,0 +1,1075 @@
+Hello thank you for doing everything so now what you have to do is please let me know how application starts what happens in the first start or first installation of the application and what are the features that are existed in application what exactly happens if anything goes wrong explain about the UI everything and also the workflow and the operations after application okay in this format so this is the goal what are I personally created so make sure you have to compare with with this girl on and give me the report if anything missing after this we will sit and complete everything
+# SDES V3 (STRICT DISCIPLINE ENFORCEMENT SYSTEM)
+
+## COMPLETE PRODUCT WORKFLOW
+
+INSTALL SDES
+    ↓
+FIRST BOOT
+    ↓
+SYSTEM SCAN
+    ↓
+USER ONBOARDING
+    ↓
+SCHEDULE CREATION
+    ↓
+AI ASSIGNMENT
+    ↓
+SCHEDULE REVIEW
+    ↓
+DASHBOARD ACTIVATION
+    ↓
+FOCUS MONITORING
+    ↓
+ENFORCEMENT
+    ↓
+ANALYTICS
+    ↓
+REPORTS
+    ↓
+LONG TERM PRODUCTIVITY TRACKING
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 1 — INSTALLATION
+
+## Features
+
+- One-click installer
+- Desktop shortcut
+- Startup registration
+- Local database creation
+- User profile initialization
+- Settings initialization
+
+## Output
+
+- SDES installed
+- Ready for onboarding
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 2 — SYSTEM DISCOVERY SCAN
+
+## Purpose
+
+Prevent accidental blocking of critical applications.
+
+## Operations
+
+### Scan Installed Applications
+
+Examples
+
+- VS Code
+- Chrome
+- Edge
+- Brave
+- Firefox
+- PyCharm
+- Anaconda
+- OBS
+- Steam
+- Discord
+
+### Scan Windows Safe Processes
+
+Examples
+
+- explorer.exe
+- dwm.exe
+- taskmgr.exe
+- SearchHost.exe
+- RuntimeBroker.exe
+- StartMenuExperienceHost.exe
+
+### Scan Browsers
+
+- Chrome
+- Edge
+- Firefox
+- Brave
+
+### Generate Files
+
+safe_system_apps.txt
+
+installed_apps.txt
+
+browser_inventory.txt
+
+## Output
+
+Safe applications automatically whitelisted.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 3 — USER ONBOARDING
+
+## Option A
+
+Manual Schedule
+
+## Option B
+
+AI Schedule Builder
+
+User Inputs
+
+- Goals
+- Subjects
+- Study Hours
+- Sleep Time
+- Wake Time
+- Break Preferences
+- Placement Preparation
+- Exam Preparation
+
+Example
+
+Learn Python
+Learn DSA
+Learn Machine Learning
+Prepare Placements
+
+AI Generates
+
+- Daily Schedule
+- Break Plan
+- Deep Work Sessions
+- Resource Allocation
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 4 — AI ASSIGNMENT ENGINE
+
+## Purpose
+
+Assign resources automatically.
+
+Example
+
+09:00 - 11:00
+
+Python Programming
+
+Assigned
+
+Applications
+
+- VS Code
+- PyCharm
+
+Websites
+
+- GeeksForGeeks
+- Python Docs
+- W3Schools
+
+Videos
+
+- Python Playlist
+
+Files
+
+- Python Notes Folder
+
+## Output
+
+assignment.json
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 5 — SCHEDULE REVIEW
+
+User Reviews
+
+- Timeline
+- Tasks
+- Breaks
+- Resources
+- Websites
+- Applications
+
+User Can
+
+- Add Tasks
+- Delete Tasks
+- Move Tasks
+- Resize Tasks
+- Edit Tasks
+
+Final Save
+
+Schedule Activated
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 6 — MAIN DASHBOARD
+
+## Glass Cards
+
+### Focus Score
+
+Current discipline score.
+
+### Focus Ring Timer
+
+Main center timer.
+
+### Upcoming Schedule
+
+Current task.
+Next task.
+
+### Resume Previous Session
+
+Restore previous workspace.
+
+### PC Health
+
+CPU
+RAM
+Disk
+Uptime
+
+### Productivity Trend
+
+Weekly performance graph.
+
+### Enforcement Log
+
+Violations and actions.
+
+### Recommended Resources
+
+Apps
+Websites
+Videos
+
+### Today's Mission
+
+Daily completion status.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 7 — FOCUS MONITORING ENGINE
+
+Runs continuously.
+
+Tracks
+
+- Active Applications
+- Browser Tabs
+- Active Windows
+- Current Schedule
+
+Checks
+
+"Is current activity allowed?"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 8 — APPLICATION ENFORCEMENT
+
+Example
+
+Current Task
+
+Python Programming
+
+Allowed
+
+- VS Code
+- Chrome
+- Python Docs
+- GeeksForGeeks
+
+Blocked
+
+- Games
+- Discord
+- Instagram
+- Entertainment Apps
+
+Flow
+
+Blocked App Opened
+        ↓
+15 Second Grace Period
+        ↓
+Warning Animation
+        ↓
+Application Closed
+        ↓
+Violation Logged
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 9 — WEBSITE ENFORCEMENT
+
+Monitors
+
+- URL
+- Tab Title
+- Website Category
+
+Allowed
+
+- Learning Websites
+- Documentation
+- Assigned Resources
+
+Blocked
+
+- Social Media
+- Gaming Sites
+- Entertainment Sites
+
+Flow
+
+Blocked Website
+        ↓
+Warning
+        ↓
+Tab Closed
+        ↓
+Violation Logged
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 10 — WORKSPACE SNAPSHOT
+
+Before Restart
+Before Shutdown
+
+Store
+
+- Open Applications
+- Open Files
+- Open Folders
+- Open Websites
+- Current Task
+
+Example
+
+VS Code
+
+Python Folder
+
+Chrome
+
+GeeksForGeeks
+
+YouTube Python Course
+
+Save
+
+workspace_snapshot.json
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 11 — RESUME WORKSPACE
+
+Dashboard Displays
+
+Resume Previous Session
+
+User Clicks
+
+Resume Workspace
+
+Automatically Opens
+
+- VS Code
+- Previous Project
+- Previous Folder
+- Websites
+- Learning Resources
+
+User Continues Instantly
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 12 — PC HEALTH ENGINE
+
+Frequency
+
+Every 30-60 Minutes
+
+Checks
+
+- CPU Usage
+- RAM Usage
+- Disk Usage
+- Uptime
+- Battery
+- Temperature (If Available)
+
+Actions
+
+- Recommendations
+- Cleanup Suggestions
+- Restart Suggestions
+- Optimization Suggestions
+
+No aggressive enforcement.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 13 — FOCUS SCORE SYSTEM
+
+Starting Score
+
+100
+
+Violations
+
+Blocked Website
+-2
+
+Blocked Application
+-5
+
+Repeated Violations
+-10
+
+Following Schedule
+
++ Points
+
+Completing Tasks
+
++ Points
+
+Purpose
+
+Gamified Discipline System
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 14 — PRODUCTIVITY ANALYTICS
+
+Track
+
+- Study Hours
+- Focus Hours
+- Task Completion
+- Violations
+- Resource Usage
+- Daily Consistency
+
+Views
+
+- Daily
+- Weekly
+- Monthly
+- Yearly
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 15 — FOCUS HISTORY
+
+Stores
+
+- Focus Sessions
+- Session Duration
+- Completed Tasks
+- Violations
+- Streaks
+
+Analytics
+
+7 Days
+
+30 Days
+
+90 Days
+
+Lifetime
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 16 — REPORTS CENTER
+
+Reports
+
+Daily Report
+
+Weekly Report
+
+Monthly Report
+
+Metrics
+
+- Focus Score
+- Study Hours
+- Completion Rate
+- Violations
+- Most Productive Day
+- Most Used Resources
+
+Export
+
+- PDF
+- CSV
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 17 — APPLICATION CENTER
+
+Shows
+
+Installed Applications
+
+Categories
+
+- IDEs
+- Browsers
+- Development Tools
+- Productivity Tools
+
+Controls
+
+- Allow
+- Block
+- Assign To Tasks
+
+Usage Statistics
+
+Application Usage Time
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 18 — SETTINGS CENTER
+
+General
+
+Focus Engine
+
+Schedule
+
+Notifications
+
+Appearance
+
+Security
+
+Integrations
+
+Advanced
+
+Controls
+
+- Theme
+- Startup
+- Guardian
+- Password
+- Animation Settings
+- Notification Settings
+- Data Export
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 19 — SDES GUARDIAN
+
+Purpose
+
+Protect SDES.
+
+Functions
+
+- Crash Recovery
+- Monitoring Recovery
+- Process Watchdog
+- Background Protection
+
+If SDES Stops
+
+Guardian Detects
+        ↓
+Restart SDES
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 20 — UI ANIMATION SYSTEM
+
+Dashboard
+
+- Floating Glass Cards
+- Aurora Background
+- Particle Effects
+
+Focus Ring
+
+- Rotation
+- Glow Pulse
+- Countdown Animation
+
+Sidebar
+
+- Hover Glow
+- Active Indicator
+
+Notifications
+
+- Slide In
+- Fade Out
+
+Buttons
+
+- Ripple Effect
+- Hover Lift
+
+Graphs
+
+- Animated Charts
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PHASE 21 — FUTURE ROADMAP
+
+Version 4+
+
+- Cloud Sync
+- AI Coach
+- Mobile App
+- Cross Device Sync
+- Google Calendar Integration
+- Notion Integration
+- Team Accountability
+- Study Groups
+- Voice Assistant
+- Linux Support
+- macOS Support
+- Smart Recommendations
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# FINAL PRODUCT SUMMARY
+
+SDES V3
+
+AI Assisted Productivity Operating System
+
+Core Modules
+
+✓ System Scanner
+
+✓ Schedule Builder
+
+✓ AI Assignment Engine
+
+✓ Focus Dashboard
+
+✓ Application Enforcement
+
+✓ Website Enforcement
+
+✓ Workspace Restore
+
+✓ PC Health Monitor
+
+✓ Productivity Analytics
+
+✓ Reports Center
+
+✓ Focus History
+
+✓ Settings Center
+
+✓ SDES Guardian
+
+✓ Animation Engine
+
+✓ Future Expansion Ready
+
+Goal:
+
+Help users follow schedules, reduce distractions, restore workflows, track productivity, and build long-term discipline through intelligent automation and focus protection.
+
+Like this create a what you have done okay so proceed
+
+
+
+
+The OUTPUT IS THIS 
+# SDES V3 — Implementation Report vs Your Product Spec
+
+This compares what is **built today** in the codebase against your workflow in `request.txt`. Format follows your phase structure.
+
+---
+
+## How the Application Starts (Actual Flow)
+
+```
+User launches SDES (desktop .exe or npm run tauri dev)
+    ↓
+main.rs → lib.rs::run()
+    ↓
+SQLite init (%APPDATA%/SDES_V3/sdes_v3.db) + schema migrations
+    ↓
+HealthMonitor initial sample (CPU/RAM)
+    ↓
+Tauri window opens → React App loads
+    ↓
+Background services start (every boot, identical path):
+    • PC health monitor loop (default 20 min)
+    • Guardian enforcement loop (5 sec tick)
+    • Guardian watchdog (15 sec self-heal)
+    • Web enforcer (empty stub — does nothing)
+    ↓
+Frontend: useAppTelemetry fetches dashboard, analytics, violations, health
+    ↓
+User lands on Dashboard (no first-run gate, no onboarding redirect)
+```
+
+**Important:** First install and every later launch use the **same boot path**. There is no installer-specific logic inside the app beyond creating the DB folder on first run.
+
+---
+
+## First Installation vs First Boot
+
+| Step | Your Spec | What Actually Happens |
+|------|-----------|------------------------|
+| One-click installer | Desktop shortcut, startup registration | Tauri bundle config exists; **Windows startup registration is not applied** (DB key only, no registry write) |
+| Local database creation | ✓ | ✓ `%APPDATA%/SDES_V3/sdes_v3.db` created on first launch |
+| User profile initialization | ✓ | **Not implemented** — no user profile table or onboarding profile |
+| Settings initialization | ✓ | Default `system_status` row seeded; most UI settings are **local React state only** |
+| Automatic system scan | Phase 2 runs on first boot | **Manual only** — user must click "Rescan System" (Sidebar Quick Actions, Settings, or Applications) |
+| Onboarding wizard | Phase 3 | **Missing** — Dashboard shows empty states pointing to onboarding |
+| Schedule creation | Phase 4–5 | User goes to Schedule → "Add Session" → `window.prompt` for goals/hours |
+| Dashboard activation | After review | Dashboard is **always active** from first open; no review gate |
+
+**First boot today:** App opens → empty dashboard → user must manually rescan apps → manually generate schedule → enforcement still inactive until focus session is started (see critical gap below).
+
+---
+
+## What Happens When Things Go Wrong
+
+| Failure | Behavior |
+|---------|----------|
+| SQLite corruption | Watchdog runs `PRAGMA integrity_check` → `VACUUM` + re-migrate |
+| Guardian loop dies / stalls | Watchdog detects stale heartbeat (>30s) → restarts guardian loop |
+| Orphaned focus session (active, no schedule) | Watchdog deactivates session |
+| Guardian tick error | Logged to stderr; loop continues |
+| Process kill fails (protected system process) | Silent skip; no violation logged |
+| SDES app crash / force quit | **No recovery** — watchdog runs inside SDES, cannot restart the app |
+| Web enforcement failure | N/A — module is a stub |
+| Browser-only dev (`npm run dev`) | Banner: "SDES requires the Tauri desktop app" — no mock data |
+| DB connection failure on startup | App panics at `init_pool().expect(...)` — hard fail |
+
+Watchdog emits `guardian-watchdog-alert` and desktop notifications on heal events, but the **frontend does not listen** to those events.
+
+---
+
+## UI Overview (What Exists)
+
+Six views, glassmorphic dark sci-fi UI (Orbitron/Rajdhani fonts, aurora background, animated rings, glass cards). Navigation is **sidebar state**, not URL routes.
+
+| View | Status | Notes |
+|------|--------|-------|
+| **Dashboard** | Most complete | Focus score, timer ring, schedule, PC health, enforcement log, mission checklist, workspace resources |
+| **Schedule** | Functional | Timeline, AI generate (prompts), edit/delete blocks; Day/Week/Month tabs are decorative |
+| **Focus History** | Wired | Stats, 7-day chart, sessions, achievements; tab bar decorative |
+| **Reports** | Partial | Charts + JSON export; PDF/CSV backend exists but **UI doesn't call it** |
+| **Applications** | Wired | Installed apps, whitelist toggle, rescan |
+| **Settings** | Mostly decorative | Toggles/dropdowns are local state; Export Data + Rescan work |
+
+**Decorative shell elements:** Bell icon, profile chip ("VALTOOY"), Guardian widget (always "Active & Protected"), macOS window dots, many tab bars, most Settings toggles.
+
+---
+
+## Phase-by-Phase Comparison
+
+### PHASE 1 — Installation
+
+| Feature | Status |
+|---------|--------|
+| One-click installer (Tauri bundle) | ✓ Configured |
+| Desktop shortcut | ✓ (via bundle) |
+| Startup registration | ❌ DB key only, no OS integration |
+| Local database creation | ✓ |
+| User profile initialization | ❌ |
+| Settings initialization | ⚠️ Partial (DB defaults, UI not persisted) |
+
+---
+
+### PHASE 2 — System Discovery Scan
+
+| Feature | Status |
+|---------|--------|
+| Scan installed applications (registry) | ✓ `scanner.rs` via Windows Uninstall keys |
+| Auto-whitelist safe system processes | ✓ Hardcoded list + DB `is_whitelisted` flag |
+| Scan browsers separately | ❌ Only if found as registry apps |
+| `safe_system_apps.txt` | ❌ |
+| `installed_apps.txt` | ❌ |
+| `browser_inventory.txt` | ❌ |
+| Auto-run on first boot | ❌ Manual rescan only |
+| `check_init_status` IPC | ✓ Backend exists, **frontend never calls it** |
+
+---
+
+### PHASE 3 — User Onboarding
+
+| Feature | Status |
+|---------|--------|
+| Dedicated onboarding wizard | ❌ |
+| Manual vs AI schedule choice UI | ❌ |
+| User inputs (goals, sleep, breaks, exams) | ⚠️ Goals + hours only via `window.prompt` |
+| Gate dashboard until onboarding done | ❌ |
+
+---
+
+### PHASE 4 — AI Assignment Engine
+
+| Feature | Status |
+|---------|--------|
+| Auto-assign apps to schedule blocks | ✓ Rule-based (`scheduler.rs`) |
+| Assign websites/docs | ✓ Keyword-matched doc URLs |
+| Assign videos/playlists | ❌ |
+| Assign file folders | ✓ Project/book folders |
+| `assignment.json` export | ❌ DB `assigned_resources` table only |
+| True LLM/AI schedule builder | ❌ Heuristic string parsing |
+
+---
+
+### PHASE 5 — Schedule Review
+
+| Feature | Status |
+|---------|--------|
+| Review timeline/tasks/breaks/resources | ⚠️ View-only in Schedule tab |
+| Add / delete / edit tasks | ✓ Edit + delete via prompts |
+| Move / resize tasks (drag) | ❌ |
+| Final save → schedule activated | ⚠️ Blocks saved immediately; no review step |
+
+---
+
+### PHASE 6 — Main Dashboard
+
+| Card | Status |
+|------|--------|
+| Focus Score | ✓ Wired |
+| Focus Ring Timer | ✓ Wired (display); Pause/Play is **UI-only** |
+| Upcoming Schedule | ✓ |
+| Resume Previous Session | ⚠️ Opens **assigned resources**, not workspace snapshot |
+| PC Health (CPU/RAM/Disk/Uptime) | ✓ |
+| Productivity Trend | ✓ |
+| Enforcement Log | ✓ (1 min poll) |
+| Recommended Resources | ✓ Display only (not clickable) |
+| Today's Mission | ✓ |
+
+---
+
+### PHASE 7 — Focus Monitoring Engine
+
+| Feature | Status |
+|---------|--------|
+| Track active applications | ✓ Guardian scans every 5s |
+| Track browser tabs | ❌ |
+| Track active windows | ⚠️ Workspace capture only (manual IPC) |
+| Track current schedule | ✓ When session active |
+| "Is current activity allowed?" | ✓ Three-gate model in `guardian.rs` |
+
+**Critical gap:** Focus session IPC (`start_focus_session` / `stop_focus_session`) exists in backend but **frontend never calls it**. Guardian loop runs but enforcement is a no-op unless session is active in DB.
+
+---
+
+### PHASE 8 — Application Enforcement
+
+| Feature | Status |
+|---------|--------|
+| Allow-list per active block | ✓ Infrastructure whitelist + DB whitelist + assigned resources |
+| Kill blocked apps | ✓ `process.kill()` |
+| 15-second grace period | ❌ Immediate kill on next 5s tick |
+| Warning animation | ❌ |
+| Violation logged | ✓ `focus_logs` + `enforcement-violation` event |
+| Score penalty −5 | ⚠️ Logged as −5; dashboard computes **−8 per violation** (inconsistent) |
+
+System infrastructure whitelist (your recent update): `sdes.exe`, `sdes_v3.exe`, `taskmgr.exe`, `explorer.exe`, `SystemSettings.exe`, `ApplicationFrameHost.exe`, `StartMenuExperienceHost.exe`, `SearchHost.exe` — ✓ implemented.
+
+---
+
+### PHASE 9 — Website Enforcement
+
+| Feature | Status |
+|---------|--------|
+| URL/tab monitoring | ❌ |
+| Warning → tab close | ❌ |
+| Violation −2 | ❌ |
+| `web_enforcer.rs` | Empty stub |
+
+---
+
+### PHASE 10–11 — Workspace Snapshot / Resume
+
+| Feature | Status |
+|---------|--------|
+| Capture open apps/folders/URLs | ✓ `workspace.rs` |
+| Auto-capture before shutdown | ❌ |
+| `workspace_snapshot.json` on disk | ❌ SQLite only |
+| Dashboard "Resume Workspace" | ⚠️ Opens assigned resources, not snapshot restore |
+| Frontend API for capture/resume | ❌ Not in `tauriApi.ts` |
+
+---
+
+### PHASE 12 — PC Health Engine
+
+| Feature | Status |
+|---------|--------|
+| Poll every 30–60 min | ✓ Default 20 min, configurable 5–90 min |
+| CPU / RAM / Disk / Uptime | ✓ On-demand snapshot |
+| Battery / Temperature | ❌ |
+| Recommendations / cleanup suggestions | ❌ |
+
+---
+
+### PHASE 13 — Focus Score System
+
+| Feature | Status |
+|---------|--------|
+| Starting score 100 | ✓ |
+| App violation −5 | ⚠️ Logged −5, displayed as −8 |
+| Web violation −2 | ❌ |
+| Repeated violations −10 | ❌ |
+| + points for schedule compliance | ❌ |
+| + points for task completion | ❌ |
+| Unified scoring | ❌ Three conflicting calculation paths |
+
+---
+
+### PHASE 14–16 — Analytics, History, Reports
+
+| Feature | Status |
+|---------|--------|
+| Study/focus hours, violations, trends | ✓ |
+| Daily / weekly / monthly / yearly views | ⚠️ Mostly 7-day; tab bars decorative |
+| Focus history (7/30/90/lifetime) | ⚠️ 7-day chart; no 30/90/lifetime UI |
+| Daily/Weekly/Monthly reports | ❌ Single report type |
+| PDF / CSV export | ✓ Backend; **UI exports JSON only** |
+| Most productive day metric | ❌ |
+
+---
+
+### PHASE 17 — Application Center
+
+| Feature | Status |
+|---------|--------|
+| Installed apps list | ✓ |
+| Categories | ✓ After rescan |
+| Allow / Block (whitelist) | ✓ |
+| Assign to tasks | ⚠️ Via scheduler auto-assign, not manual per-task UI |
+| Application usage time | ❌ |
+
+---
+
+### PHASE 18 — Settings Center
+
+| Feature | Status |
+|---------|--------|
+| Theme / appearance | ❌ UI-only toggles |
+| Startup / tray | ❌ Not persisted or applied |
+| Guardian toggle | ❌ Always on |
+| Password / security | ❌ Keys in DB, no enforcement logic |
+| Notification settings | ❌ |
+| Data export | ⚠️ JSON client-side only |
+| `update_system_setting` IPC | ✓ Backend; **frontend unused** |
+| `read_system_setting` | ❌ No IPC command exposed |
+
+---
+
+### PHASE 19 — SDES Guardian
+
+| Feature | Status |
+|---------|--------|
+| Background enforcement loop | ✓ |
+| Process watchdog (in-process) | ✓ DB heal, guardian restart, session heal |
+| Crash recovery / restart SDES | ❌ Cannot survive app exit |
+| UI shows real guardian status | ❌ Hardcoded "Active & Protected" |
+
+---
+
+### PHASE 20 — UI Animation System
+
+| Feature | Status |
+|---------|--------|
+| Glass cards, aurora background | ✓ |
+| Focus ring rotation/glow | ✓ |
+| Sidebar hover/active | ✓ |
+| Particle effects | ⚠️ Minimal (scan line, aurora pulse) |
+| Notification slide-in animations | ⚠️ Basic |
+| Animated charts | ✓ Mini sparklines/bar charts |
+
+---
+
+### PHASE 21 — Future Roadmap
+
+All items (cloud sync, AI coach, mobile, cross-device, integrations, Linux/macOS) — **not started** (expected).
+
+---
+
+## Implementation Maturity Summary
+
+```
+YOUR SPEC PIPELINE          ACTUAL STATE
+─────────────────          ──────────────
+INSTALL SDES               ✓ Bundle exists
+FIRST BOOT                 ⚠ Same as every boot — no funnel
+SYSTEM SCAN                ⚠ Manual rescan only
+USER ONBOARDING            ❌ Missing
+SCHEDULE CREATION          ⚠ Prompt-based AI generate
+AI ASSIGNMENT              ✓ Rule-based, DB only
+SCHEDULE REVIEW            ⚠ No review gate
+DASHBOARD ACTIVATION       ✓ Always on
+FOCUS MONITORING           ⚠ Backend ready, session not wired
+ENFORCEMENT (apps)         ⚠ Works IF session active — UI never starts it
+ENFORCEMENT (web)          ❌ Stub
+ANALYTICS                  ✓ Mostly wired
+REPORTS                    ⚠ Backend PDF/CSV; UI uses JSON
+LONG TERM TRACKING         ⚠ 7-day focus; no lifetime depth
+```
+
+---
+
+## Top 10 Gaps to Complete Next (Priority Order)
+
+1. **Wire focus session to schedule** — Auto `start_focus_session` when a block starts; `stop_focus_session` on break/end. Without this, enforcement never runs.
+
+2. **First-boot funnel** — Use `check_init_status`: if `init_complete = 0` → auto scan → onboarding wizard → schedule review → dashboard.
+
+3. **Onboarding wizard UI** — Replace `window.prompt` with a proper multi-step flow (goals, hours, sleep, breaks, manual vs AI).
+
+4. **15-second grace period + warning** — Track offending PID, emit warning event to frontend animation, kill after grace.
+
+5. **Website enforcement** — Implement `web_enforcer.rs` (browser hook / tab monitoring), −2 violations.
+
+6. **Unify focus score** — Single source of truth using `score_delta`; add +points for compliance and repeated-violation −10.
+
+7. **Workspace snapshot lifecycle** — Auto-capture on close; wire Dashboard "Resume" to real snapshot restore.
+
+8. **Settings persistence** — Connect UI toggles to `update_system_setting` + add read IPC; Windows startup registry.
+
+9. **Scanner file outputs** — Write `safe_system_apps.txt`, `installed_apps.txt`, `browser_inventory.txt` under `%APPDATA%/SDES_V3/`.
+
+10. **Reports UI** — Wire `export_productivity_report` for PDF/CSV; add daily/weekly/monthly report types.
+
+---
+
+## What IS Done Well (Foundation in Place)
+
+- SQLite schema and migrations (apps, schedules, resources, logs, sessions, snapshots, settings)
+- Windows registry app discovery with auto-whitelist
+- Rule-based schedule + resource assignment engine
+- Guardian three-gate enforcement model (infrastructure whitelist → DB whitelist → assigned resources)
+- In-process watchdog with DB self-heal
+- Polished glassmorphic dashboard UI with real telemetry polling
+- PC health monitoring with configurable intervals
+- Application whitelist management
+- Workspace capture/restore logic (backend)
+- PDF/CSV report generation (backend)
+
+---
+
+**Bottom line:** The backend foundation and dashboard shell are largely built, but the **product funnel you designed** (install → auto scan → onboard → review → enforce → track) is **not wired end-to-end**. The single biggest blocker is that **focus sessions are never started from the UI**, so application enforcement effectively does not run during normal use. Website enforcement, onboarding, grace periods, and settings persistence are the next largest gaps.
+
+When you're ready to sit and complete everything, I'd suggest starting with items 1–3 (session wiring + first-boot funnel + onboarding UI) since they unlock the core product behavior everything else depends on.
