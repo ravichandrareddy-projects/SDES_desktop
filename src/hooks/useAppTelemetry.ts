@@ -15,9 +15,17 @@ import {
   fetchHealthPollSettings,
   fetchRecentViolations,
   fetchSystemHealth,
+  forceSystemRefresh,
   inTauriShell,
   saveHealthPollInterval,
 } from "../lib/tauriApi";
+
+export interface WarningOverlayState {
+  active: boolean;
+  processName: string;
+  graceSeconds: number;
+  timeRemaining: number;
+}
 
 export interface AppTelemetryState {
   loading: boolean;
@@ -30,10 +38,12 @@ export interface AppTelemetryState {
   healthPollIntervalMinutes: number;
   healthPollMinMinutes: number;
   healthPollMaxMinutes: number;
-  warningMessage: string | null;
+  warningOverlay: WarningOverlayState;
   focusSessionActive: boolean;
+  refreshingHealth: boolean;
   refresh: () => Promise<void>;
   refreshHealth: () => Promise<void>;
+  forceRefreshHealth: () => Promise<void>;
   setHealthPollInterval: (minutes: number) => Promise<void>;
   runDiscovery: () => Promise<string>;
 }
@@ -101,14 +111,42 @@ export function useAppTelemetry(): AppTelemetryState {
   );
   const [healthPollMinMinutes, setHealthPollMinMinutes] = useState(5);
   const [healthPollMaxMinutes, setHealthPollMaxMinutes] = useState(90);
-  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  const [warningOverlay, setWarningOverlay] = useState<WarningOverlayState>({
+    active: false, processName: "", graceSeconds: 15, timeRemaining: 15,
+  });
   const [focusSessionActive, setFocusSessionActive] = useState(false);
+  const [refreshingHealth, setRefreshingHealth] = useState(false);
   const mounted = useRef(true);
+  const warningIntervalRef = useRef<number | null>(null);
 
   const refreshHealth = useCallback(async () => {
     if (!inTauriShell()) return;
     const nextHealth = await fetchSystemHealth();
     if (mounted.current) setHealth(nextHealth);
+  }, []);
+
+  const forceRefreshHealth = useCallback(async () => {
+    if (!inTauriShell()) return;
+    setRefreshingHealth(true);
+    try {
+      const result = await forceSystemRefresh();
+      if (mounted.current) {
+        setHealth({
+          cpuUsagePercent: result.cpuUsagePercent,
+          memoryUsedPercent: result.memoryUsedPercent,
+          memoryTotalBytes: result.memoryTotalBytes,
+          memoryUsedBytes: result.memoryUsedBytes,
+          diskUsagePercent: result.diskUsagePercent,
+          uptimeSeconds: result.uptimeSeconds,
+          uptimeLabel: result.uptimeLabel,
+          lastCheckedAt: result.lastCheckedAt,
+        });
+      }
+    } catch (e) {
+      console.error("Force system refresh failed:", e);
+    } finally {
+      if (mounted.current) setRefreshingHealth(false);
+    }
   }, []);
 
   const setHealthPollInterval = useCallback(async (minutes: number) => {
@@ -174,6 +212,7 @@ export function useAppTelemetry(): AppTelemetryState {
     let unlistenHealth: (() => void) | undefined;
     let unlistenWarning: (() => void) | undefined;
     let unlistenViolation: (() => void) | undefined;
+    let unlistenViolationSilent: (() => void) | undefined;
     let unlistenSessionStart: (() => void) | undefined;
     let unlistenSessionStop: (() => void) | undefined;
 
@@ -201,18 +240,41 @@ export function useAppTelemetry(): AppTelemetryState {
         const p = event.payload;
         const name = p.process_name ?? "Unknown process";
         const secs = p.grace_seconds ?? 15;
-        setWarningMessage(p.message ?? `Close ${name} within ${secs}s or it will be terminated.`);
-        window.setTimeout(() => {
-          if (mounted.current) setWarningMessage(null);
-        }, (secs + 2) * 1000);
+        if (warningIntervalRef.current) {
+          window.clearInterval(warningIntervalRef.current);
+          warningIntervalRef.current = null;
+        }
+        setWarningOverlay({ active: true, processName: name, graceSeconds: secs, timeRemaining: secs });
+        warningIntervalRef.current = window.setInterval(() => {
+          if (!mounted.current) return;
+          setWarningOverlay((prev) => {
+            const next = prev.timeRemaining - 1;
+            if (next <= 0) {
+              if (warningIntervalRef.current) {
+                window.clearInterval(warningIntervalRef.current);
+                warningIntervalRef.current = null;
+              }
+              return { ...prev, timeRemaining: 0 };
+            }
+            return { ...prev, timeRemaining: next };
+          });
+        }, 1000);
       },
     ).then((fn) => {
       unlistenWarning = fn;
     });
 
+    const clearOverlay = () => {
+      if (warningIntervalRef.current) {
+        window.clearInterval(warningIntervalRef.current);
+        warningIntervalRef.current = null;
+      }
+      setWarningOverlay({ active: false, processName: "", graceSeconds: 15, timeRemaining: 15 });
+    };
+
     void listen("enforcement-violation", () => {
       if (!mounted.current) return;
-      setWarningMessage(null);
+      clearOverlay();
       void fetchRecentViolations(12)
         .then((data) => {
           if (mounted.current) setViolations(data);
@@ -225,6 +287,23 @@ export function useAppTelemetry(): AppTelemetryState {
         .catch(() => undefined);
     }).then((fn) => {
       unlistenViolation = fn;
+    });
+
+    void listen("enforcement-violation-silent", () => {
+      if (!mounted.current) return;
+      clearOverlay();
+      void fetchRecentViolations(12)
+        .then((data) => {
+          if (mounted.current) setViolations(data);
+        })
+        .catch(() => undefined);
+      void fetchDashboardSummary()
+        .then((s) => {
+          if (mounted.current) setSummary(s);
+        })
+        .catch(() => undefined);
+    }).then((fn) => {
+      unlistenViolationSilent = fn;
     });
 
     void listen("focus-session-started", () => {
@@ -262,10 +341,14 @@ export function useAppTelemetry(): AppTelemetryState {
       unlistenHealth?.();
       unlistenWarning?.();
       unlistenViolation?.();
+      unlistenViolationSilent?.();
       unlistenSessionStart?.();
       unlistenSessionStop?.();
       window.clearInterval(summaryTimer);
       window.clearInterval(violationsTimer);
+      if (warningIntervalRef.current) {
+        window.clearInterval(warningIntervalRef.current);
+      }
     };
   }, [isTauri, refresh]);
 
@@ -292,10 +375,12 @@ export function useAppTelemetry(): AppTelemetryState {
     healthPollIntervalMinutes,
     healthPollMinMinutes,
     healthPollMaxMinutes,
-    warningMessage,
+    warningOverlay,
     focusSessionActive,
+    refreshingHealth,
     refresh,
     refreshHealth,
+    forceRefreshHealth,
     setHealthPollInterval,
     runDiscovery,
   };

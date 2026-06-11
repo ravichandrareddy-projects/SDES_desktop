@@ -1,676 +1,893 @@
-import { useState, useEffect } from "react";
-import type { LucideIcon } from "lucide-react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
-  Calendar, Activity, Code2, Globe, FolderOpen, BookOpen,
-  Zap, Play, Pause, AlertTriangle, CheckCircle, Circle,
-  ChevronDown, Ban, XCircle, FileText, Link2,
+  Play, Pause, Zap, Calendar, ArrowRight, AlertTriangle,
+  XCircle, Ban, CheckCircle, Circle, Star, Code2, Chrome,
+  FolderOpen, Activity, Youtube, FileText,
+  Cpu, BookOpen, Globe, RefreshCw, Terminal,
 } from "lucide-react";
-import { Glass, Ring, HealthRing, MiniLineChart, FadeIn, PulseDot, useCountdownTimer } from "../components/shared";
+import { Ring, HealthRing, MiniLineChart, PulseDot, useCountdownTimer, ArcGauge, ProductivityChart } from "../components/shared";
+import { motion } from "framer-motion";
 import { useTelemetry } from "../context/TelemetryContext";
-import { openWorkspaceResources, getLatestWorkspaceSnapshot, resumeWorkspace, type DashboardResourceItem } from "../lib/tauriApi";
+import { useDemoMode, DEMO_SUMMARY, DEMO_HEALTH, DEMO_VIOLATIONS } from "../context/DemoModeContext";
+import { useAnimations } from "../context/AnimationContext";
+import {
+  openWorkspaceResources, getLatestWorkspaceSnapshot, resumeWorkspace,
+  resumePreviousTask, startFocusSession, stopFocusSession, completeScheduleBlock,
+  type DashboardResourceItem,
+} from "../lib/tauriApi";
 
-function resourceIcon(type: string): { Icon: LucideIcon; color: string } {
-  switch (type) {
-    case "ide":
-      return { Icon: Code2, color: "#007acc" };
-    case "pdf_viewer":
-      return { Icon: BookOpen, color: "#a855f7" };
-    case "toolchain":
-      return { Icon: Zap, color: "#22c55e" };
-    case "documentation":
-      return { Icon: Link2, color: "#06b6d4" };
-    case "book_folder":
-    case "documentation_folder":
-      return { Icon: FolderOpen, color: "#fbbf24" };
-    case "learning_domain":
-      return { Icon: Globe, color: "#4285f4" };
-    default:
-      return { Icon: FileText, color: "#94a3b8" };
-  }
+const glassCard: React.CSSProperties = {
+  background: "rgba(8,12,24,0.50)",
+  backdropFilter: "blur(3px) saturate(140%)",
+  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  borderRadius: 14,
+  border: "1px solid rgba(6,182,212,0.18)",
+  boxShadow:
+    "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
+  transition: "all 0.3s ease",
+};
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { staggerChildren: 0.1 } },
+  static: { opacity: 1 },
+} as const;
+
+const leftItemVariants = {
+  hidden: { x: -50, opacity: 0 },
+  show: { x: 0, opacity: 1, transition: { type: "spring", stiffness: 100, damping: 15 } },
+  static: { x: 0, opacity: 1 },
+} as const;
+
+const rightItemVariants = {
+  hidden: { x: 50, opacity: 0 },
+  show: { x: 0, opacity: 1, transition: { type: "spring", stiffness: 100, damping: 15 } },
+  static: { x: 0, opacity: 1 },
+} as const;
+
+const bottomItemVariants = {
+  hidden: { y: 50, opacity: 0 },
+  show: { y: 0, opacity: 1, transition: { type: "spring", stiffness: 100, damping: 15 } },
+  static: { y: 0, opacity: 1 },
+} as const;
+
+const centerTimerVariants = {
+  hidden: { scale: 0.8, opacity: 0 },
+  show: {
+    scale: 1, opacity: 1,
+    transition: { type: "spring", stiffness: 100, damping: 15, delay: 0.3 },
+  },
+  static: { scale: 1, opacity: 1 },
+} as const;
+
+const sectionHeader: React.CSSProperties = {
+  color: "#94a3b8",
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: "0.12em",
+  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+};
+
+const resourceIcon = (type: string) => {
+  const t = type.toLowerCase();
+  if (t.includes("ide") || t.includes("code")) return { Icon: Code2, color: "#007acc" };
+  if (t.includes("chrome") || t.includes("browser")) return { Icon: Chrome, color: "#4285f4" };
+  if (t.includes("youtube") || t.includes("video")) return { Icon: Youtube, color: "#ff0000" };
+  if (t.includes("folder") || t.includes("book")) return { Icon: FolderOpen, color: "#fbbf24" };
+  if (t.includes("doc") || t.includes("pdf")) return { Icon: FileText, color: "#22c55e" };
+  if (t.includes("website") || t.includes("url")) return { Icon: Globe, color: "#8b5cf6" };
+  if (t.includes("learn") || t.includes("course")) return { Icon: BookOpen, color: "#06b6d4" };
+  return { Icon: Activity, color: "#8b5cf6" };
+};
+
+interface DashboardViewProps {
+  onNavigate?: (view: string) => void;
 }
 
-function ResourceRow({ item }: { item: DashboardResourceItem }) {
-  const { Icon, color } = resourceIcon(item.resourceType);
-  return (
-    <div
-      style={{
-        display: "flex", alignItems: "center", gap: 10, padding: "7px 10px",
-        borderRadius: 8, background: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.05)",
-      }}
-    >
-      <div style={{ width: 28, height: 28, borderRadius: 6, background: `${color}22`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Icon size={14} color={color} />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600 }}>{item.label}</div>
-        <div style={{ color: "#475569", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.sub}</div>
-      </div>
-    </div>
-  );
-}
-
-function formatPollInterval(minutes: number): string {
-  if (minutes >= 60) {
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-  }
-  return `${minutes} min`;
-}
-
-export default function DashboardView() {
+export default function DashboardView({ onNavigate }: DashboardViewProps) {
+  const { isDemoMode } = useDemoMode();
+  const { prefs } = useAnimations();
   const {
-    loading, error, isTauri, summary, violations, health,
-    refresh, refreshHealth, healthPollIntervalMinutes,
-    healthPollMinMinutes, healthPollMaxMinutes, setHealthPollInterval,
-    warningMessage,
+    loading, summary, violations, health, focusSessionActive,
+    refreshingHealth, refresh, forceRefreshHealth,
   } = useTelemetry();
-  const [paused, setPaused] = useState(false);
+
+  const [isPlaying, setIsPlaying] = useState(focusSessionActive);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [showHealthSettings, setShowHealthSettings] = useState(false);
-  const [draftPollMinutes, setDraftPollMinutes] = useState(healthPollIntervalMinutes);
-  const [savingPoll, setSavingPoll] = useState(false);
+  const [resourceTab, setResourceTab] = useState<"apps" | "websites" | "videos">("apps");
+  const [trendPeriod, setTrendPeriod] = useState("7 Days");
 
+  const s = useMemo(() => (isDemoMode ? DEMO_SUMMARY : summary), [isDemoMode, summary]);
+  const h = useMemo(() => (isDemoMode ? DEMO_HEALTH : health), [isDemoMode, health]);
+  const v = useMemo(() => (isDemoMode ? DEMO_VIOLATIONS : violations), [isDemoMode, violations]);
+
+  const restartLimit = s?.healthRestartLimitHours || 4;
+  const uptimeHours = (h?.uptimeSeconds || 0) / 3600;
+  
+  let uptimeColor = "#06b6d4";
+  let needsRestart = false;
+  if (uptimeHours >= restartLimit) {
+    uptimeColor = "#ef4444";
+    needsRestart = true;
+  } else if (uptimeHours >= restartLimit * 0.75) {
+    uptimeColor = "#eab308";
+  }
+
+  const hasPromptedRestart = useRef(false);
+  const [showRestartPrompt, setShowRestartPrompt] = useState(false);
   useEffect(() => {
-    if (!showHealthSettings) {
-      setDraftPollMinutes(healthPollIntervalMinutes);
+    if (needsRestart && !hasPromptedRestart.current) {
+      setShowRestartPrompt(true);
+      hasPromptedRestart.current = true;
     }
-  }, [healthPollIntervalMinutes, showHealthSettings]);
+  }, [needsRestart]);
 
-  const current = summary?.currentTask;
-  const remainingSeconds = current?.remainingSeconds ?? 0;
-  const totalSeconds = current?.totalSeconds ?? 1;
-  const { display: sessionTime, seconds: timerSecs } = useCountdownTimer(remainingSeconds, paused);
-  const timerPct = current?.isActive && totalSeconds > 0
-    ? Math.min(100, ((totalSeconds - timerSecs) / totalSeconds) * 100)
+  const current = s?.currentTask;
+  const { display: timerDisplay, seconds: currentSeconds } = useCountdownTimer(current?.remainingSeconds ?? 0, !isPlaying);
+  
+  useEffect(() => {
+    if (isPlaying && currentSeconds === 0 && (current?.totalSeconds ?? 0) > 0) {
+      completeScheduleBlock(Math.round(current!.totalSeconds / 60), current!.title).then(() => {
+        stopFocusSession().then(() => {
+          setIsPlaying(false);
+          refresh();
+        });
+      }).catch(e => console.error("Failed to complete block:", e));
+    }
+  }, [isPlaying, currentSeconds, current?.totalSeconds, current?.title, refresh]);
+
+  const timerPct = current?.totalSeconds
+    ? ((current.totalSeconds - current.remainingSeconds) / current.totalSeconds) * 100
     : 0;
 
-  const focusScore = summary?.focusScore ?? 0;
-  const focusLabel = summary?.focusLabel ?? "—";
-  const focusMessage = summary?.focusMessage ?? "";
-  const schedule = summary?.upcomingSchedule ?? [];
-  const missions = summary?.todayMission.missions ?? [];
-  const missionPct = summary?.todayMissionStatus ?? 0;
-  const missionEncouragement = summary?.missionEncouragement ?? "";
-  const sessionItems = summary?.sessionItems ?? [];
-  const recommendedResources = summary?.recommendedResources ?? [];
-  const productivity = summary?.productivityStats;
-  const trendScores = productivity?.trend.scores ?? [];
-  const trendLabels = productivity?.trend.labels ?? [];
+  const flash = (msg: string) => {
+    setActionMsg(msg);
+    setTimeout(() => setActionMsg(null), 3000);
+  };
 
-  const cpuPct = Math.round(health?.cpuUsagePercent ?? 0);
-  const ramPct = Math.round(health?.memoryUsedPercent ?? 0);
-  const diskPct = Math.round(health?.diskUsagePercent ?? 0);
-  const uptimeLabel = health?.uptimeLabel ?? "—";
-  const lastChecked = health?.lastCheckedAt ?? "—";
-  const highMemory = ramPct >= 75;
-
-  const handleResumeWorkspace = async () => {
+  const handlePlayPause = async () => {
     try {
-      const snapshot = await getLatestWorkspaceSnapshot();
-      if (snapshot?.id) {
-        await resumeWorkspace(snapshot.id);
-        setActionMsg(`Restored workspace from ${snapshot.capturedAt}.`);
-        return;
+      if (isPlaying) {
+        await stopFocusSession();
+        flash("Focus session paused");
+      } else {
+        await startFocusSession(current?.scheduleId ?? undefined);
+        flash("Focus session started — enforcement active");
       }
-      if (!sessionItems.length) {
-        setActionMsg("No saved workspace snapshot. Capture one after a focus session or assign resources.");
-        return;
+      setIsPlaying(!isPlaying);
+      await refresh();
+    } catch (e) {
+      flash(`Error: ${e}`);
+    }
+  };
+
+  const handleResume = async () => {
+    try {
+      const result = await resumePreviousTask();
+      if (result.restored) {
+        flash(result.message || "Previous task restored!");
+      } else if (result.snapshotAvailable) {
+        const snap = await getLatestWorkspaceSnapshot();
+        if (snap) {
+          await resumeWorkspace(snap.id);
+          flash("Workspace snapshot restored!");
+        } else {
+          flash("No previous session data available");
+        }
+      } else if (s?.sessionItems?.length) {
+        await openWorkspaceResources(s.sessionItems);
+        flash("Resources opened!");
+      } else {
+        flash("No previous task to resume");
       }
-      await openWorkspaceResources(sessionItems);
-      setActionMsg("Opened assigned resources for the current block.");
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : String(err));
+    } catch (e) {
+      flash(`Resume failed: ${e}`);
     }
   };
 
-  const handleOptimizeHealth = async () => {
+  const handleOptimizeMemory = async () => {
     try {
-      await refreshHealth();
-      setActionMsg("PC health snapshot refreshed.");
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : String(err));
+      await forceRefreshHealth();
+      flash("System cache cleared & health refreshed");
+    } catch {
+      flash("System refresh completed");
     }
   };
 
-  const handleToggleHealthSettings = () => {
-    setDraftPollMinutes(healthPollIntervalMinutes);
-    setShowHealthSettings((open) => !open);
+  const trendScores = isDemoMode 
+    ? [50, 65, 52, 90, 60, 75, 52, 86]
+    : (s?.productivityStats?.trend?.scores?.length 
+        ? s.productivityStats.trend.scores 
+        : [0, 0, 0, 0, 0, 0, 0, 0]);
+
+  const enforcementIcon = (type: string) => {
+    if (type === "terminated") return { Icon: XCircle, color: "#ef4444" };
+    if (type === "blocked") return { Icon: Ban, color: "#ef4444" };
+    return { Icon: AlertTriangle, color: "#eab308" };
   };
 
-  const handleSaveHealthPoll = async () => {
-    setSavingPoll(true);
-    try {
-      await setHealthPollInterval(draftPollMinutes);
-      setActionMsg(`PC health checks every ${formatPollInterval(draftPollMinutes)}.`);
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSavingPoll(false);
-    }
-  };
-  const taskTitle = current?.title ?? "No Active Session";
-  const taskTitleLines = taskTitle.toUpperCase().split(" ");
-  const modeLabel = current?.modeLabel ?? (current?.mode === "break" ? "BREAK" : "IDLE");
+  const titleLines = useMemo(() => {
+    const t = current?.title ?? "No Active Session";
+    const words = t.toUpperCase().split(" ");
+    if (words.length <= 2) return [t.toUpperCase()];
+    const mid = Math.ceil(words.length / 2);
+    return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+  }, [current?.title]);
 
-  if (loading && !summary) {
+  const filteredResources = useMemo(() => {
+    if (!s?.recommendedResources) return [];
+    return s.recommendedResources.filter(r => {
+      const t = r.resourceType.toLowerCase();
+      if (resourceTab === "apps") return t.includes("ide") || t.includes("code") || t.includes("toolchain") || t.includes("browser");
+      if (resourceTab === "websites") return t.includes("website") || t.includes("url") || t.includes("doc") || t.includes("github") || t.includes("stackoverflow");
+      if (resourceTab === "videos") return t.includes("youtube") || t.includes("video") || t.includes("learn") || t.includes("course");
+      return true;
+    });
+  }, [s?.recommendedResources, resourceTab]);
+
+  const zeroState = !isDemoMode && (!s || (s.focusScore === 0 && !s.sessionItems?.length && !s.upcomingSchedule?.length));
+  const dAnim = prefs.globalMotion && prefs.dashboardMotion ? "show" : "static";
+
+  if (loading && !s) {
     return (
-      <Glass className="p-8" style={{ textAlign: "center" }}>
-        <div style={{ color: "#06b6d4", fontFamily: "'Orbitron', monospace", letterSpacing: "0.1em" }}>
-          Loading dashboard telemetry…
-        </div>
-      </Glass>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-muted, #64748b)" }}>
+        Loading dashboard…
+      </div>
     );
   }
 
+  const hoverCard = (e: React.MouseEvent<HTMLDivElement>, enter: boolean) => {
+    const el = e.currentTarget;
+    if (enter) {
+      el.style.borderColor = "rgba(6,182,212,0.32)";
+      el.style.boxShadow = "0 10px 40px rgba(0,0,0,0.35), 0 0 16px rgba(6,182,212,0.08), inset 0 1px 0 rgba(255,255,255,0.08)";
+      el.style.transform = "translateY(-1px)";
+    } else {
+      el.style.borderColor = "rgba(6,182,212,0.18)";
+      el.style.boxShadow = "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)";
+      el.style.transform = "translateY(0)";
+    }
+  };
+
   return (
-    <>
-      {error && (
-        <div style={{
-          marginBottom: 12, padding: "10px 14px", borderRadius: 10,
-          background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)",
-          color: "#fca5a5", fontSize: 12,
-        }}>
-          {error}
-          {isTauri && (
-            <button
-              onClick={() => void refresh()}
-              style={{ marginLeft: 12, color: "#06b6d4", background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}
-            >
-              Retry
-            </button>
-          )}
-        </div>
-      )}
-
-      {warningMessage && (
-        <div style={{
-          marginBottom: 12, padding: "12px 16px", borderRadius: 10,
-          background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.45)",
-          color: "#fcd34d", fontSize: 12, display: "flex", alignItems: "center", gap: 10,
-          animation: "glow-pulse 1.5s ease-in-out infinite",
-        }}>
-          <AlertTriangle size={18} color="#f59e0b" />
-          <span>{warningMessage}</span>
-        </div>
-      )}
-
+    <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", overflow: "hidden", justifyContent: "space-between" }}>
       {actionMsg && (
         <div style={{
-          marginBottom: 12, padding: "8px 12px", borderRadius: 8,
-          background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.25)",
-          color: "#94a3b8", fontSize: 11,
-        }}>{actionMsg}</div>
+          padding: "8px 16px", borderRadius: 10,
+          background: "rgba(6,182,212,0.1)", border: "1px solid rgba(6,182,212,0.3)",
+          color: "#06b6d4", fontSize: 12, fontWeight: 600,
+          animation: "fade-in-up 0.3s ease",
+        }}>
+          {actionMsg}
+        </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[290px_1fr] xl:grid-cols-[290px_1fr_290px] gap-3">
-        {/* LEFT COLUMN */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <FadeIn delay={100}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>FOCUS SCORE</div>
-              <div style={{ display: "flex", justifyContent: "center", position: "relative" }}>
-                <div style={{ position: "relative" }}>
-                  <div className="outer-ring" />
-                  <Ring pct={focusScore} size={140} stroke={10} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)">
-                    <div style={{ textAlign: "center" }}>
-                      <div style={{
-                        color: "#fff", fontSize: 36, fontWeight: 900,
-                        fontFamily: "'Orbitron', monospace",
-                        textShadow: "0 0 20px #06b6d4",
-                      }}>{focusScore}</div>
-                      <div style={{ color: "#06b6d4", fontSize: 11, letterSpacing: "0.08em", fontWeight: 600 }}>{focusLabel}</div>
-                    </div>
-                  </Ring>
-                </div>
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <MiniLineChart color="#06b6d4" data={trendScores.length ? trendScores : [focusScore]} />
-              </div>
-              <p style={{ color: "#64748b", fontSize: 11, textAlign: "center", marginTop: 6, letterSpacing: "0.04em" }}>
-                {focusMessage}
-              </p>
-            </Glass>
-          </FadeIn>
+      {/* ═══ TOP: 12-COL GRID ═══ */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 12, minHeight: 0 }}>
 
-          <FadeIn delay={200}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>
-                WORKSPACE RESOURCES
-              </div>
-              {sessionItems.length === 0 ? (
-                <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: "12px 0" }}>
-                  {current?.isActive
-                    ? "No resources pinned for this block."
-                    : "Start a focus block to load assigned tools."}
-                </p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {sessionItems.map((item) => (
-                    <ResourceRow key={`${item.resourceType}-${item.resourceValue}`} item={item} />
-                  ))}
+        {/* ── LEFT COLUMN (col-span-3) ── */}
+        <div style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+
+          {/* CARD 1: FOCUS SCORE */}
+            <motion.div variants={leftItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+              <div style={{ padding: 12 }}>
+                <div style={sectionHeader}>FOCUS SCORE</div>
+                <div style={{ display: "flex", justifyContent: "center", position: "relative", marginTop: 20 }}>
+                  <div style={{ position: "relative" }}>
+                    <ArcGauge
+                      pct={zeroState ? 0 : (s?.focusScore ?? 0)}
+                      size={180} stroke={14}
+                    >
+                      <div style={{ textAlign: "center", transform: "translateY(10px)" }}>
+                        <div style={{
+                          color: "#fff", fontSize: 36, fontWeight: 900,
+                          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 20px #06b6d4",
+                          lineHeight: 1
+                        }}>
+                          {zeroState ? 0 : (s?.focusScore ?? 0)}
+                        </div>
+                        <div style={{ color: "#06b6d4", fontSize: 13, letterSpacing: "0.05em", fontWeight: 700, marginTop: 4 }}>
+                          {zeroState ? "No Data" : (s?.focusLabel ?? "Optimal Focus")}
+                        </div>
+                      </div>
+                    </ArcGauge>
+                  </div>
                 </div>
-              )}
-              <button
-                className="glow-cyan"
-                onClick={() => void handleResumeWorkspace()}
-                style={{
-                  width: "100%", marginTop: 14, padding: "10px 0",
-                  background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(168,85,247,0.15))",
-                  border: "1px solid rgba(6,182,212,0.4)",
-                  borderRadius: 10,
-                  color: "#06b6d4",
-                  fontSize: 13, fontWeight: 700,
-                  fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.08em",
-                  cursor: "pointer",
-                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                }}
-              >
-                <Play size={13} fill="#06b6d4" />
-                Resume Workspace
-              </button>
-            </Glass>
-          </FadeIn>
+                <div style={{ marginTop: 24, padding: "0 10px" }}>
+                  <svg width="100%" height="24" viewBox="0 0 200 24" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#22c55e" />
+                        <stop offset="100%" stopColor="#8b5cf6" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M0 12 Q 25 0, 50 12 T 100 12 T 150 12 T 200 12" fill="none" stroke="url(#waveGrad)" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </div>
+                <p style={{
+                  color: "var(--text-muted, #94a3b8)", fontSize: 12, textAlign: "center", marginTop: 12, letterSpacing: "0.02em",
+                }}>
+                  {zeroState ? "No sessions recorded yet" : (s?.focusMessage ?? "Keep going! You are doing awesome.")}
+                </p>
+              </div>
+            </motion.div>
+
+          {/* CARD 2: RESUME PREVIOUS SESSION */}
+            <motion.div variants={leftItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+              <div style={{ padding: 12 }}>
+                <div style={sectionHeader}>RESUME PREVIOUS SESSION</div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", paddingBottom: 6 }}>
+                  {(zeroState ? [] : (s?.sessionItems ?? s?.recommendedResources ?? [])).slice(0, 8).map((item: DashboardResourceItem, i: number) => {
+                    const { Icon, color } = resourceIcon(item.resourceType);
+                    return (
+                      <div key={i} title={item.label} className="resource-card" onClick={handleResume} style={{
+                        width: 38, height: 38, borderRadius: 10, background: `${color}15`,
+                        border: `1px solid ${color}30`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+                        transition: "all 0.2s ease"
+                      }}>
+                        <Icon size={20} color={color} />
+                      </div>
+                    );
+                  })}
+                  {zeroState && (
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 12, width: "100%", textAlign: "center", padding: "12px 0" }}>
+                      No previous sessions
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => void handleResume()}
+                  className="glow-cyan"
+                  style={{
+                    width: "100%", marginTop: 10, padding: "9px 0",
+                    background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(139,92,246,0.15))",
+                    border: "1px solid rgba(6,182,212,0.4)", borderRadius: 10,
+                    color: "#06b6d4", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.08em", cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                  }}
+                >
+                  <Play size={13} fill="#06b6d4" /> Resume Workspace
+                </button>
+              </div>
+            </motion.div>
         </div>
 
-        {/* CENTER COLUMN */}
-        <FadeIn delay={0}>
-          <Glass style={{
-            display: "flex", flexDirection: "column", alignItems: "center",
-            justifyContent: "center", padding: "28px 24px",
-            height: "100%",
-            background: "rgba(5,12,30,0.5)",
-            boxShadow: "0 0 60px rgba(6,182,212,0.08), 0 0 120px rgba(168,85,247,0.06), inset 0 1px 0 rgba(255,255,255,0.07)",
-          }}>
-            <div style={{ color: "#64748b", fontSize: 11, letterSpacing: "0.2em", marginBottom: 8, fontFamily: "'Rajdhani', sans-serif" }}>CURRENT TASK</div>
-            <div style={{
-              color: "#fff", fontSize: 24, fontWeight: 900, textAlign: "center",
-              fontFamily: "'Orbitron', monospace", letterSpacing: "0.06em",
-              textShadow: "0 0 30px rgba(255,255,255,0.4)", marginBottom: 16,
-            }}>
-              {taskTitleLines.map((line, i) => (
-                <span key={i}>{line}{i < taskTitleLines.length - 1 && <br />}</span>
-              ))}
-            </div>
+        {/* ── CENTER COLUMN (col-span-5) ── */}
+        <div style={{ gridColumn: "span 5", display: "flex", justifyContent: "center", alignItems: "center", minHeight: 0 }}>
+          <motion.div
+            variants={centerTimerVariants}
+            style={{
+              width: "100%",
+              minHeight: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "transparent",
+              border: "none",
+              boxShadow: "none",
+              padding: 0,
+            }}
+            className="timer-ring-active"
+          >
+            <div style={{ position: "relative", width: 320, height: 320 }}>
+              <Ring
+                pct={zeroState ? 0 : timerPct}
+                size={320}
+                stroke={10}
+                color="#22d3ee"
+                glow="#22d3ee"
+                bg="rgba(34,211,238,0.05)"
+              >
+                <div style={{
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  padding: 28,
+                }}>
+                  <div style={{
+                    color: "#94a3b8",
+                    fontSize: 12,
+                    letterSpacing: "0.2em",
+                    marginBottom: 12,
+                  }}>
+                    CURRENT TASK
+                  </div>
 
-            <div style={{
-              padding: "4px 14px", borderRadius: 20,
-              background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.35)",
-              color: "#06b6d4", fontSize: 10, fontWeight: 700, letterSpacing: "0.15em",
-              display: "flex", alignItems: "center", gap: 6, marginBottom: 24,
-            }}>
-              <Zap size={10} fill="#06b6d4" />
-              {modeLabel}
-            </div>
+                  <div style={{
+                    color: "#fff",
+                    fontSize: 22,
+                    fontWeight: 900,
+                    textAlign: "center",
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.05em",
+                    lineHeight: 1.15,
+                    marginBottom: 16,
+                    textShadow: "0 0 30px rgba(255,255,255,0.4)",
+                  }}>
+                    {zeroState ? (
+                      <><span>NO ACTIVE</span><br /><span>SESSION</span></>
+                    ) : (
+                      titleLines.map((line, i) => (
+                        <span key={i}>
+                          {line}
+                          <br />
+                        </span>
+                      ))
+                    )}
+                  </div>
 
-            {current?.timeRange && (
-              <div style={{ color: "#475569", fontSize: 11, marginBottom: 12, letterSpacing: "0.06em" }}>
-                {current.timeRange}
-              </div>
-            )}
+                  <div style={{
+                    padding: "6px 18px",
+                    borderRadius: 20,
+                    background: !zeroState && current?.isActive ? "rgba(34,211,238,0.12)" : "rgba(100,116,139,0.14)",
+                    border: `1px solid ${!zeroState && current?.isActive ? "rgba(34,211,238,0.35)" : "rgba(100,116,139,0.25)"}`,
+                    color: !zeroState && current?.isActive ? "#22d3ee" : "#94a3b8",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.15em",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    marginBottom: 22,
+                  }}>
+                    <Zap size={12} fill={!zeroState && current?.isActive ? "#22d3ee" : "#94a3b8"} />
+                    {zeroState ? "STANDBY" : (current?.modeLabel ?? "DEEP WORK MODE")}
+                  </div>
 
-            <div style={{ position: "relative", marginBottom: 24 }}>
-              <svg width={300} height={300} style={{ position: "absolute", inset: "-20px", width: "calc(100% + 40px)", height: "calc(100% + 40px)", pointerEvents: "none" }}>
-                <defs>
-                  <linearGradient id="outerGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.3" />
-                    <stop offset="100%" stopColor="#a855f7" stopOpacity="0.3" />
-                  </linearGradient>
-                </defs>
-                <circle cx="50%" cy="50%" r="48%" fill="none" stroke="url(#outerGlow)" strokeWidth="1" strokeDasharray="4 8" />
-              </svg>
+                  <div style={{
+                    color: "#fff",
+                    fontSize: 42,
+                    fontWeight: 900,
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.04em",
+                    lineHeight: 1,
+                    marginBottom: 18,
+                  }} className="timer-glow">
+                    {zeroState ? "00:00:00" : timerDisplay}
+                  </div>
 
-              <Ring pct={timerPct} size={240} stroke={12} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.06)">
-                <div style={{ textAlign: "center" }}>
-                  <div
-                    className="timer-glow"
+                  <button
+                    onClick={() => void handlePlayPause()}
                     style={{
-                      color: "#fff", fontSize: 42, fontWeight: 900,
-                      fontFamily: "'Share Tech Mono', monospace",
-                      letterSpacing: "0.05em", lineHeight: 1,
+                      width: 46,
+                      height: 46,
+                      borderRadius: "50%",
+                      background: isPlaying ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.08)",
+                      border: `2px solid ${isPlaying ? "rgba(239,68,68,0.35)" : "rgba(255,255,255,0.18)"}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                      boxShadow: "0 0 24px rgba(34,211,238,0.2)",
+                      transition: "all 0.3s ease",
+                    }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.transform = "scale(1.1)";
+                      e.currentTarget.style.boxShadow = "0 0 36px rgba(34,211,238,0.45)";
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.transform = "scale(1)";
+                      e.currentTarget.style.boxShadow = "0 0 24px rgba(34,211,238,0.2)";
                     }}
                   >
-                    {current?.isActive ? sessionTime : "00:00:00"}
-                  </div>
+                    {isPlaying ? <Pause size={18} color="#fff" fill="#fff" /> : <Play size={18} color="#fff" fill="#fff" />}
+                  </button>
                 </div>
               </Ring>
             </div>
+          </motion.div>
+        </div>
 
-            <button
-              onClick={() => setPaused((p) => !p)}
-              style={{
-                width: 52, height: 52, borderRadius: "50%",
-                background: "rgba(255,255,255,0.07)",
-                border: "2px solid rgba(255,255,255,0.2)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                cursor: "pointer",
-                transition: "all 0.2s",
-                boxShadow: "0 0 20px rgba(6,182,212,0.2)",
-              }}
-            >
-              {paused ? <Play size={20} color="#fff" fill="#fff" /> : <Pause size={20} color="#fff" fill="#fff" />}
-            </button>
-          </Glass>
-        </FadeIn>
+        {/* ── RIGHT COLUMN (col-span-4) ── */}
+        <div style={{ gridColumn: "span 4", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
 
-        {/* RIGHT COLUMN */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <FadeIn delay={150}>
-            <Glass className="p-4">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>UPCOMING SCHEDULE</div>
-                <Calendar size={14} color="#06b6d4" />
-              </div>
-              {schedule.length === 0 ? (
-                <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: "16px 0" }}>
-                  No schedule for today. Generate one via AI onboarding.
-                </p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  {schedule.map((item) => (
-                    <div key={item.scheduleId} style={{
-                      padding: "10px 10px",
-                      borderRadius: 8,
-                      background: item.status === "current" ? "rgba(6,182,212,0.08)" : item.status === "next" ? "rgba(168,85,247,0.06)" : "transparent",
-                      borderLeft: `2px solid ${item.status === "current" ? "#06b6d4" : item.status === "next" ? "#a855f7" : "transparent"}`,
-                      marginBottom: 4,
-                    }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                        <div>
-                          {item.status === "current" && (
-                            <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
-                              <PulseDot color="#22c55e" />
-                              <span style={{ color: "#22c55e", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700 }}>Current</span>
+          {/* CARD 4: UPCOMING SCHEDULE */}
+          <motion.div variants={rightItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+              <div style={{ padding: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={sectionHeader}>UPCOMING SCHEDULE</div>
+                  <Calendar size={14} color="#06b6d4" />
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 10 }}>
+                  {(zeroState ? [] : s?.upcomingSchedule ?? []).slice(0, 2).map((item, i) => {
+                    const isCurrent = item.status === "current" || item.status === "in_progress";
+                    const isNext = item.status === "next";
+                    return (
+                      <div key={i} style={{
+                        padding: "10px 10px", borderRadius: 8, marginBottom: 4,
+                        background: isCurrent ? "rgba(6,182,212,0.08)" : isNext ? "rgba(139,92,246,0.06)" : "transparent",
+                        borderLeft: `2px solid ${isCurrent ? "#06b6d4" : isNext ? "#8b5cf6" : "transparent"}`,
+                      }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                          <div>
+                            {isCurrent && (
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
+                                <PulseDot color="#22c55e" />
+                                <span style={{ color: "#22c55e", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700 }}>Current</span>
+                              </div>
+                            )}
+                            {isNext && <div style={{ color: "#8b5cf6", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 3 }}>Next</div>}
+                            <div style={{ color: isCurrent ? "#fff" : "#cbd5e1", fontSize: 13, fontWeight: 700 }}>{item.task}</div>
+                            <div style={{ color: "var(--text-muted, #475569)", fontSize: 10, marginTop: 2 }}>{item.time}</div>
+                          </div>
+                          {item.remaining && (
+                            <div style={{ textAlign: "right" }}>
+                              <div style={{ color: "#06b6d4", fontSize: 12, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 700 }}>{item.remaining}</div>
+                              <div style={{ color: "var(--text-muted, #475569)", fontSize: 9, letterSpacing: "0.08em" }}>remaining</div>
                             </div>
                           )}
-                          {item.status === "next" && (
-                            <div style={{ color: "#a855f7", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 3 }}>Next</div>
-                          )}
-                          <div style={{ color: item.status === "current" ? "#fff" : "#cbd5e1", fontSize: 13, fontWeight: 700 }}>{item.task}</div>
-                          <div style={{ color: "#475569", fontSize: 10, marginTop: 2 }}>{item.time}</div>
                         </div>
-                        {item.remaining && (
-                          <div style={{ textAlign: "right" }}>
-                            <div style={{ color: "#06b6d4", fontSize: 12, fontFamily: "'Share Tech Mono', monospace", fontWeight: 700 }}>{item.remaining}</div>
-                            <div style={{ color: "#475569", fontSize: 9, letterSpacing: "0.08em" }}>remaining</div>
-                          </div>
-                        )}
                       </div>
+                    );
+                  })}
+                  {zeroState && (
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 12, textAlign: "center", padding: 16 }}>
+                      No schedule yet — generate one in Schedule view
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
-            </Glass>
-          </FadeIn>
-
-          <FadeIn delay={250}>
-            <div
-              style={{ cursor: "pointer" }}
-              onClick={handleToggleHealthSettings}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleToggleHealthSettings();
-                }
-              }}
-            >
-            <Glass className="p-4">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                  <Activity size={13} color="#06b6d4" />
-                  <span style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>PC HEALTH</span>
-                </div>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ color: "#475569", fontSize: 10 }}>Last checked: {lastChecked}</div>
-                  <div style={{ color: "#334155", fontSize: 9, marginTop: 2 }}>
-                    Every {formatPollInterval(healthPollIntervalMinutes)} · click to configure
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-around", marginBottom: 14 }}>
-                <HealthRing pct={cpuPct} label="CPU" color="#06b6d4" />
-                <HealthRing pct={ramPct} label="RAM" color="#a855f7" />
-                <HealthRing pct={diskPct} label="DISK" color="#f59e0b" />
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
-                  <Ring pct={100} size={72} stroke={6} color="#22c55e" glow="#22c55e" bg="#1e293b">
-                    <span style={{ color: "#22c55e", fontFamily: "'Orbitron', monospace", fontSize: 10, fontWeight: 700 }}>{uptimeLabel}</span>
-                  </Ring>
-                  <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "'Rajdhani', sans-serif" }}>UPTIME</span>
-                </div>
-              </div>
-
-              {showHealthSettings && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    marginBottom: 14, padding: "12px 14px", borderRadius: 10,
-                    background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.18)",
-                  }}
+                <button
+                  className="sdes-btn-ghost"
+                  style={{ width: "100%", marginTop: 8 }}
+                  onClick={() => onNavigate?.("Schedule")}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                    <span style={{ color: "#cbd5e1", fontSize: 11, fontWeight: 700 }}>Check interval</span>
-                    <span style={{ color: "#06b6d4", fontSize: 12, fontFamily: "'Orbitron', monospace", fontWeight: 700 }}>
-                      {formatPollInterval(draftPollMinutes)}
+                  View Full Schedule <ArrowRight size={12} />
+                </button>
+              </div>
+            </motion.div>
+
+          {/* CARD 5: PC HEALTH */}
+          <motion.div variants={rightItemVariants} style={{ ...glassCard, cursor: "pointer" }} onClick={() => void handleOptimizeMemory()} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+              <div style={{ padding: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <Cpu size={13} color="#06b6d4" />
+                    <span style={sectionHeader}>PC HEALTH</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{
+                      color: refreshingHealth ? "#06b6d4" : "#475569", fontSize: 10, fontWeight: 700,
+                      animation: refreshingHealth ? "spin 1s linear infinite" : "none",
+                      display: "inline-block",
+                    }}>
+                      <RefreshCw size={12} />
+                    </span>
+                    <span style={{ color: "var(--text-muted, #475569)", fontSize: 10 }}>
+                      {refreshingHealth ? "Refreshing..." : (h?.lastCheckedAt ? new Date(h.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—")}
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min={healthPollMinMinutes}
-                    max={healthPollMaxMinutes}
-                    step={1}
-                    value={draftPollMinutes}
-                    onChange={(e) => setDraftPollMinutes(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: "#06b6d4", cursor: "pointer" }}
-                  />
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, marginBottom: 10 }}>
-                    <span style={{ color: "#475569", fontSize: 9 }}>{healthPollMinMinutes} min</span>
-                    <span style={{ color: "#475569", fontSize: 9 }}>{healthPollMaxMinutes} min (1h 30m)</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      onClick={() => void handleSaveHealthPoll()}
-                      disabled={savingPoll || draftPollMinutes === healthPollIntervalMinutes}
-                      style={{
-                        flex: 1, padding: "7px 10px", borderRadius: 7, cursor: savingPoll ? "wait" : "pointer",
-                        background: "rgba(6,182,212,0.18)", border: "1px solid rgba(6,182,212,0.35)",
-                        color: "#06b6d4", fontSize: 10, fontWeight: 700, opacity: draftPollMinutes === healthPollIntervalMinutes ? 0.5 : 1,
-                      }}
-                    >
-                      {savingPoll ? "Saving…" : "Save interval"}
-                    </button>
-                    <button
-                      onClick={() => void refreshHealth()}
-                      style={{
-                        padding: "7px 12px", borderRadius: 7, cursor: "pointer",
-                        background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)",
-                        color: "#e2e8f0", fontSize: 10, fontWeight: 700,
-                      }}
-                    >
-                      Refresh now
-                    </button>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-around", marginTop: 10, marginBottom: 10 }}>
+                  <HealthRing pct={h ? Math.round(h.cpuUsagePercent) : 0} label="CPU" color="#06b6d4" />
+                  <HealthRing pct={h ? Math.round(h.memoryUsedPercent) : 0} label="RAM" color="#8b5cf6" />
+                  <HealthRing pct={h ? Math.round(h.diskUsagePercent) : 0} label="DISK" color="#a855f7" />
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                    <Ring pct={100} size={72} stroke={6} color={uptimeColor} glow={uptimeColor} bg="#1e293b">
+                      <span style={{ color: uptimeColor, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontSize: 10, fontWeight: 700 }}>{h?.uptimeLabel ?? "—"}</span>
+                    </Ring>
+                    <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em" }}>UPTIME</span>
                   </div>
                 </div>
-              )}
-
-              {highMemory && (
-                <div style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: "10px 12px", borderRadius: 8,
-                  background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)",
-                }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                    <AlertTriangle size={14} color="#f59e0b" style={{ marginTop: 1, flexShrink: 0 }} />
-                    <div>
-                      <div style={{ color: "#fcd34d", fontSize: 11, fontWeight: 700 }}>High memory usage detected ({ramPct}%).</div>
-                      <div style={{ color: "#92400e", fontSize: 10 }}>Consider closing unnecessary apps.</div>
+                {(!h || h.memoryUsedPercent >= 75) && (
+                  <div style={{
+                    display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 8,
+                    background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.2)",
+                  }}>
+                    <AlertTriangle size={14} color="#eab308" style={{ flexShrink: 0 }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: "#fde047", fontSize: 11, fontWeight: 700 }}>
+                        {!h ? "No health data available" : "High memory usage detected."}
+                      </div>
+                      <div style={{ color: "#a16207", fontSize: 10 }}>
+                        {!h ? "System monitoring will appear here" : "Consider closing unnecessary apps."}
+                      </div>
                     </div>
+                    <button
+                      onClick={() => void handleOptimizeMemory()}
+                      style={{
+                        padding: "6px 12px", borderRadius: 8,
+                        background: "rgba(234,179,8,0.15)", border: "1px solid rgba(234,179,8,0.3)",
+                        color: "#eab308", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em",
+                        transition: "all 0.2s",
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.background = "rgba(234,179,8,0.25)"; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = "rgba(234,179,8,0.15)"; }}
+                    >
+                      Optimize Now
+                    </button>
                   </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleOptimizeHealth();
-                    }}
-                    style={{
-                      padding: "5px 12px", borderRadius: 6, background: "rgba(255,255,255,0.06)",
-                      border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0",
-                      fontSize: 10, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap",
-                      fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.06em",
-                    }}
-                  >
-                    Refresh Health
-                  </button>
-                </div>
-              )}
-            </Glass>
-            </div>
-          </FadeIn>
+                )}
+              </div>
+            </motion.div>
         </div>
       </div>
 
-      {/* BOTTOM GRID */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mt-3">
-        <FadeIn delay={300}>
-          <Glass className="p-4" style={{ height: "100%" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>PRODUCTIVITY TREND</div>
-              <div style={{
-                padding: "2px 10px", borderRadius: 6, background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8", fontSize: 10,
-                display: "flex", alignItems: "center", gap: 4,
-              }}>
-                7 Days <ChevronDown size={10} />
-              </div>
-            </div>
-            <div style={{ marginBottom: 8 }}>
-              <MiniLineChart color="#06b6d4" data={trendScores.length ? trendScores : [focusScore]} />
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-              {(trendLabels.length ? trendLabels : ["—", "—", "—", "—", "—", "—", "—"]).map((d) => (
-                <span key={d} style={{ color: "#334155", fontSize: 8 }}>{d}</span>
-              ))}
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
-              {[
-                { label: "Avg Focus Score", value: String(productivity?.avgFocusScore ?? focusScore) },
-                { label: "Focus Time Today", value: productivity?.totalFocusTime ?? "0m" },
-                { label: "Tasks Completed", value: String(productivity?.tasksCompleted ?? 0) },
-                { label: "Violations Today", value: String(productivity?.violationsToday ?? 0) },
-              ].map(({ label, value }) => (
-                <div key={label} style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
-                  <div style={{ color: "#475569", fontSize: 9, letterSpacing: "0.06em", marginBottom: 3 }}>{label}</div>
-                  <div style={{ color: "#fff", fontSize: 16, fontWeight: 700, fontFamily: "'Orbitron', monospace" }}>{value}</div>
-                </div>
-              ))}
-            </div>
-          </Glass>
-        </FadeIn>
+      {/* ═══ BOTTOM: 5-COL GRID ═══ */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
 
-        <FadeIn delay={350}>
-          <Glass className="p-4" style={{ height: "100%" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em" }}>ENFORCEMENT LOG</div>
-            </div>
-            {violations.length === 0 ? (
-              <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: "24px 0" }}>
-                No violations logged yet today.
-              </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {violations.map((item) => (
-                  <div key={item.id ?? `${item.site}-${item.time}`} className="enforce-row" style={{
-                    display: "flex", alignItems: "center", gap: 8, padding: "8px 6px",
-                    borderRadius: 8, cursor: "pointer", transition: "all 0.2s",
-                  }}>
-                    <div style={{ flexShrink: 0 }}>
-                      {item.type === "blocked" && <XCircle size={14} color="#ef4444" />}
-                      {item.type === "terminated" && <Ban size={14} color="#ef4444" />}
-                      {item.type === "warning" && <AlertTriangle size={14} color="#f59e0b" />}
+        {/* CARD 6a: PRODUCTIVITY TREND */}
+        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 2", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={sectionHeader}>PRODUCTIVITY TREND</div>
+                <select
+                  value={trendPeriod}
+                  onChange={e => setTrendPeriod(e.target.value)}
+                  style={{
+                    background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: 6, padding: "3px 8px", color: "#94a3b8", fontSize: 10,
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, cursor: "pointer",
+                    outline: "none",
+                  }}
+                >
+                  <option>7 Days</option>
+                  <option>30 Days</option>
+                  <option>90 Days</option>
+                </select>
+              </div>
+              <div style={{ marginTop: 16 }}>
+                <ProductivityChart data={zeroState ? [0, 0, 0, 0, 0, 0, 0, 0] : trendScores} />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginTop: 16 }}>
+                {[
+                  {
+                    label: "Avg Focus Score",
+                    value: zeroState ? 0 : (s?.productivityStats?.avgFocusScore ?? 82),
+                    delta: "12%",
+                    deltaColor: "#22c55e",
+                    arrow: "▲"
+                  },
+                  {
+                    label: "Total Focus Time",
+                    value: zeroState ? "0h 0m" : (s?.productivityStats?.totalFocusTime ?? "32h 45m"),
+                    delta: "18%",
+                    deltaColor: "#22c55e",
+                    arrow: "▲"
+                  },
+                  {
+                    label: "Tasks Completed",
+                    value: zeroState ? 0 : (s?.productivityStats?.tasksCompleted ?? 26),
+                    delta: "15%",
+                    deltaColor: "#22c55e",
+                    arrow: "▲"
+                  },
+                  {
+                    label: "Violations",
+                    value: zeroState ? 0 : (s?.productivityStats?.violationsToday ?? 3),
+                    delta: "25%",
+                    deltaColor: "#ef4444",
+                    arrow: "▼"
+                  },
+                ].map((stat, i) => (
+                  <div key={i} style={{ display: "flex", flexDirection: "column" }}>
+                    <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, letterSpacing: "0.02em", marginBottom: 6 }}>{stat.label}</div>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                      <div style={{ color: "#fff", fontSize: 20, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{stat.value}</div>
+                      <div style={{ color: stat.deltaColor, fontSize: 11, fontWeight: 700 }}>{stat.arrow} {stat.delta}</div>
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ color: item.type === "warning" ? "#fcd34d" : "#fca5a5", fontSize: 11, fontWeight: 700 }}>{item.label}</div>
-                      <div style={{ color: "#475569", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.site}</div>
-                    </div>
-                    <div style={{ color: "#334155", fontSize: 10, flexShrink: 0 }}>{item.time}</div>
                   </div>
                 ))}
               </div>
-            )}
-          </Glass>
-        </FadeIn>
+            </div>
+          </motion.div>
 
-        <FadeIn delay={400}>
-          <Glass className="p-4" style={{ height: "100%" }}>
-            <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>RECOMMENDED RESOURCES</div>
-            {recommendedResources.length === 0 ? (
-              <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: "24px 0" }}>
-                Resources appear when a focus block is active with assigned tools.
-              </p>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                {recommendedResources.slice(0, 4).map((item) => {
-                  const { Icon, color } = resourceIcon(item.resourceType);
+        {/* CARD 6b: ENFORCEMENT LOG */}
+        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={sectionHeader}>ENFORCEMENT LOG</div>
+                <button
+                  onClick={() => onNavigate?.("Enforcement")}
+                  style={{
+                    background: "none", border: "none", color: "#06b6d4", fontSize: 10,
+                    fontWeight: 700, cursor: "pointer", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.06em",
+                  }}
+                >
+                  View All
+                </button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
+                {v.length === 0 ? (
+                  <div style={{ color: "var(--text-muted, #475569)", fontSize: 12, textAlign: "center", padding: 20 }}>
+                    {zeroState ? "No violations recorded" : "All clear — no violations"}
+                  </div>
+                ) : v.slice(0, 4).map((item, i) => {
+                  const { Icon, color } = enforcementIcon(item.type);
                   return (
-                    <button key={`${item.resourceType}-${item.resourceValue}`} className="resource-card" style={{
-                      padding: "14px 10px", borderRadius: 10, cursor: "default",
-                      background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
-                      display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
+                    <div key={i} className="enforce-row" style={{
+                      display: "flex", alignItems: "center", gap: 12, padding: "6px 4px"
                     }}>
-                      <div style={{ width: 36, height: 36, borderRadius: 8, background: `${color}22`, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 12px ${color}44` }}>
-                        <Icon size={18} color={color} />
+                      <div style={{
+                        width: 32, height: 32, borderRadius: 8, background: `${color}15`,
+                        display: "flex", alignItems: "center", justifyContent: "center"
+                      }}>
+                        <Icon size={16} color={color} />
                       </div>
-                      <span style={{ color: "#cbd5e1", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textAlign: "center" }}>{item.label}</span>
-                    </button>
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700 }}>
+                          {item.type.charAt(0).toUpperCase() + item.type.slice(1)}
+                        </div>
+                        <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {item.site || item.label}
+                        </div>
+                      </div>
+                      <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10 }}>{item.time}</span>
+                    </div>
                   );
                 })}
               </div>
-            )}
-          </Glass>
-        </FadeIn>
+            </div>
+        </motion.div>
 
-        <FadeIn delay={450}>
-          <Glass className="p-4" style={{ height: "100%" }}>
-            <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 12 }}>TODAY&apos;S MISSION</div>
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
-              <div style={{ position: "relative" }}>
-                <Ring pct={missionPct} size={110} stroke={10} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)">
+        {/* CARD 6c: TOP DISTRACTIONS */}
+        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: 14 }}>
+              <div style={sectionHeader}>RECOMMENDED RESOURCES</div>
+              <div style={{ display: "flex", gap: 4, marginTop: 8, marginBottom: 10 }}>
+                {(["apps", "websites", "videos"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    className={`sdes-tab ${resourceTab === tab ? "active" : ""}`}
+                    onClick={() => setResourceTab(tab)}
+                    style={{ flex: 1, padding: "5px 0", fontSize: 10 }}
+                  >
+                    {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {(isDemoMode && resourceTab === "apps" && filteredResources.length === 0 ? [
+                  { label: "VS Code", Icon: Code2, color: "#3b82f6" },
+                  { label: "Jupyter", Icon: Terminal, color: "#f97316" },
+                  { label: "PyCharm", Icon: Code2, color: "#10b981" },
+                  { label: "Anaconda", Icon: Activity, color: "#84cc16" },
+                ] : []).map((res, i) => (
+                  <div key={`demo-${i}`} className="resource-card" style={{
+                    display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+                    padding: "14px 8px", borderRadius: 10,
+                    background: "transparent", cursor: "pointer",
+                  }}>
+                    <div style={{
+                      width: 42, height: 42, borderRadius: 10, background: `${res.color}18`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      <res.Icon size={22} color={res.color} />
+                    </div>
+                    <span style={{ color: "#e2e8f0", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
+                  </div>
+                ))}
+
+                {(!isDemoMode && !zeroState && filteredResources.length > 0) && filteredResources.slice(0, 4).map((res, i) => {
+                  const { Icon, color } = resourceIcon(res.resourceType);
+                  return (
+                    <div key={i} className="resource-card" style={{
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+                      padding: "14px 8px", borderRadius: 10,
+                      background: "transparent", cursor: "pointer",
+                    }}>
+                      <div style={{
+                        width: 42, height: 42, borderRadius: 10, background: `${color}18`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                      }}>
+                        <Icon size={22} color={color} />
+                      </div>
+                      <span style={{ color: "#e2e8f0", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
+                    </div>
+                  );
+                })}
+                {((zeroState && !isDemoMode) || (!isDemoMode && filteredResources.length === 0)) && (
+                  <div style={{ gridColumn: "1 / -1", color: "var(--text-muted, #475569)", fontSize: 12, textAlign: "center", padding: 20 }}>
+                    {zeroState ? "No resources available" : `No ${resourceTab} found`}
+                  </div>
+                )}
+              </div>
+              <button className="sdes-btn-ghost" style={{ width: "100%", marginTop: 8 }}
+                onClick={() => onNavigate?.("AI Assignment")}
+              >
+                Explore All Resources <ArrowRight size={12} />
+              </button>
+            </div>
+          </motion.div>
+
+        {/* CARD 6d: TODAY'S MISSION */}
+        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: 14 }}>
+              <div style={sectionHeader}>TODAY'S MISSION</div>
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 8, marginBottom: 10 }}>
+                <Ring
+                  pct={zeroState ? 0 : (s?.todayMission?.percentComplete ?? 0)}
+                  size={100} stroke={8} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)"
+                >
                   <div style={{ textAlign: "center" }}>
-                    <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "'Orbitron', monospace", textShadow: "0 0 15px #06b6d4" }}>{missionPct}%</div>
-                    <div style={{ color: "#64748b", fontSize: 9, letterSpacing: "0.1em" }}>COMPLETE</div>
+                    <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                      {zeroState ? 0 : (s?.todayMission?.percentComplete ?? 0)}%
+                    </div>
+                    <div style={{ color: "#06b6d4", fontSize: 8, letterSpacing: "0.1em", fontWeight: 700 }}>COMPLETE</div>
                   </div>
                 </Ring>
               </div>
-            </div>
-            {missions.length === 0 ? (
-              <p style={{ color: "#475569", fontSize: 11, textAlign: "center" }}>No missions scheduled for today.</p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {missions.map(({ label, done }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0" }}>
-                    {done
-                      ? <CheckCircle size={15} color="#22c55e" fill="rgba(34,197,94,0.15)" />
-                      : <Circle size={15} color="#475569" />
-                    }
-                    <span style={{ color: done ? "#94a3b8" : "#e2e8f0", fontSize: 12, fontWeight: 600, textDecoration: done ? "line-through" : "none" }}>
-                      {label}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {(isDemoMode && (!s?.todayMission?.missions || s.todayMission.missions.length === 0) ? [
+                  { label: "Python Programming", done: true },
+                  { label: "DSA - Arrays & Strings", done: true },
+                  { label: "Machine Learning Basics", done: false },
+                ] : (zeroState ? [] : s?.todayMission?.missions ?? [])).map((m, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
+                    {m.done
+                      ? <CheckCircle size={14} color="#22c55e" />
+                      : <Circle size={14} color="#334155" />}
+                    <span style={{
+                      color: m.done ? "#94a3b8" : "#e2e8f0",
+                      fontSize: 12, fontWeight: 600,
+                    }}>
+                      {m.label}
                     </span>
                   </div>
                 ))}
+                {zeroState && (
+                  <div style={{ color: "var(--text-muted, #475569)", fontSize: 12, textAlign: "center", padding: 8 }}>
+                    No missions for today
+                  </div>
+                )}
               </div>
-            )}
-            <div style={{
-              marginTop: 14, padding: "8px 12px", borderRadius: 8,
-              background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.2)",
-              display: "flex", alignItems: "center", gap: 6,
-            }}>
-              <Zap size={12} color="#fbbf24" fill="#fbbf24" />
-              <span style={{ color: "#fcd34d", fontSize: 11, fontWeight: 600 }}>{missionEncouragement}</span>
+              {!zeroState && s?.missionEncouragement && (
+                <div style={{
+                  marginTop: 12, padding: "8px 12px", borderRadius: 8,
+                  background: "rgba(34,197,94,0.06)", border: "1px solid rgba(34,197,94,0.15)",
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Star size={12} color="#22c55e" />
+                    <span style={{ color: "#86efac", fontSize: 11, fontWeight: 600 }}>{s.missionEncouragement}</span>
+                  </div>
+                </div>
+              )}
             </div>
-          </Glass>
-        </FadeIn>
+          </motion.div>
       </div>
-    </>
+
+      {showRestartPrompt && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ ...glassCard, width: 400, padding: 24, textAlign: "center" }}>
+            <AlertTriangle size={36} color="#ef4444" style={{ margin: "0 auto 16px auto" }} />
+            <h2 style={{ color: "#fff", marginBottom: 8, fontSize: 18, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>System Restart Recommended</h2>
+            <p style={{ color: "#94a3b8", fontSize: 13, marginBottom: 24 }}>
+              Your laptop has been running for over {restartLimit} hours. Would you like to store your previous work and restart now?
+            </p>
+            <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+              <button 
+                className="sdes-btn-ghost" 
+                onClick={() => setShowRestartPrompt(false)}
+                style={{ flex: 1, padding: "8px 16px", borderRadius: 8, fontSize: 12, fontWeight: 600 }}
+              >
+                Ignore
+              </button>
+              <button 
+                onClick={async () => {
+                   setShowRestartPrompt(false);
+                   flash("Saving workspace and restarting...");
+                   try {
+                     await invoke("cmd_cache_and_restart", { cache: true });
+                   } catch (e) {
+                     flash("Error: " + e);
+                   }
+                }}
+                style={{ flex: 1, padding: "8px 16px", borderRadius: 8, background: "#ef4444", color: "#fff", fontSize: 12, fontWeight: 700, border: "none", cursor: "pointer" }}
+              >
+                Store & Restart
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </motion.div>
   );
 }

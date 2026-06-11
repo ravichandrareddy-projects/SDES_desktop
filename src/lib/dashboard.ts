@@ -70,6 +70,7 @@ export interface DashboardSummary {
   sessionItems: DashboardResourceItem[];
   recommendedResources: DashboardResourceItem[];
   upcomingSchedule: DashboardScheduleItem[];
+  healthRestartLimitHours?: number;
 }
 
 export interface EnforcementLogItem {
@@ -79,6 +80,7 @@ export interface EnforcementLogItem {
   site: string;
   time: string;
   scoreDelta?: number;
+  createdAt?: string;
 }
 
 export interface SystemHealthSnapshot {
@@ -123,5 +125,5 @@ export async function fetchHealthPollSettings(): Promise<HealthPollSettings> {
 }
 
 export async function saveHealthPollInterval(intervalMinutes: number): Promise<HealthPollSettings> {
-  return invoke<HealthPollSettings>("set_health_poll_interval", { intervalMinutes });
+  return invoke<HealthPollSettings>("set_health_poll_interval", { interval_minutes: intervalMinutes });
 }

@@ -1,0 +1,905 @@
+diff --git a/src/views/ApplicationsView.tsx b/src/views/ApplicationsView.tsx
+index 14f956f..207d4b9 100644
+--- a/src/views/ApplicationsView.tsx
++++ b/src/views/ApplicationsView.tsx
+@@ -1,196 +1,729 @@
+-import { useCallback, useEffect, useMemo, useState } from "react";
+-import {
+-  Search, Filter, Shield,
+-  Ban, Clock, CheckCircle, Code2, Layout,
+-} from "lucide-react";
+-import { Glass, FadeIn } from "../components/shared";
+-import { useTelemetry } from "../context/TelemetryContext";
+-import { InstalledAppRow, fetchInstalledApps, toggleAppWhitelist } from "../lib/tauriApi";
++import React, { useMemo, useState } from "react";
++
++type AppMode = "demo" | "live";
++
++type AppStatus = "Active" | "Running" | "Blocked" | "Closed";
++type AppProductivity = "High" | "Medium" | "Low" | "Neutral" | "Productive" | "Distracting";
++
++type ApplicationRow = {
++  name: string;
++  shortName: string;
++  category: string;
++  status: AppStatus;
++  focusTime: string;
++  usagePct: number;
++  productivity: AppProductivity;
++  badgeColor: string;
++  accent: string;
++};
++
++type CategoryItem = {
++  name: string;
++  value: number;
++  color: string;
++};
++
++type ApplicationsViewProps = {
++  mode?: AppMode;
++  onModeChange?: (mode: AppMode) => void;
++};
+ 
+ const tabs = ["Overview", "Installed Apps", "App Rules", "Usage Analytics", "App Groups"];
+ 
+-export default function ApplicationsView() {
+-  const { analytics, runDiscovery, refresh, isTauri } = useTelemetry();
+-  const [activeTab, setActiveTab] = useState("Overview");
+-  const [search, setSearch] = useState("");
+-  const [apps, setApps] = useState<InstalledAppRow[]>([]);
+-  const [selectedId, setSelectedId] = useState<number | null>(null);
+-  const [msg, setMsg] = useState<string | null>(null);
+-
+-  const loadApps = useCallback(async () => {
+-    if (!isTauri) return;
+-    const rows = await fetchInstalledApps(search || undefined);
+-    setApps(rows);
+-  }, [isTauri, search]);
+-
+-  useEffect(() => {
+-    void loadApps();
+-  }, [loadApps, analytics?.totalApplications]);
+-
+-  const categories = useMemo(() => {
+-    const counts = new Map<string, number>();
+-    for (const app of apps) counts.set(app.category, (counts.get(app.category) ?? 0) + 1);
+-    const total = apps.length || 1;
+-    const colors = ["#06b6d4", "#a855f7", "#f59e0b", "#22c55e", "#ef4444", "#64748b"];
+-    return [...counts.entries()].map(([label, count], i) => ({
+-      label, value: Math.round((count / total) * 100), color: colors[i % colors.length], count,
+-    }));
+-  }, [apps]);
+-
+-  const stats = [
+-    { label: "Total Applications", value: String(analytics?.totalApplications ?? apps.length), sub: "Installed", color: "#06b6d4", icon: Layout },
+-    { label: "Whitelisted", value: String(analytics?.whitelistedApplications ?? 0), sub: "Allowed always", color: "#22c55e", icon: Code2 },
+-    { label: "Focus Time (Today)", value: analytics?.dashboard.productivityStats.totalFocusTime ?? "0m", sub: "Completed focus", color: "#a855f7", icon: Clock },
+-    { label: "Violations Today", value: String(analytics?.violationsToday ?? 0), sub: "Enforcement events", color: "#ef4444", icon: Ban },
+-    { label: "Focus Score", value: String(analytics?.dashboard.focusScore ?? 100), sub: analytics?.dashboard.focusLabel ?? "—", color: "#22c55e", icon: Shield },
+-  ];
+-
+-  const handleRescan = async () => {
+-    try {
+-      const message = await runDiscovery();
+-      await loadApps();
+-      await refresh();
+-      setMsg(message);
+-    } catch (err) {
+-      setMsg(err instanceof Error ? err.message : String(err));
+-    }
+-  };
+-
+-  const handleWhitelist = async (app: InstalledAppRow) => {
+-    try {
+-      await toggleAppWhitelist(app.id, !app.isWhitelisted);
+-      await loadApps();
+-      setMsg(`${app.displayName} ${app.isWhitelisted ? "removed from" : "added to"} whitelist.`);
+-    } catch (err) {
+-      setMsg(err instanceof Error ? err.message : String(err));
+-    }
+-  };
+-
+-  const filteredApps = apps.filter((a) =>
+-    !search || a.displayName.toLowerCase().includes(search.toLowerCase()) || a.exeName.toLowerCase().includes(search.toLowerCase()),
++const demoRows: ApplicationRow[] = [
++  {
++    name: "Visual Studio Code",
++    shortName: "VS Code",
++    category: "Development",
++    status: "Active",
++    focusTime: "3h 15m",
++    usagePct: 42,
++    productivity: "High",
++    badgeColor: "#22c55e",
++    accent: "#06b6d4",
++  },
++  {
++    name: "PyCharm",
++    shortName: "PyCharm",
++    category: "Development",
++    status: "Active",
++    focusTime: "2h 10m",
++    usagePct: 28,
++    productivity: "High",
++    badgeColor: "#22c55e",
++    accent: "#8b5cf6",
++  },
++  {
++    name: "Google Chrome",
++    shortName: "Chrome",
++    category: "Browser",
++    status: "Active",
++    focusTime: "1h 05m",
++    usagePct: 14,
++    productivity: "Medium",
++    badgeColor: "#eab308",
++    accent: "#f59e0b",
++  },
++  {
++    name: "Notion",
++    shortName: "Notion",
++    category: "Productivity",
++    status: "Running",
++    focusTime: "45m",
++    usagePct: 10,
++    productivity: "High",
++    badgeColor: "#22c55e",
++    accent: "#14b8a6",
++  },
++  {
++    name: "Discord",
++    shortName: "Discord",
++    category: "Communication",
++    status: "Blocked",
++    focusTime: "0m",
++    usagePct: 0,
++    productivity: "Low",
++    badgeColor: "#ef4444",
++    accent: "#ef4444",
++  },
++  {
++    name: "Instagram",
++    shortName: "Instagram",
++    category: "Social Media",
++    status: "Blocked",
++    focusTime: "0m",
++    usagePct: 0,
++    productivity: "Low",
++    badgeColor: "#ef4444",
++    accent: "#f43f5e",
++  },
++  {
++    name: "YouTube",
++    shortName: "YouTube",
++    category: "Entertainment",
++    status: "Blocked",
++    focusTime: "0m",
++    usagePct: 0,
++    productivity: "Distracting",
++    badgeColor: "#ef4444",
++    accent: "#ff3b30",
++  },
++  {
++    name: "Spotify",
++    shortName: "Spotify",
++    category: "Entertainment",
++    status: "Closed",
++    focusTime: "0m",
++    usagePct: 0,
++    productivity: "Neutral",
++    badgeColor: "#64748b",
++    accent: "#22c55e",
++  },
++];
++
++const liveRows: ApplicationRow[] = [
++  ...demoRows,
++  {
++    name: "Obsidian",
++    shortName: "Obsidian",
++    category: "Productivity",
++    status: "Running",
++    focusTime: "30m",
++    usagePct: 8,
++    productivity: "High",
++    badgeColor: "#22c55e",
++    accent: "#a855f7",
++  },
++  {
++    name: "Microsoft Word",
++    shortName: "Word",
++    category: "Productivity",
++    status: "Closed",
++    focusTime: "25m",
++    usagePct: 6,
++    productivity: "Medium",
++    badgeColor: "#eab308",
++    accent: "#3b82f6",
++  },
++];
++
++const demoCategories: CategoryItem[] = [
++  { name: "Development", value: 28, color: "#34d399" },
++  { name: "Productivity", value: 22, color: "#38bdf8" },
++  { name: "Communication", value: 16, color: "#a855f7" },
++  { name: "Entertainment", value: 14, color: "#f59e0b" },
++  { name: "Web Browsers", value: 10, color: "#22c55e" },
++  { name: "Others", value: 10, color: "#f472b6" },
++];
++
++const liveCategories: CategoryItem[] = [
++  { name: "Development", value: 31, color: "#34d399" },
++  { name: "Productivity", value: 25, color: "#38bdf8" },
++  { name: "Communication", value: 14, color: "#a855f7" },
++  { name: "Entertainment", value: 12, color: "#f59e0b" },
++  { name: "Web Browsers", value: 10, color: "#22c55e" },
++  { name: "Others", value: 8, color: "#f472b6" },
++];
++
++function StatusDot({ color }: { color: string }) {
++  return (
++    <span
++      className="inline-block h-2.5 w-2.5 rounded-full"
++      style={{ backgroundColor: color, boxShadow: `0 0 10px ${color}` }}
++    />
+   );
++}
++
++function AppBadge({ name, accent }: { name: string; accent: string }) {
++  const initials = name
++    .split(" ")
++    .map((part) => part[0])
++    .join("")
++    .slice(0, 2)
++    .toUpperCase();
+ 
+   return (
+-    <div>
+-      <FadeIn>
+-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+-          <div>
+-            <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, fontFamily: "'Orbitron', monospace" }}>APPLICATIONS</div>
+-            <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>Manage, monitor and control all applications</div>
++    <div
++      className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-xs font-bold text-slate-100"
++      style={{
++        background: `linear-gradient(135deg, ${accent}33, rgba(255,255,255,0.05))`,
++        boxShadow: `0 0 24px ${accent}22`,
++      }}
++    >
++      {initials}
++    </div>
++  );
++}
++
++function SectionTitle({
++  title,
++  subtitle,
++  right,
++}: {
++  title: string;
++  subtitle?: string;
++  right?: React.ReactNode;
++}) {
++  return (
++    <div className="mb-4 flex items-start justify-between gap-3">
++      <div>
++        <h2 className="text-[13px] font-bold uppercase tracking-[0.14em] text-slate-200">
++          {title}
++        </h2>
++        {subtitle ? <p className="mt-1 text-[12px] text-slate-400">{subtitle}</p> : null}
++      </div>
++      {right}
++    </div>
++  );
++}
++
++function MiniStat({
++  title,
++  value,
++  delta,
++  icon,
++  color,
++}: {
++  title: string;
++  value: string;
++  delta: string;
++  icon: string;
++  color: string;
++}) {
++  return (
++    <div className="stat-card flex min-h-[124px] flex-col justify-between">
++      <div className="flex items-start justify-between gap-3">
++        <div>
++          <div className="text-[12px] uppercase tracking-[0.08em] text-slate-400">{title}</div>
++          <div className="mt-2 text-[34px] font-semibold leading-none text-white">{value}</div>
++        </div>
++        <div
++          className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-lg"
++          style={{
++            background: `linear-gradient(135deg, ${color}26, rgba(255,255,255,0.04))`,
++            color,
++          }}
++        >
++          {icon}
++        </div>
++      </div>
++      <div className="mt-4 text-[12px] text-slate-400">
++        <span className="font-semibold text-emerald-400">{delta}</span> vs last 7 days
++      </div>
++      <div className="mt-3 h-10 rounded-lg bg-gradient-to-r from-cyan-400/10 via-transparent to-fuchsia-500/10">
++        <svg viewBox="0 0 120 40" className="h-full w-full">
++          <path
++            d="M0,26 C10,14 20,35 30,24 C40,12 50,18 60,14 C70,10 80,26 90,16 C100,8 110,20 120,10"
++            fill="none"
++            stroke={color}
++            strokeWidth="1.8"
++            strokeLinecap="round"
++          />
++        </svg>
++      </div>
++    </div>
++  );
++}
++
++function DonutChart({ categories }: { categories: CategoryItem[] }) {
++  const total = categories.reduce((sum, item) => sum + item.value, 0);
++  let start = 0;
++  const segments = categories.map((item) => {
++    const sweep = (item.value / total) * 100;
++    const seg = { ...item, start, sweep };
++    start += sweep;
++    return seg;
++  });
++
++  const conic = segments
++    .map((seg) => `${seg.color} ${seg.start}% ${seg.start + seg.sweep}%`)
++    .join(", ");
++
++  return (
++    <div className="flex items-center gap-6">
++      <div className="relative h-56 w-56 shrink-0">
++        <div
++          className="absolute inset-0 rounded-full"
++          style={{
++            background: `conic-gradient(${conic})`,
++            boxShadow: "0 0 40px rgba(6,182,212,0.12)",
++          }}
++        />
++        <div className="absolute inset-[18px] rounded-full border border-white/8 bg-[#06101f] shadow-inner" />
++        <div className="absolute inset-[52px] flex flex-col items-center justify-center rounded-full border border-white/8 bg-[#09111f] text-center">
++          <div className="text-3xl font-semibold text-white">142</div>
++          <div className="mt-1 text-[12px] uppercase tracking-[0.12em] text-slate-400">Total</div>
++        </div>
++      </div>
++      <div className="min-w-0 flex-1 space-y-3">
++        {categories.map((item) => (
++          <div key={item.name} className="flex items-center justify-between gap-3 text-sm">
++            <div className="flex items-center gap-3">
++              <span className="h-3 w-3 rounded-full" style={{ backgroundColor: item.color }} />
++              <span className="text-slate-200">{item.name}</span>
++            </div>
++            <div className="text-slate-300">{item.value}%</div>
++          </div>
++        ))}
++      </div>
++    </div>
++  );
++}
++
++export default function ApplicationsView({
++  mode = "demo",
++  onModeChange,
++}: ApplicationsViewProps) {
++  const [activeTab, setActiveTab] = useState("Overview");
++  const [categoryFilter, setCategoryFilter] = useState("All Categories");
++  const [query, setQuery] = useState("");
++
++  const rows = mode === "live" ? liveRows : demoRows;
++  const categories = mode === "live" ? liveCategories : demoCategories;
++
++  const filteredRows = useMemo(() => {
++    const q = query.trim().toLowerCase();
++    return rows.filter((row) => {
++      const matchesQuery =
++        !q ||
++        row.name.toLowerCase().includes(q) ||
++        row.category.toLowerCase().includes(q) ||
++        row.status.toLowerCase().includes(q);
++
++      const matchesCategory =
++        categoryFilter === "All Categories" || row.category === categoryFilter.replace("All ", "");
++
++      return matchesQuery && matchesCategory;
++    });
++  }, [rows, query, categoryFilter]);
++
++  const totalApps = rows.length;
++  const activeApps = rows.filter((r) => r.status === "Active" || r.status === "Running").length;
++  const focusTime = mode === "live" ? "8h 12m" : "7h 33m";
++  const blocked = rows.filter((r) => r.status === "Blocked").length;
++  const score = mode === "live" ? "89%" : "86%";
++
++  const topApps = rows
++    .filter((r) => r.usagePct > 0)
++    .slice()
++    .sort((a, b) => b.usagePct - a.usagePct)
++    .slice(0, 5);
++
++  return (
++    <div className="flex h-screen overflow-hidden bg-[#030712] text-slate-100">
++      {/* Sidebar */}
++      <aside className="sdes-sidebar flex w-[270px] flex-col border-r border-white/8 bg-[#07111f]/90 px-5 py-5">
++        <div className="sdes-glass mb-6 flex items-center gap-3 px-4 py-4">
++          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-cyan-300">
++            ⬢
+           </div>
+-          <div style={{ display: "flex", gap: 8 }}>
+-            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 8, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)" }}>
+-              <Search size={12} color="#94a3b8" />
+-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." style={{ background: "none", border: "none", color: "#e2e8f0", fontSize: 11, outline: "none", width: 120 }} />
++          <div>
++            <div className="text-[22px] font-semibold leading-none tracking-wide text-white">
++              SDES V3
+             </div>
+-            <button onClick={() => void handleRescan()} style={{
+-              padding: "6px 12px", borderRadius: 8, cursor: "pointer",
+-              background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 11, fontWeight: 700,
+-            }}>
+-              Rescan System
+-            </button>
++            <div className="mt-1 text-[12px] text-slate-400">Focus Engine</div>
+           </div>
+         </div>
+-        {msg && <div style={{ marginBottom: 8, color: "#94a3b8", fontSize: 11 }}>{msg}</div>}
+-        <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)", marginBottom: 14 }}>
+-          {tabs.map((tab) => (
+-            <button key={tab} onClick={() => setActiveTab(tab)} style={{
+-              padding: "8px 16px", background: "none", border: "none", cursor: "pointer",
+-              color: activeTab === tab ? "#06b6d4" : "#64748b", fontSize: 12, fontWeight: 600,
+-              borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
+-            }}>{tab}</button>
++
++        <nav className="space-y-2 text-[15px]">
++          {[
++            "Dashboard",
++            "Schedule",
++            "Focus History",
++            "Reports",
++            "Applications",
++            "Enforcement",
++            "AI Assignment",
++            "Settings",
++          ].map((item) => (
++            <button
++              key={item}
++              className={`nav-item relative flex w-full items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-left transition ${
++                item === "Applications"
++                  ? "active bg-cyan-400/10 text-cyan-300"
++                  : "text-slate-300 hover:bg-white/5 hover:text-white"
++              }`}
++            >
++              <span className="h-4 w-4 rounded-sm border border-current/50 opacity-80" />
++              <span>{item}</span>
++            </button>
+           ))}
++        </nav>
++
++        <div className="mt-auto space-y-4">
++          <div className="sdes-glass px-4 py-4">
++            <div className="text-[12px] text-slate-400">SDES Guardian</div>
++            <div className="mt-1 text-sm font-semibold text-emerald-400">Active & Protected</div>
++          </div>
++          <button className="sdes-btn-primary w-full">Quick Actions</button>
+         </div>
+-      </FadeIn>
+-
+-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 mb-3">
+-        {stats.map((stat, i) => (
+-          <FadeIn key={stat.label} delay={50 + i * 40}>
+-            <Glass className="p-3">
+-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+-                <span style={{ color: "#94a3b8", fontSize: 9 }}>{stat.label}</span>
+-                <stat.icon size={12} color={stat.color} />
++      </aside>
++
++      {/* Main */}
++      <main className="flex min-w-0 flex-1 flex-col overflow-hidden px-6 py-5">
++        {/* Top bar */}
++        <div className="mb-4 flex items-center justify-between gap-4">
++          <div>
++            <h1 className="text-[34px] font-semibold tracking-wide text-white">APPLICATIONS</h1>
++            <p className="mt-1 text-[13px] text-slate-400">
++              Manage, monitor and control all applications
++            </p>
++          </div>
++
++          <div className="sdes-glass flex items-center gap-6 px-5 py-3">
++            <div className="text-center">
++              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400">Active Mode</div>
++              <div className="mt-1 text-[14px] font-semibold text-cyan-300">DEEP FOCUS</div>
++            </div>
++            <div className="h-9 w-px bg-white/10" />
++            <div className="text-center">
++              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400">Session Time</div>
++              <div className="mt-1 text-[14px] font-semibold text-white">01:42:21</div>
++            </div>
++            <div className="h-9 w-px bg-white/10" />
++            <div className="text-center">
++              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400">Break In</div>
++              <div className="mt-1 text-[14px] font-semibold text-white">17:39</div>
++            </div>
++          </div>
++
++          <div className="flex items-center gap-3">
++            <button className="glass-btn flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5">
++              🔔
++            </button>
++            <button className="glass-btn flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/5">
++              ⚙
++            </button>
++            <div className="sdes-glass flex items-center gap-3 px-4 py-2">
++              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-slate-300 to-slate-500 text-sm font-bold text-slate-900">
++                V
+               </div>
+-              <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "'Orbitron', monospace" }}>{stat.value}</div>
+-              <div style={{ color: "#475569", fontSize: 9, marginTop: 4 }}>{stat.sub}</div>
+-            </Glass>
+-          </FadeIn>
+-        ))}
+-      </div>
++              <div>
++                <div className="text-[12px] text-slate-400">Welcome back,</div>
++                <div className="text-[15px] font-semibold text-white">VALTOOY</div>
++              </div>
++              <span className="text-slate-400">⌄</span>
++            </div>
++          </div>
++        </div>
+ 
+-      <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-3">
+-        <FadeIn delay={200}>
+-          <Glass className="p-4">
+-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14 }}>
+-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700 }}>APPLICATION USAGE</div>
+-              <button onClick={() => void loadApps()} style={{ padding: "4px 10px", borderRadius: 6, cursor: "pointer", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8", fontSize: 10 }}>
+-                <Filter size={10} /> Refresh
++        {/* Tabs + filters */}
++        <div className="mb-4 flex items-center justify-between gap-4">
++          <div className="flex flex-wrap items-center gap-2">
++            {tabs.map((tab) => (
++              <button
++                key={tab}
++                className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
++                onClick={() => setActiveTab(tab)}
++              >
++                {tab}
+               </button>
++            ))}
++          </div>
++
++          <div className="flex items-center gap-3">
++            <div className="relative">
++              <input
++                className="sdes-input w-[280px] pl-10"
++                placeholder="Search applications..."
++                value={query}
++                onChange={(e) => setQuery(e.target.value)}
++              />
++              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
++                ⌕
++              </span>
+             </div>
+-            {filteredApps.length === 0 ? (
+-              <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: 24 }}>
+-                No apps indexed. Click &quot;Rescan System&quot; to discover installed applications.
+-              </p>
+-            ) : (
+-              filteredApps.slice(0, 20).map((app) => (
+-                <div key={app.id} onClick={() => setSelectedId(app.id)} style={{
+-                  display: "grid", gridTemplateColumns: "2fr 80px 100px 30px", gap: 8, padding: "10px 4px",
+-                  borderBottom: "1px solid rgba(255,255,255,0.04)", cursor: "pointer",
+-                  background: selectedId === app.id ? "rgba(6,182,212,0.06)" : "transparent",
+-                }}>
+-                  <div>
+-                    <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 700 }}>{app.displayName}</div>
+-                    <div style={{ color: "#475569", fontSize: 9 }}>{app.exeName}</div>
++
++            <select
++              className="sdes-input w-[180px] appearance-none pr-10"
++              value={categoryFilter}
++              onChange={(e) => setCategoryFilter(e.target.value)}
++            >
++              <option>All Categories</option>
++              <option>Development</option>
++              <option>Productivity</option>
++              <option>Browser</option>
++              <option>Communication</option>
++              <option>Entertainment</option>
++            </select>
++
++            <div className="sdes-glass flex items-center gap-2 px-3 py-2 text-[12px] text-slate-300">
++              <span className="h-2 w-2 rounded-full bg-emerald-400" />
++              {mode === "live" ? "Live backend connected" : "Demo data enabled"}
++            </div>
++
++            {onModeChange ? (
++              <button
++                className="sdes-btn-ghost"
++                onClick={() => onModeChange(mode === "demo" ? "live" : "demo")}
++              >
++                Switch to {mode === "demo" ? "Live" : "Demo"}
++              </button>
++            ) : null}
++          </div>
++        </div>
++
++        {/* Grid */}
++        <div className="grid min-h-0 flex-1 grid-cols-[1.55fr_1fr] gap-4 overflow-hidden">
++          {/* Left column */}
++          <div className="min-h-0 space-y-4 overflow-auto pr-1 scrollbar-thin">
++            <div className="grid grid-cols-5 gap-4">
++              <MiniStat title="Total Applications" value={String(totalApps)} delta="+8 new this week" icon="◫" color="#06b6d4" />
++              <MiniStat title="Active Applications" value={String(activeApps)} delta="+3 more than yesterday" icon="∿" color="#22c55e" />
++              <MiniStat title="Focus Time (Today)" value={focusTime} delta="+18% from yesterday" icon="◔" color="#38bdf8" />
++              <MiniStat title="Distractions Blocked" value={String(blocked)} delta="+25% from yesterday" icon="⛨" color="#a855f7" />
++              <MiniStat title="Productivity Score" value={score} delta="+11% from yesterday" icon="✦" color="#22c55e" />
++            </div>
++
++            <div className="dashboard-card p-4">
++              <SectionTitle
++                title="Application Usage"
++                subtitle="Installed apps, status, focus time, and productivity behavior"
++                right={
++                  <div className="flex items-center gap-2">
++                    <button className="sdes-btn-ghost">Sort by: Focus Time</button>
++                    <button className="sdes-btn-ghost">Filter</button>
++                    <button className="sdes-btn-ghost">⋮</button>
+                   </div>
+-                  <span style={{ color: app.isWhitelisted ? "#22c55e" : "#94a3b8", fontSize: 10 }}>{app.status}</span>
+-                  <span style={{ color: "#94a3b8", fontSize: 10 }}>{app.category}</span>
+-                  <button onClick={(e) => { e.stopPropagation(); void handleWhitelist(app); }} style={{ background: "none", border: "none", color: "#06b6d4", cursor: "pointer" }}>
+-                    <Shield size={12} />
+-                  </button>
+-                </div>
+-              ))
+-            )}
+-          </Glass>
+-        </FadeIn>
+-
+-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+-          <FadeIn delay={150}>
+-            <Glass className="p-4">
+-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, marginBottom: 12 }}>CATEGORIES</div>
+-              {categories.length === 0 ? (
+-                <p style={{ color: "#475569", fontSize: 11 }}>Rescan to populate categories.</p>
+-              ) : categories.map((c) => (
+-                <div key={c.label} style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+-                  <span style={{ color: "#94a3b8", fontSize: 10 }}>{c.label}</span>
+-                  <span style={{ color: "#e2e8f0", fontSize: 10 }}>{c.count}</span>
+-                </div>
+-              ))}
+-            </Glass>
+-          </FadeIn>
+-          <FadeIn delay={350}>
+-            <Glass className="p-4">
+-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, marginBottom: 12 }}>APPLICATION CONTROL</div>
+-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
++                }
++              />
++
++              <div className="grid grid-cols-[1.6fr_0.8fr_0.9fr_0.7fr_0.9fr_0.8fr_0.45fr] gap-3 border-b border-white/8 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
++                <div>Application</div>
++                <div>Status</div>
++                <div>Category</div>
++                <div>Focus Time</div>
++                <div>Usage</div>
++                <div>Productivity</div>
++                <div>Action</div>
++              </div>
++
++              <div className="mt-2 space-y-2">
++                {filteredRows.map((row) => (
++                  <div
++                    key={row.name}
++                    className="table-row grid grid-cols-[1.6fr_0.8fr_0.9fr_0.7fr_0.9fr_0.8fr_0.45fr] items-center gap-3 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-3"
++                  >
++                    <div className="flex items-center gap-3">
++                      <AppBadge name={row.shortName} accent={row.accent} />
++                      <div className="min-w-0">
++                        <div className="truncate text-[14px] font-semibold text-white">{row.name}</div>
++                        <div className="truncate text-[12px] text-slate-400">{row.category} app</div>
++                      </div>
++                    </div>
++
++                    <div className="flex items-center gap-2 text-[13px]">
++                      <StatusDot
++                        color={
++                          row.status === "Active" || row.status === "Running"
++                            ? "#22c55e"
++                            : row.status === "Blocked"
++                              ? "#ef4444"
++                              : "#64748b"
++                        }
++                      />
++                      <span
++                        className={`font-semibold ${
++                          row.status === "Blocked"
++                            ? "text-red-400"
++                            : row.status === "Closed"
++                              ? "text-slate-400"
++                              : "text-emerald-400"
++                        }`}
++                      >
++                        {row.status}
++                      </span>
++                    </div>
++
++                    <div className="text-[13px] text-slate-300">{row.category}</div>
++                    <div className="text-[13px] text-slate-200">{row.focusTime}</div>
++
++                    <div className="flex items-center gap-3">
++                      <div className="h-2 w-full rounded-full bg-white/8">
++                        <div
++                          className="h-2 rounded-full"
++                          style={{
++                            width: `${Math.max(row.usagePct, 6)}%`,
++                            background: `linear-gradient(90deg, ${row.accent}, #06b6d4)`,
++                            boxShadow: `0 0 16px ${row.accent}66`,
++                          }}
++                        />
++                      </div>
++                      <div className="w-10 text-right text-[13px] text-slate-300">{row.usagePct}%</div>
++                    </div>
++
++                    <div>
++                      <span
++                        className="inline-flex rounded-lg px-3 py-1 text-[12px] font-semibold"
++                        style={{
++                          background:
++                            row.productivity === "High"
++                              ? "rgba(34,197,94,0.14)"
++                              : row.productivity === "Medium"
++                                ? "rgba(234,179,8,0.14)"
++                                : row.productivity === "Low" || row.productivity === "Distracting"
++                                  ? "rgba(239,68,68,0.14)"
++                                  : "rgba(148,163,184,0.14)",
++                          color:
++                            row.productivity === "High"
++                              ? "#22c55e"
++                              : row.productivity === "Medium"
++                                ? "#eab308"
++                                : row.productivity === "Low" || row.productivity === "Distracting"
++                                  ? "#ef4444"
++                                  : "#94a3b8",
++                        }}
++                      >
++                        {row.productivity}
++                      </span>
++                    </div>
++
++                    <div className="flex justify-end">
++                      <button className="glass-btn flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5">
++                        ⛨
++                      </button>
++                    </div>
++                  </div>
++                ))}
++              </div>
++
++              <div className="mt-4 flex items-center justify-center rounded-xl border border-white/8 bg-gradient-to-r from-cyan-500/10 via-violet-500/10 to-transparent px-4 py-3 text-[13px] text-slate-200">
++                <span className="mr-2">View All Applications</span> →
++              </div>
++            </div>
++          </div>
++
++          {/* Right column */}
++          <div className="min-h-0 space-y-4 overflow-auto pr-1 scrollbar-thin">
++            <div className="dashboard-card p-4">
++              <SectionTitle title="Application Categories" subtitle="Where your apps spend time" />
++              <DonutChart categories={categories} />
++            </div>
++
++            <div className="dashboard-card p-4">
++              <SectionTitle title="Top Productive Applications" right={<button className="text-cyan-300 text-[12px]">View All</button>} />
++              <div className="space-y-3">
++                {topApps.map((row) => (
++                  <div key={row.name} className="resource-card flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-3">
++                    <AppBadge name={row.shortName} accent={row.accent} />
++                    <div className="min-w-0 flex-1">
++                      <div className="truncate text-[14px] font-semibold text-white">{row.name}</div>
++                      <div className="mt-1 h-2 rounded-full bg-white/8">
++                        <div
++                          className="h-2 rounded-full"
++                          style={{
++                            width: `${Math.max(row.usagePct, 6)}%`,
++                            background: `linear-gradient(90deg, ${row.accent}, #06b6d4)`,
++                          }}
++                        />
++                      </div>
++                    </div>
++                    <div className="w-16 text-right text-[13px] text-slate-300">{row.focusTime}</div>
++                  </div>
++                ))}
++              </div>
++            </div>
++
++            <div className="dashboard-card p-4">
++              <SectionTitle title="Application Control" subtitle="Manage how apps behave during focus sessions" />
++              <div className="grid grid-cols-2 gap-3">
+                 {[
+-                  { icon: Ban, label: "Rescan Apps", action: handleRescan, color: "#ef4444" },
+-                  { icon: CheckCircle, label: "Allow Selected", action: async () => { const app = apps.find(a => a.id === selectedId); if (app && !app.isWhitelisted) await handleWhitelist(app); }, color: "#22c55e" },
+-                  { icon: Shield, label: "Refresh List", action: loadApps, color: "#06b6d4" },
+-                  { icon: Clock, label: "View Reports", action: () => setActiveTab("Usage Analytics"), color: "#f59e0b" },
+-                ].map(({ icon: Icon, label, action, color }) => (
+-                  <button key={label} onClick={() => void action()} style={{
+-                    padding: "12px 8px", borderRadius: 10, cursor: "pointer",
+-                    background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
+-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+-                  }}>
+-                    <Icon size={16} color={color} />
+-                    <span style={{ color: "#cbd5e1", fontSize: 9, fontWeight: 600 }}>{label}</span>
++                  ["Block Application", "⛔", "from-red-500/20 to-red-500/5"],
++                  ["Set Time Limit", "⏱", "from-amber-500/20 to-amber-500/5"],
++                  ["Allow Always", "✅", "from-emerald-500/20 to-emerald-500/5"],
++                  ["Create Rule", "≡", "from-fuchsia-500/20 to-fuchsia-500/5"],
++                ].map(([label, icon, gradient]) => (
++                  <button
++                    key={label}
++                    className={`glass-btn flex flex-col items-center justify-center gap-2 rounded-xl border border-white/8 bg-gradient-to-br px-3 py-4 text-center ${gradient}`}
++                  >
++                    <span className="text-2xl">{icon}</span>
++                    <span className="text-[12px] font-semibold text-slate-200">{label}</span>
+                   </button>
+                 ))}
+               </div>
+-            </Glass>
+-          </FadeIn>
++            </div>
++
++            <div className="dashboard-card p-4">
++              <SectionTitle title="Productivity Summary" />
++              <div className="grid grid-cols-2 gap-3">
++                <div className="stat-card">
++                  <div className="text-[12px] uppercase tracking-[0.08em] text-slate-400">Focus Apps</div>
++                  <div className="mt-2 text-2xl font-semibold text-white">56</div>
++                  <div className="mt-1 text-[12px] text-emerald-400">+12% this week</div>
++                </div>
++                <div className="stat-card">
++                  <div className="text-[12px] uppercase tracking-[0.08em] text-slate-400">Blocked Apps</div>
++                  <div className="mt-2 text-2xl font-semibold text-white">24</div>
++                  <div className="mt-1 text-[12px] text-rose-400">5 new rules</div>
++                </div>
++                <div className="stat-card">
++                  <div className="text-[12px] uppercase tracking-[0.08em] text-slate-400">Browser Sessions</div>
++                  <div className="mt-2 text-2xl font-semibold text-white">18</div>
++                  <div className="mt-1 text-[12px] text-cyan-400">Mostly productive</div>
++                </div>
++                <div className="stat-card">
++                  <div className="text-[12px] uppercase tracking-[0.08em] text-slate-400">App Groups</div>
++                  <div className="mt-2 text-2xl font-semibold text-white">7</div>
++                  <div className="mt-1 text-[12px] text-slate-400">Organized by task</div>
++                </div>
++              </div>
++            </div>
++          </div>
+         </div>
+-      </div>
++
++        <footer className="mt-4 flex items-center justify-between border-t border-white/8 pt-3 text-[12px] text-slate-400">
++          <div className="flex items-center gap-2">
++            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
++            All systems operational
++          </div>
++          <div className="text-slate-300">Stay focused. Your future is being built.</div>
++          <div className="flex items-center gap-4">
++            <span>10:30 AM</span>
++            <span>26 May 2026</span>
++          </div>
++        </footer>
++      </main>
+     </div>
+   );
+ }

@@ -42,6 +42,24 @@ pub fn init_pool() -> Result<DbPool, String> {
     Ok(pool)
 }
 
+pub fn init_pool_lazy() -> Result<DbPool, String> {
+    let path = database_path()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create db directory: {e}"))?;
+    }
+
+    let manager = SqliteConnectionManager::file(&path).with_init(|conn| {
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        Ok(())
+    });
+    let pool = Pool::builder()
+        .max_size(8)
+        .build(manager)
+        .map_err(|e| format!("create connection pool: {e}"))?;
+
+    Ok(pool)
+}
+
 fn run_migrations(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "
@@ -129,6 +147,26 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
             value TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
+
+        CREATE TABLE IF NOT EXISTS schedule_permitted_apps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schedule_id INTEGER NOT NULL,
+            process_name TEXT NOT NULL,
+            FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_schedule_permitted_apps_schedule_id
+            ON schedule_permitted_apps(schedule_id);
+
+        CREATE TABLE IF NOT EXISTS schedule_permitted_urls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schedule_id INTEGER NOT NULL,
+            domain_pattern TEXT NOT NULL,
+            FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_schedule_permitted_urls_schedule_id
+            ON schedule_permitted_urls(schedule_id);
         ",
     )
     .map_err(|e| format!("run migrations: {e}"))?;
@@ -138,11 +176,19 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
         [],
     );
     let _ = conn.execute(
-        "ALTER TABLE system_status ADD COLUMN focus_score INTEGER NOT NULL DEFAULT 100",
+        "ALTER TABLE system_status ADD COLUMN focus_score INTEGER NOT NULL DEFAULT 0",
         [],
     );
     let _ = conn.execute(
         "ALTER TABLE system_status ADD COLUMN health_poll_interval_secs INTEGER NOT NULL DEFAULT 1200",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE system_status ADD COLUMN password_hash TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE system_status ADD COLUMN last_score_reset_date TEXT",
         [],
     );
 
@@ -188,6 +234,33 @@ const ALLOWED_SYSTEM_SETTING_KEYS: &[&str] = &[
     "quiet_hours",
     "encryption_enabled",
     "health_poll_interval_minutes",
+    "health_restart_limit_hours",
+    "username",
+    "email",
+    "profile_username",
+    "profile_pic",
+    "profile_role",
+    "profile_focus_target",
+    "groq_api_key",
+    "font_family",
+    "background_style",
+    "default_focus_mode",
+    "distraction_block_level",
+    "grace_period",
+    "daily_focus_goal",
+    "break_interval",
+    "break_duration",
+    "session_duration",
+    "short_break_duration",
+    "long_break_duration",
+    "long_break_after",
+    "weekend_schedule",
+    "smart_breaks",
+    "auto_lock_time",
+    "language",
+    "notification_profile",
+    "quiet_hours_start",
+    "quiet_hours_end",
 ];
 
 pub fn update_app_category(
@@ -280,7 +353,8 @@ pub fn attempt_database_self_heal(pool: &DbPool) -> Result<bool, String> {
     conn.execute_batch("VACUUM;")
         .map_err(|e| format!("database vacuum during self-heal: {e}"))?;
     drop(conn);
-    run_migrations(&pool.get().map_err(|e| e.to_string())?)?;
+    let conn2 = pool.get().map_err(|e| e.to_string())?;
+    run_migrations(&conn2)?;
     match verify_database_integrity(pool) {
         Ok(()) => Ok(true),
         Err(_) => Ok(false),
@@ -293,8 +367,23 @@ pub fn read_focus_score(pool: &DbPool) -> Result<i32, String> {
 }
 
 pub fn read_focus_score_from_conn(conn: &Connection) -> Result<i32, String> {
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    
+    let last_reset: Option<String> = conn.query_row(
+        "SELECT last_score_reset_date FROM system_status WHERE id = 1",
+        [],
+        |row| row.get(0)
+    ).unwrap_or(None);
+
+    if last_reset.is_none() || last_reset.unwrap() != today {
+        let _ = conn.execute(
+            "UPDATE system_status SET focus_score = 0, last_score_reset_date = ?1 WHERE id = 1",
+            [today],
+        );
+    }
+
     conn.query_row(
-        "SELECT COALESCE(focus_score, 100) FROM system_status WHERE id = 1",
+        "SELECT COALESCE(focus_score, 0) FROM system_status WHERE id = 1",
         [],
         |row| row.get(0),
     )
@@ -362,56 +451,11 @@ pub fn read_focus_session(pool: &DbPool) -> Result<FocusSessionState, String> {
     .map_err(|e| format!("read focus session: {e}"))
 }
 
-pub fn activate_focus_session(pool: &DbPool, schedule_id: i64) -> Result<FocusSessionState, String> {
-    let conn = pool.get().map_err(|e| e.to_string())?;
-    let exists: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM schedules WHERE id = ?1",
-            [schedule_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("validate schedule id: {e}"))?;
-    if exists == 0 {
-        return Err(format!("schedule block {schedule_id} not found"));
-    }
 
-    conn.execute(
-        "UPDATE focus_sessions
-         SET is_active = 1,
-             schedule_id = ?1,
-             started_at = datetime('now'),
-             ended_at = NULL
-         WHERE id = 1",
-        [schedule_id],
-    )
-    .map_err(|e| format!("activate focus session: {e}"))?;
-
-    read_focus_session(pool)
-}
-
-pub fn deactivate_focus_session(pool: &DbPool) -> Result<FocusSessionState, String> {
-    let conn = pool.get().map_err(|e| e.to_string())?;
-    conn.execute(
-        "UPDATE focus_sessions
-         SET is_active = 0,
-             ended_at = datetime('now')
-         WHERE id = 1",
-        [],
-    )
-    .map_err(|e| format!("deactivate focus session: {e}"))?;
-
-    read_focus_session(pool)
-}
 
 pub fn apply_focus_score_delta_conn(conn: &Connection, delta: i32) -> Result<i32, String> {
-    let current: i32 = conn
-        .query_row(
-            "SELECT COALESCE(focus_score, 100) FROM system_status WHERE id = 1",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("read focus score: {e}"))?;
-    let clamped = (current + delta).clamp(0, 100);
+    let score = read_focus_score_from_conn(conn)?;
+    let clamped = (score + delta).clamp(0, 100);
     conn.execute(
         "UPDATE system_status SET focus_score = ?1 WHERE id = 1",
         [clamped],
@@ -425,7 +469,7 @@ pub fn log_enforcement_violation(
     process_name: &str,
     score_delta: i32,
 ) -> Result<(), String> {
-    log_enforcement_violation_kind(conn, process_name, score_delta, "terminated", "Terminated")
+    log_enforcement_violation_kind(conn, process_name, score_delta, "terminated", "Terminated").map(|_| ())
 }
 
 pub fn log_enforcement_violation_kind(
@@ -485,6 +529,7 @@ pub fn read_all_system_settings(pool: &DbPool) -> Result<std::collections::HashM
     Ok(map)
 }
 
+#[allow(dead_code)]
 pub fn open_connection(path: &std::path::Path) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(|e| format!("open sqlite: {e}"))?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")
@@ -500,6 +545,88 @@ pub fn installed_app_count(pool: &DbPool) -> Result<i64, String> {
         |row| row.get(0),
     )
     .map_err(|e| format!("count installed_apps: {e}"))
+}
+
+pub fn save_schedule_permitted_apps(
+    pool: &DbPool,
+    schedule_id: i64,
+    apps: &[String],
+) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM schedule_permitted_apps WHERE schedule_id = ?1",
+        [schedule_id],
+    )
+    .map_err(|e| format!("clear schedule permitted apps: {e}"))?;
+    for app in apps {
+        let trimmed = app.trim();
+        if !trimmed.is_empty() {
+            conn.execute(
+                "INSERT INTO schedule_permitted_apps (schedule_id, process_name) VALUES (?1, ?2)",
+                rusqlite::params![schedule_id, trimmed],
+            )
+            .map_err(|e| format!("insert schedule permitted app: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn save_schedule_permitted_urls(
+    pool: &DbPool,
+    schedule_id: i64,
+    urls: &[String],
+) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM schedule_permitted_urls WHERE schedule_id = ?1",
+        [schedule_id],
+    )
+    .map_err(|e| format!("clear schedule permitted urls: {e}"))?;
+    for url in urls {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            conn.execute(
+                "INSERT INTO schedule_permitted_urls (schedule_id, domain_pattern) VALUES (?1, ?2)",
+                rusqlite::params![schedule_id, trimmed],
+            )
+            .map_err(|e| format!("insert schedule permitted url: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn load_schedule_permitted_apps(
+    conn: &Connection,
+    schedule_id: i64,
+) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT process_name FROM schedule_permitted_apps WHERE schedule_id = ?1")
+        .map_err(|e| format!("prepare load permitted apps: {e}"))?;
+    let rows = stmt
+        .query_map([schedule_id], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("query permitted apps: {e}"))?;
+    let mut result = Vec::new();
+    for row in rows.flatten() {
+        result.push(row);
+    }
+    Ok(result)
+}
+
+pub fn load_schedule_permitted_urls(
+    conn: &Connection,
+    schedule_id: i64,
+) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT domain_pattern FROM schedule_permitted_urls WHERE schedule_id = ?1")
+        .map_err(|e| format!("prepare load permitted urls: {e}"))?;
+    let rows = stmt
+        .query_map([schedule_id], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("query permitted urls: {e}"))?;
+    let mut result = Vec::new();
+    for row in rows.flatten() {
+        result.push(row);
+    }
+    Ok(result)
 }
 
 pub fn is_init_complete(pool: &DbPool) -> Result<bool, String> {
@@ -529,21 +656,7 @@ pub fn mark_discovery_complete(pool: &DbPool, app_count: i64) -> Result<(), Stri
 }
 
 /// Records an enforcement violation for dashboard telemetry and focus score decay.
-pub fn log_violation(
-    pool: &DbPool,
-    violation_kind: &str,
-    label: &str,
-    target: &str,
-) -> Result<(), String> {
-    let conn = pool.get().map_err(|e| e.to_string())?;
-    conn.execute(
-        "INSERT INTO focus_logs (event_type, violation_kind, label, target)
-         VALUES ('VIOLATION', ?1, ?2, ?3)",
-        rusqlite::params![violation_kind, label, target],
-    )
-    .map_err(|e| format!("insert focus log: {e}"))?;
-    Ok(())
-}
+
 
 pub fn update_health_snapshot(
     pool: &DbPool,
@@ -559,8 +672,116 @@ pub fn update_health_snapshot(
              memory_usage_percent = ?2,
              active_process_count = ?3
          WHERE id = 1",
-        [cpu as f64, memory as f64, process_count as i64],
+        rusqlite::params![cpu as f64, memory as f64, process_count as i64],
     )
     .map_err(|e| format!("update health snapshot: {e}"))?;
+    Ok(())
+}
+
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut h = [
+        0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32,
+        0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32,
+    ];
+
+    let bits = (data.len() as u64) * 8;
+    let mut padding = Vec::new();
+    padding.extend_from_slice(data);
+    padding.push(0x80);
+    while (padding.len() + 8) % 64 != 0 {
+        padding.push(0x00);
+    }
+    padding.extend_from_slice(&bits.to_be_bytes());
+
+    for chunk in padding.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+
+        let mut a = h[0];
+        let mut b = h[1];
+        let mut c = h[2];
+        let mut d = h[3];
+        let mut e = h[4];
+        let mut f = h[5];
+        let mut g = h[6];
+        let mut h_val = h[7];
+
+        const K: [u32; 64] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        ];
+
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let temp1 = h_val.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            h_val = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(h_val);
+    }
+
+    let mut result = [0u8; 32];
+    for i in 0..8 {
+        let bytes = h[i].to_be_bytes();
+        result[i*4..(i+1)*4].copy_from_slice(&bytes);
+    }
+    result
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    let hash = sha256(data);
+    hash.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+pub fn perform_factory_reset(pool: &DbPool) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let tables = vec![
+        "installed_apps",
+        "system_status",
+        "schedules",
+        "assigned_resources",
+        "focus_logs",
+        "focus_sessions",
+        "workspace_snapshots",
+        "system_settings",
+        "schedule_permitted_apps",
+        "schedule_permitted_urls",
+    ];
+    for table in tables {
+        let _ = conn.execute(&format!("DROP TABLE IF EXISTS {table}"), []);
+    }
+    run_migrations(&conn)?;
     Ok(())
 }

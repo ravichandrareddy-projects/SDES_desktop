@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "SDES Focus Guardian",
+  "version": "1.0.0",
+  "description": "Companion browser extension for the SDES V3 Focus Engine.",
+  "permissions": [
+    "webNavigation",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:4721/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SDES Focus Guardian"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["blocked.html", "blocked.css"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

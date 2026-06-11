@@ -6,6 +6,9 @@ use std::time::Instant;
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
 const FOCUS_SCORE_BASE: i32 = 100;
+const WARNING_PENALTY: i32 = 2;
+const VIOLATION_PENALTY: i32 = 5;
+
 
 pub struct HealthMonitor {
     system: Mutex<System>,
@@ -414,7 +417,7 @@ fn focus_score_for_date(conn: &rusqlite::Connection, date_stamp: &str) -> Result
 
     let mut penalty = 0_i32;
     for kind in kinds.flatten() {
-        let lower = kind.to_ascii_lowercase();
+        let lower = kind.unwrap_or_default().to_ascii_lowercase();
         penalty += if lower.contains("warning") {
             WARNING_PENALTY
         } else {
@@ -540,7 +543,13 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         (Vec::new(), Vec::new())
     };
 
+    let health_restart_limit_hours: u64 = crate::db::read_system_setting(pool, "health_restart_limit_hours")
+        .unwrap_or_default()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4); // Default 4 hours
+
     Ok(serde_json::json!({
+        "healthRestartLimitHours": health_restart_limit_hours,
         "focusScore": focus_score,
         "focusLabel": focus_score_label(focus_score),
         "focusMessage": if focus_score >= 90 {
@@ -578,7 +587,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
                 "time": format_time_range(&row.start_time, &row.end_time),
                 "status": status,
                 "remaining": if status == "current" {
-                    format_remaining_hms(remaining_seconds(&row.end_time))
+                    serde_json::json!(format_remaining_hms(remaining_seconds(&row.end_time)))
                 } else {
                     serde_json::Value::Null
                 },

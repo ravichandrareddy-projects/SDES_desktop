@@ -1,593 +1,1031 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import {
   Globe, Power, Minimize, RefreshCw, Volume2, Lightbulb, Database,
-  Palette, Image, Sparkles, Monitor, Bell, Moon, Star,
+  Palette, Sparkles, Monitor, Bell, Moon, Star,
   Lock, Key, Timer, ShieldCheck, Trash2, Download,
   CheckCircle, MessageCircle, Globe2,
   ChevronDown, ChevronRight, AlertTriangle, Info,
-  Target, Clock,
+  Target, Clock, Check, X, Type, User, Briefcase,
 } from "lucide-react";
-import { Glass, FadeIn, ToggleSwitch } from "../components/shared";
+import { toast, Toaster } from "sonner";
+import { ToggleSwitch } from "../components/shared";
 import { useTelemetry } from "../context/TelemetryContext";
-import { fetchAnalyticsSummary, getSystemSettings, updateSystemSetting } from "../lib/tauriApi";
+import { useAnimations } from "../context/AnimationContext";
+import { useAppearance, FONT_OPTIONS, BG_OPTIONS } from "../context/AppearanceContext";
+import { useTheme, type AppTheme } from "../context/ThemeContext";
+import {
+  fetchAnalyticsSummary,
+  getSystemSettings,
+  updateSystemSetting,
+  changePassword,
+  factoryReset,
+} from "../lib/tauriApi";
 
-const SETTING_KEY_MAP: Record<string, string> = {
-  startup: "startup_enabled",
-  tray: "tray_enabled",
-  updates: "auto_updates",
-  sound: "sound_enabled",
-  tips: "notification_profile",
-  data: "stealth_mode",
-  reminder: "notification_profile",
-  breakRem: "quiet_hours",
-  distraction: "notification_profile",
-  quiet: "quiet_hours",
-  password: "enforcement_password",
-  encryption: "encryption_enabled",
+/* ─── Constants ─── */
+const TABS = ["General", "Focus Engine", "Schedule & Breaks", "Appearance", "Notifications", "Security", "Integrations", "Advanced"] as const;
+type Tab = typeof TABS[number];
+
+const ACCENT_COLORS = [
+  { hex: "#06b6d4", label: "Cyan" },
+  { hex: "#a855f7", label: "Purple" },
+  { hex: "#22c55e", label: "Green" },
+  { hex: "#f59e0b", label: "Amber" },
+  { hex: "#ef4444", label: "Red" },
+  { hex: "#ec4899", label: "Pink" },
+];
+
+const LANGUAGES = ["English", "Spanish", "French", "German", "Japanese"];
+const FOCUS_MODES = ["Deep Focus", "Light Focus", "Learning", "Creative"];
+const BLOCK_LEVELS = ["Strict", "Moderate", "Light", "Off"];
+const GRACE_PERIODS = ["5 seconds", "10 seconds", "15 seconds", "30 seconds", "1 minute"];
+const DAILY_GOALS = ["4 hours", "6 hours", "8 hours", "10 hours", "12 hours"];
+const BREAK_INTERVALS = ["25 minutes", "45 minutes", "60 minutes", "90 minutes"];
+const BREAK_DURATIONS = ["5 minutes", "10 minutes", "15 minutes", "20 minutes"];
+const SESSION_DURATIONS = ["25 minutes", "45 minutes", "60 minutes", "90 minutes", "120 minutes"];
+const LONG_BREAK_AFTER = ["2 sessions", "3 sessions", "4 sessions", "5 sessions"];
+const AUTO_LOCK_TIMES = ["Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes"];
+
+/* ─── Glass Card shared styles matching Reports screen exactly ─── */
+const GLASS_STYLE: React.CSSProperties = {
+  background: "rgba(8,12,24,0.50)",
+  backdropFilter: "blur(3px) saturate(140%)",
+  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  borderRadius: "var(--card-radius, 18px)",
+  border: "1px solid rgba(6,182,212,0.18)",
+  boxShadow: "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
 };
 
-const tabs = ["General", "Focus Engine", "Schedule & Breaks", "Appearance", "Notifications", "Security", "Integrations", "Advanced"];
-const accentColors = ["#06b6d4", "#a855f7", "#22c55e", "#f59e0b", "#ef4444", "#ec4899"];
+const SECTION_LABEL_STYLE: React.CSSProperties = {
+  color: "#94a3b8",
+  fontSize: 10,
+  fontWeight: 700,
+  letterSpacing: "0.12em",
+  textTransform: "uppercase",
+  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+};
 
-export default function SettingsView({ onRescan }: { onRescan?: () => void | Promise<void> }) {
-  const { isTauri } = useTelemetry();
-  const [activeTab, setActiveTab] = useState("General");
-  const [toggles, setToggles] = useState<Record<string, boolean>>({
-    startup: true, tray: true, updates: true, sound: true, tips: true, data: false,
-    reminder: true, breakRem: true, distraction: true, quiet: false,
-    password: true, encryption: true, animations: true, compact: false,
-  });
-
-  const [theme, setTheme] = useState("Aurora Dark");
+/* ─── Inline Dropdown Component ─── */
+function SelectDropdown({
+  value, options, onChange, label: _label,
+}: {
+  value: string; options: string[]; onChange: (v: string) => void; label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isTauri) return;
-    void getSystemSettings().then((settings) => {
-      setToggles((prev) => ({
-        ...prev,
-        startup: settings.startup_enabled !== "0",
-        tray: settings.tray_enabled !== "0",
-        updates: settings.auto_updates !== "0",
-        sound: settings.sound_enabled !== "0",
-        quiet: settings.quiet_hours === "1",
-        password: settings.enforcement_password === "1",
-        encryption: settings.encryption_enabled !== "0",
-        data: settings.stealth_mode === "1",
-      }));
-      if (settings.theme) setTheme(settings.theme);
+    function handleClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  return (
+    <div ref={ref} style={{ position: "relative", minWidth: 120, zIndex: open ? 50 : 1 }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        style={{
+          display: "flex", alignItems: "center", gap: 8,
+          padding: "7px 12px", borderRadius: 8,
+          background: "rgba(255,255,255,0.05)",
+          border: open ? "1px solid rgba(6,182,212,0.4)" : "1px solid rgba(255,255,255,0.1)",
+          color: "#e2e8f0", fontSize: 12, fontWeight: 600,
+          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em",
+          cursor: "pointer", transition: "all 0.2s ease",
+          whiteSpace: "nowrap",
+          boxShadow: open ? "0 0 12px rgba(6,182,212,0.15)" : "none",
+        }}
+      >
+        {value}
+        <ChevronDown size={12} style={{ color: "var(--text-muted, #64748b)", transform: open ? "rotate(180deg)" : "rotate(0)", transition: "transform 0.2s" }} />
+      </button>
+      {open && (
+        <div style={{
+          position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 200,
+          background: "rgba(8,13,28,0.97)", backdropFilter: "blur(24px)",
+          border: "1px solid rgba(6,182,212,0.2)", borderRadius: 10,
+          padding: "4px", minWidth: "100%",
+          maxHeight: "300px", overflowY: "auto",
+          boxShadow: "0 16px 48px rgba(0,0,0,0.6), 0 0 20px rgba(6,182,212,0.08)",
+        }}>
+          {options.map(opt => (
+            <div
+              key={opt}
+              onClick={() => { onChange(opt); setOpen(false); }}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                padding: "8px 12px", borderRadius: 7, cursor: "pointer",
+                color: opt === value ? "#06b6d4" : "#94a3b8",
+                fontSize: 12, fontWeight: 600, letterSpacing: "0.04em",
+                background: opt === value ? "rgba(6,182,212,0.08)" : "transparent",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "rgba(6,182,212,0.1)"; (e.currentTarget as HTMLElement).style.color = "#e2e8f0"; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = opt === value ? "rgba(6,182,212,0.08)" : "transparent"; (e.currentTarget as HTMLElement).style.color = opt === value ? "#06b6d4" : "#94a3b8"; }}
+            >
+              {opt}
+              {opt === value && <Check size={12} style={{ color: "#06b6d4" }} />}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ─── Inline Input Component ─── */
+function SettingInput({ value, placeholder, onChange, onBlur }: { value: string, placeholder?: string, onChange: (v: string) => void, onBlur?: () => void }) {
+  return (
+    <input 
+      value={value}
+      placeholder={placeholder}
+      onChange={e => onChange(e.target.value)}
+      onBlur={e => {
+        e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)";
+        onBlur?.();
+      }}
+      style={{
+        background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
+        borderRadius: 8, padding: "7px 12px", color: "#e2e8f0", fontSize: 12,
+        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", width: 130,
+        outline: "none", transition: "all 0.2s"
+      }}
+      onFocus={e => e.currentTarget.style.borderColor = "rgba(6,182,212,0.4)"}
+    />
+  );
+}
+
+/* ─── Setting Row ─── */
+function SettingRow({
+  icon: Icon, label, sub, right, accent = "#06b6d4",
+}: {
+  icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
+  label: string; sub: string; right: React.ReactNode; accent?: string;
+}) {
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", justifyContent: "space-between",
+      gap: 16, padding: "10px 0",
+      borderBottom: "1px solid rgba(255,255,255,0.04)",
+    }}>
+      {/* Left: icon + text */}
+      <div style={{ display: "flex", alignItems: "center", gap: 14, flex: 1, minWidth: 0 }}>
+        <div style={{
+          width: 30, height: 30, borderRadius: 8, flexShrink: 0,
+          background: `${accent}14`,
+          border: `1px solid ${accent}25`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}>
+          <Icon size={15} style={{ color: accent }} />
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600, letterSpacing: "0.03em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+            {label}
+          </div>
+          <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, letterSpacing: "0.02em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+            {sub}
+          </div>
+        </div>
+      </div>
+      {/* Right: control */}
+      <div style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+        {right}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Section Card ─── */
+function SectionCard({ title, children, accentColor = "#06b6d4", style }: {
+  title: string; children: React.ReactNode; accentColor?: string; style?: React.CSSProperties;
+}) {
+  return (
+    <div style={{ ...GLASS_STYLE, padding: "14px 18px 4px 18px", ...style }}>
+      {/* Card header */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+        <div style={{ width: 10, height: 10, borderRadius: 3, background: `linear-gradient(135deg, ${accentColor}, #a855f7)` }} />
+        <span style={SECTION_LABEL_STYLE}>{title}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/* ─── Password Modal ─── */
+function PasswordModal({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!next || next !== confirm) { toast.error("Passwords do not match"); return; }
+    setSaving(true);
+    try {
+      await changePassword(next);
+      toast.success("Password changed successfully");
+      onClose();
+    } catch {
+      toast.error("Failed to change password");
+    } finally { setSaving(false); }
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%", padding: "10px 14px", borderRadius: 9,
+    background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)",
+    color: "#e2e8f0", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+    outline: "none", letterSpacing: "0.04em",
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ ...GLASS_STYLE, padding: 22, width: 360 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+          <span style={{ color: "#fff", fontSize: 15, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Change Password</span>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer" }}><X size={18} /></button>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <input style={inputStyle} type="password" placeholder="Current Password" value={current} onChange={e => setCurrent(e.target.value)} />
+          <input style={inputStyle} type="password" placeholder="New Password" value={next} onChange={e => setNext(e.target.value)} />
+          <input style={inputStyle} type="password" placeholder="Confirm New Password" value={confirm} onChange={e => setConfirm(e.target.value)} />
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            style={{
+              marginTop: 4, padding: "11px 0", borderRadius: 9, cursor: "pointer",
+              background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(139,92,246,0.2))",
+              border: "1px solid rgba(6,182,212,0.4)", color: "#06b6d4",
+              fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em",
+            }}
+          >
+            {saving ? "Saving…" : "Update Password"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Delete All Data Modal ─── */
+function DeleteModal({ onClose }: { onClose: () => void }) {
+  const [confirm, setConfirm] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDelete = async () => {
+    if (confirm !== "DELETE") { toast.error('Type "DELETE" to confirm'); return; }
+    setDeleting(true);
+    try {
+      await factoryReset();
+      toast.success("All data deleted. SDES will restart.");
+      onClose();
+    } catch {
+      toast.error("Failed to delete data");
+    } finally { setDeleting(false); }
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ ...GLASS_STYLE, padding: 22, width: 380, border: "1px solid rgba(239,68,68,0.3)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <span style={{ color: "#ef4444", fontSize: 15, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Delete All Data</span>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer" }}><X size={18} /></button>
+        </div>
+        <p style={{ color: "#94a3b8", fontSize: 12, lineHeight: 1.6, marginBottom: 16, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+          This will permanently erase all your focus sessions, settings, schedule, and enforcement data. Type <strong style={{ color: "#ef4444" }}>DELETE</strong> to confirm.
+        </p>
+        <input
+          style={{ width: "100%", padding: "10px 14px", borderRadius: 9, background: "rgba(239,68,68,0.05)", border: "1px solid rgba(239,68,68,0.3)", color: "#e2e8f0", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none", marginBottom: 12 }}
+          placeholder="Type DELETE"
+          value={confirm}
+          onChange={e => setConfirm(e.target.value)}
+        />
+        <button
+          onClick={() => void handleDelete()}
+          disabled={deleting}
+          style={{
+            width: "100%", padding: "11px 0", borderRadius: 9, cursor: "pointer",
+            background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.5)",
+            color: "#ef4444", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em",
+          }}
+        >
+          {deleting ? "Deleting…" : "Delete All Data"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Slider ─── */
+function GlassSlider({ value, min = 0, max = 100, onChange }: { value: number; min?: number; max?: number; onChange: (v: number) => void }) {
+  const pct = ((value - min) / (max - min)) * 100;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, width: 140 }}>
+      <div style={{ flex: 1, position: "relative", height: 6, borderRadius: 3, background: "rgba(255,255,255,0.08)" }}>
+        <div style={{ position: "absolute", left: 0, top: 0, height: "100%", width: `${pct}%`, borderRadius: 3, background: "linear-gradient(90deg, #06b6d4, #a855f7)" }} />
+        <input
+          type="range" min={min} max={max} value={value}
+          onChange={e => onChange(Number(e.target.value))}
+          style={{ position: "absolute", inset: 0, width: "100%", opacity: 0, cursor: "pointer", height: "100%" }}
+        />
+      </div>
+      <span style={{ color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 36, textAlign: "right" }}>{value}%</span>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════
+   MAIN COMPONENT
+══════════════════════════════════════════════════ */
+export default function SettingsView({ onRescan }: { onRescan?: () => void | Promise<void> }) {
+  const { isTauri } = useTelemetry();
+  const { prefs: animPrefs, updatePref: updateAnimPref } = useAnimations();
+  const appearance = useAppearance();
+  const { theme, setTheme } = useTheme();
+
+  const [activeTab, setActiveTab] = useState<Tab>("General");
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+
+  /* ── All Settings State ── */
+  const [language, setLanguage] = useState("English");
+  const [accentColor, setAccentColor] = useState("#06b6d4");
+
+  const [focusMode, setFocusMode] = useState("Deep Focus");
+  const [blockLevel, setBlockLevel] = useState("Strict");
+  const [gracePeriod, setGracePeriod] = useState("15 seconds");
+  const [dailyGoal, setDailyGoal] = useState("8 hours");
+  const [breakInterval, setBreakInterval] = useState("60 minutes");
+  const [breakDuration, setBreakDuration] = useState("10 minutes");
+  const [sessionDuration, setSessionDuration] = useState("90 minutes");
+  const [longBreakAfter, setLongBreakAfter] = useState("4 sessions");
+  const [autoLock, setAutoLock] = useState("10 minutes");
+  const [quietStart, setQuietStart] = useState("10:00 PM");
+  const [quietEnd, setQuietEnd] = useState("07:00 AM");
+  const [healthRestartLimit, setHealthRestartLimit] = useState("4");
+
+  /* ── Profile State ── */
+  const [username, setUsername] = useState("");
+  const [profilePic, setProfilePic] = useState<string | null>(null);
+  const [role, setRole] = useState("");
+  const [focusTarget, setFocusTarget] = useState("");
+
+  const [toggles, setToggles] = useState({
+    startup: true, tray: true, updates: true, sound: true, tips: true, data: false,
+    reminder: true, breakRem: true, distraction: true, quiet: false,
+    password: true, encryption: true, weekendSchedule: false, smartBreaks: true,
+    animations: true, compactMode: false,
+  });
+
+  /* ── Load settings from backend on mount ── */
+  useEffect(() => {
+    if (!isTauri) {
+      if (localStorage.getItem("profile_username")) setUsername(localStorage.getItem("profile_username")!);
+      if (localStorage.getItem("profile_pic")) setProfilePic(localStorage.getItem("profile_pic")!);
+      if (localStorage.getItem("profile_role")) setRole(localStorage.getItem("profile_role")!);
+      if (localStorage.getItem("profile_focus_target")) setFocusTarget(localStorage.getItem("profile_focus_target")!);
+      return;
+    }
+    void getSystemSettings().then((s) => {
+      if (s.startup_enabled !== undefined) setToggles(p => ({ ...p, startup: s.startup_enabled !== "0" }));
+      if (s.tray_enabled !== undefined) setToggles(p => ({ ...p, tray: s.tray_enabled !== "0" }));
+      if (s.auto_updates !== undefined) setToggles(p => ({ ...p, updates: s.auto_updates !== "0" }));
+      if (s.sound_enabled !== undefined) setToggles(p => ({ ...p, sound: s.sound_enabled !== "0" }));
+      if (s.quiet_hours !== undefined) setToggles(p => ({ ...p, quiet: s.quiet_hours === "1" }));
+      if (s.enforcement_password !== undefined) setToggles(p => ({ ...p, password: s.enforcement_password === "1" }));
+      if (s.encryption_enabled !== undefined) setToggles(p => ({ ...p, encryption: s.encryption_enabled !== "0" }));
+      if (s.stealth_mode !== undefined) setToggles(p => ({ ...p, data: s.stealth_mode === "1" }));
+      if (s.language) setLanguage(s.language);
+      if (s.accent_color) setAccentColor(s.accent_color);
+      if (s.focus_mode) setFocusMode(s.focus_mode);
+      if (s.block_level) setBlockLevel(s.block_level);
+      if (s.grace_period) setGracePeriod(s.grace_period);
+      if (s.daily_goal) setDailyGoal(s.daily_goal);
+      if (s.break_interval) setBreakInterval(s.break_interval);
+      if (s.break_duration) setBreakDuration(s.break_duration);
+      if (s.session_duration) setSessionDuration(s.session_duration);
+      if (s.auto_lock) setAutoLock(s.auto_lock);
+      if (s.health_restart_limit_hours !== undefined) setHealthRestartLimit(s.health_restart_limit_hours);
+      
+      if (s.profile_username !== undefined) setUsername(s.profile_username);
+      if (s.profile_pic !== undefined) setProfilePic(s.profile_pic);
+      if (s.profile_role !== undefined) setRole(s.profile_role);
+      if (s.profile_focus_target !== undefined) setFocusTarget(s.profile_focus_target);
     });
   }, [isTauri]);
 
+  /* ── Persist to backend + toast ── */
+  const saveSetting = useCallback(async (key: string, value: string, label?: string) => {
+    if (isTauri) {
+      try {
+        await updateSystemSetting(key, value);
+        if (label) toast.success(label, { duration: 2000 });
+      } catch { /* silently ignore non-critical setting errors */ }
+    } else {
+      localStorage.setItem(key, value);
+      if (label) toast.success(label, { duration: 2000 });
+    }
+    if (key.startsWith("profile_")) {
+      window.dispatchEvent(new CustomEvent("profile_updated"));
+    }
+  }, [isTauri]);
+
+  const setToggle = useCallback((key: keyof typeof toggles, enabled: boolean, dbKey?: string, successMsg?: string) => {
+    setToggles(p => ({ ...p, [key]: enabled }));
+    const val = enabled ? "1" : "0";
+    if (dbKey) void saveSetting(dbKey, val, successMsg);
+    else if (successMsg) toast.success(successMsg, { duration: 2000 });
+  }, [saveSetting]);
+
+  const handleSelectChange = useCallback(<T extends string>(
+    setter: React.Dispatch<React.SetStateAction<T>>,
+    dbKey: string,
+    value: T,
+    label: string,
+  ) => {
+    setter(value);
+    void saveSetting(dbKey, value, `${label}: ${value}`);
+  }, [saveSetting]);
+
+  /* ─── Export ─── */
   const handleExport = async () => {
-    if (!isTauri) return;
-    const data = await fetchAnalyticsSummary();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `sdes-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!isTauri) { toast.info("Export not available in browser mode"); return; }
+    try {
+      const data = await fetchAnalyticsSummary();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sdes-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data exported successfully");
+    } catch { toast.error("Export failed"); }
   };
 
-  const setToggle = (key: string, enabled: boolean) => {
-    setToggles((prev) => ({ ...prev, [key]: enabled }));
-    if (!isTauri) return;
-    const dbKey = SETTING_KEY_MAP[key];
-    if (!dbKey) return;
-    const value = enabled ? "1" : "0";
-    void updateSystemSetting(dbKey, dbKey === "notification_profile" ? (enabled ? "default" : "off") : value);
-  };
+  /* ─── Tab Content Renderer ─── */
+  const renderContent = () => {
+    switch (activeTab) {
 
-  const toggle = (key: string) => setToggle(key, !toggles[key]);
-
-  return (
-    <div>
-      {/* Header */}
-      <FadeIn>
-        <div style={{ marginBottom: 10 }}>
-          <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, fontFamily: "'Orbitron', monospace", letterSpacing: "0.05em" }}>SETTINGS</div>
-          <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>Customize your experience and system preferences</div>
-        </div>
-        {/* Tabs */}
-        <div style={{ display: "flex", gap: 0, borderBottom: "1px solid rgba(255,255,255,0.08)", marginBottom: 14, overflowX: "auto" }}>
-          {tabs.map(tab => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              style={{
-                padding: "8px 14px", background: "none", border: "none", whiteSpace: "nowrap",
-                color: activeTab === tab ? "#06b6d4" : "#64748b",
-                fontSize: 11, fontWeight: 600, fontFamily: "'Rajdhani', sans-serif",
-                letterSpacing: "0.04em", cursor: "pointer",
-                borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
-                transition: "all 0.2s",
-              }}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
-      </FadeIn>
-
-      {/* Settings Grid - 4 columns */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-        {/* COLUMN 1 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* General Preferences */}
-          <FadeIn delay={100}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>GENERAL PREFERENCES</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {/* Language */}
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Globe size={14} color="#06b6d4" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Language</span>
+      /* ══ GENERAL ══ */
+      case "General":
+        return (
+          <>
+            <SectionCard title="User Profile" accentColor="#a855f7" style={{ marginBottom: 16 }}>
+              <SettingRow icon={User} label="Name / Username" sub="How SDES should address you" accent="#06b6d4"
+                right={
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <SettingInput value={username} placeholder="No name set" onChange={setUsername} />
+                    <button 
+                      onClick={() => void saveSetting("profile_username", username, "Username updated")}
+                      className="glass-btn"
+                      style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.4)", color: "#06b6d4", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}
+                    >
+                      Save
+                    </button>
                   </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Choose your preferred language</div>
-                  <div style={{
-                    marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                    color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                  }}>
-                    English <ChevronDown size={10} color="#64748b" />
-                  </div>
-                </div>
-
-                {[
-                  { key: "startup", icon: Power, label: "Start on System Startup", desc: "Launch automatically when system starts" },
-                  { key: "tray", icon: Minimize, label: "Minimize to System Tray", desc: "Keep running in the background" },
-                  { key: "updates", icon: RefreshCw, label: "Auto Check for Updates", desc: "Keep up to date automatically" },
-                  { key: "sound", icon: Volume2, label: "Sound Effects", desc: "Enable system sounds and notifications" },
-                  { key: "tips", icon: Lightbulb, label: "Show Tips & Suggestions", desc: "Display helpful tips to improve your productivity" },
-                  { key: "data", icon: Database, label: "Data Collection", desc: "Help improve by sharing anonymous usage data" },
-                ].map(({ key, icon: Icon, label, desc }) => (
-                  <div key={key} style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                      <Icon size={14} color="#06b6d4" style={{ marginTop: 2 }} />
-                      <div>
-                        <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{label}</div>
-                        <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>{desc}</div>
-                      </div>
-                    </div>
-                    <ToggleSwitch enabled={toggles[key]} onChange={() => toggle(key)} />
-                  </div>
-                ))}
-              </div>
-            </Glass>
-          </FadeIn>
-
-          {/* Appearance */}
-          <FadeIn delay={200}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>APPEARANCE</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {/* Theme */}
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Monitor size={14} color="#a855f7" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Theme</span>
-                  </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Choose your preferred theme</div>
-                  <div style={{
-                    marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                    color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                  }}>
-                    {theme} <ChevronDown size={10} color="#64748b" />
-                  </div>
-                </div>
-
-                {/* Accent Color */}
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Palette size={14} color="#a855f7" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Accent Color</span>
-                  </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Choose your accent color</div>
-                  <div style={{ display: "flex", gap: 6, marginLeft: 22 }}>
-                    {accentColors.map(c => (
-                      <div key={c} style={{
-                        width: 20, height: 20, borderRadius: "50%", background: c, cursor: "pointer",
-                        border: c === "#06b6d4" ? "2px solid #fff" : "2px solid transparent",
-                        boxShadow: c === "#06b6d4" ? `0 0 8px ${c}` : "none",
-                      }} />
-                    ))}
-                  </div>
-                </div>
-
-                {/* Background */}
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Image size={14} color="#a855f7" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Background</span>
-                  </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Choose your background style</div>
-                  <div style={{
-                    marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                    color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                  }}>
-                    Aurora <ChevronDown size={10} color="#64748b" />
-                  </div>
-                </div>
-
-                {/* Glass Effect */}
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Sparkles size={14} color="#a855f7" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Glass Effect</span>
-                  </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Adjust transparency and blur</div>
-                  <div style={{ marginLeft: 22, display: "flex", alignItems: "center", gap: 8 }}>
-                    <div style={{ flex: 1, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.1)" }}>
-                      <div style={{ width: "80%", height: "100%", borderRadius: 2, background: "linear-gradient(90deg, #06b6d4, #a855f7)" }} />
-                    </div>
-                    <span style={{ color: "#06b6d4", fontSize: 10, fontWeight: 700 }}>80%</span>
-                  </div>
-                </div>
-
-                {[
-                  { key: "animations", icon: Sparkles, label: "Animations", desc: "Enable smooth animations" },
-                  { key: "compact", icon: Monitor, label: "Compact Mode", desc: "Reduce spacing for more content" },
-                ].map(({ key, icon: Icon, label, desc }) => (
-                  <div key={key} style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                      <Icon size={14} color="#a855f7" style={{ marginTop: 2 }} />
-                      <div>
-                        <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{label}</div>
-                        <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>{desc}</div>
-                      </div>
-                    </div>
-                    <ToggleSwitch enabled={toggles[key]} onChange={() => toggle(key)} />
-                  </div>
-                ))}
-              </div>
-            </Glass>
-          </FadeIn>
-        </div>
-
-        {/* COLUMN 2 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Focus Engine Settings */}
-          <FadeIn delay={150}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>FOCUS ENGINE SETTINGS</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {[
-                  { icon: Target, label: "Default Focus Mode", desc: "Select your default focus mode", val: "Deep Focus", color: "#06b6d4" },
-                  { icon: ShieldCheck, label: "Distraction Block Level", desc: "Choose how strictly distractions are blocked", val: "Strict", color: "#06b6d4" },
-                  { icon: Timer, label: "Grace Period for New Websites", desc: "Time before blocking new distracting sites", val: "15 seconds", color: "#06b6d4" },
-                  { icon: Star, label: "Maximum Daily Focus Goal", desc: "Set your daily focus time target", val: "8 hours", color: "#06b6d4" },
-                  { icon: Bell, label: "Break Reminder", desc: "Remind me to take breaks", toggle: "reminder", color: "#06b6d4" },
-                  { icon: Clock, label: "Break Interval", desc: "Time between breaks", val: "60 minutes", color: "#06b6d4" },
-                  { icon: Timer, label: "Break Duration", desc: "Length of each break", val: "10 minutes", color: "#06b6d4" },
-                ].map((item, i) => (
-                  <div key={i}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                      <item.icon size={14} color={item.color} />
-                      <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{item.label}</span>
-                    </div>
-                    <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>{item.desc}</div>
-                    {"val" in item ? (
-                      <div style={{
-                        marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                        background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                        color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                      }}>
-                        {item.val} <ChevronDown size={10} color="#64748b" />
-                      </div>
-                    ) : "toggle" in item ? (
-                      <div style={{ marginLeft: 22 }}>
-                        <ToggleSwitch enabled={toggles[item.toggle!]} onChange={() => toggle(item.toggle!)} />
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </Glass>
-          </FadeIn>
-
-          {/* Notifications */}
-          <FadeIn delay={250}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>NOTIFICATIONS</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {[
-                  { key: "breakRem", icon: Bell, label: "Break Reminders", desc: "Get reminded when it's break time", color: "#f59e0b" },
-                  { key: "distraction", icon: AlertTriangle, label: "Distraction Alerts", desc: "Notify when distractions are blocked", color: "#f59e0b" },
-                  { key: "quiet", icon: Moon, label: "Quiet Hours", desc: "Pause notifications during these hours", color: "#f59e0b", hasTime: true },
-                ].map(({ key, icon: Icon, label, desc, color, hasTime }) => (
-                  <div key={key}>
-                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                        <Icon size={14} color={color} style={{ marginTop: 2 }} />
-                        <div>
-                          <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{label}</div>
-                          <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>{desc}</div>
-                        </div>
-                      </div>
-                      <ToggleSwitch enabled={toggles[key]} onChange={() => toggle(key)} />
-                    </div>
-                    {hasTime && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: 22, marginTop: 8 }}>
-                        <div style={{
-                          padding: "4px 8px", borderRadius: 6,
-                          background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                          color: "#e2e8f0", fontSize: 10,
-                        }}>10:00 PM</div>
-                        <span style={{ color: "#475569", fontSize: 10 }}>to</span>
-                        <div style={{
-                          padding: "4px 8px", borderRadius: 6,
-                          background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                          color: "#e2e8f0", fontSize: 10,
-                        }}>07:00 AM</div>
+                }
+              />
+              <SettingRow icon={User} label="Profile Picture" sub="Upload a custom avatar (max 1MB recommended)" accent="#8b5cf6"
+                right={
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {profilePic && (
+                      <div style={{ width: 28, height: 28, borderRadius: "50%", overflow: "hidden", border: "1px solid rgba(139,92,246,0.4)" }}>
+                        <img src={profilePic} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                       </div>
                     )}
+                    <label
+                      className="glass-btn"
+                      style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.4)", color: "#a855f7", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}
+                    >
+                      Upload
+                      <input 
+                        type="file" accept="image/*" style={{ display: "none" }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              const base64String = reader.result as string;
+                              setProfilePic(base64String);
+                              void saveSetting("profile_pic", base64String, "Profile picture updated");
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                    </label>
                   </div>
-                ))}
-              </div>
-            </Glass>
-          </FadeIn>
-        </div>
-
-        {/* COLUMN 3 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Schedule & Breaks */}
-          <FadeIn delay={200}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>SCHEDULE & BREAKS</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {[
-                  { icon: Clock, label: "Default Session Duration", desc: "Length of a standard focus session", val: "90 minutes", color: "#22c55e" },
-                  { icon: Timer, label: "Short Break Duration", desc: "Duration of short breaks", val: "10 minutes", color: "#22c55e" },
-                  { icon: Timer, label: "Long Break Duration", desc: "Duration of long breaks", val: "30 minutes", color: "#22c55e" },
-                  { icon: Star, label: "Long Break After", desc: "Take long break after this many sessions", val: "4 sessions", color: "#22c55e" },
-                  { icon: Moon, label: "Weekend Schedule", desc: "Use reduced schedule on weekends", toggle: "quiet", color: "#22c55e" },
-                  { icon: Sparkles, label: "Smart Breaks", desc: "AI suggests breaks based on your focus", toggle: "startup", color: "#22c55e" },
-                ].map((item, i) => (
-                  <div key={i}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                      <item.icon size={14} color={item.color} />
-                      <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{item.label}</span>
-                    </div>
-                    <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>{item.desc}</div>
-                    {"val" in item ? (
-                      <div style={{
-                        marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                        background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                        color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                      }}>
-                        {item.val} <ChevronDown size={10} color="#64748b" />
-                      </div>
-                    ) : "toggle" in item ? (
-                      <div style={{ marginLeft: 22 }}>
-                        <ToggleSwitch enabled={toggles[item.toggle!]} onChange={() => toggle(item.toggle!)} />
-                      </div>
-                    ) : null}
+                }
+              />
+              <SettingRow icon={Briefcase} label="Your Role" sub="What you do (e.g., Developer, Student)" accent="#a855f7"
+                right={
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <SettingInput value={role} placeholder="e.g., Developer" onChange={setRole} />
+                    <button 
+                      onClick={() => void saveSetting("profile_role", role, "Role updated")}
+                      className="glass-btn"
+                      style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(168,85,247,0.15)", border: "1px solid rgba(168,85,247,0.4)", color: "#a855f7", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}
+                    >
+                      Save
+                    </button>
                   </div>
-                ))}
-              </div>
-            </Glass>
-          </FadeIn>
-
-          {/* Security & Privacy */}
-          <FadeIn delay={300}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>SECURITY & PRIVACY</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                    <Lock size={14} color="#ef4444" style={{ marginTop: 2 }} />
-                    <div>
-                      <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Password Protection</div>
-                      <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>Protect with a password</div>
-                    </div>
+                }
+              />
+              <SettingRow icon={Target} label="Focus Target" sub="How much time you want to focus daily" accent="#22c55e"
+                right={
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <SettingInput value={focusTarget} placeholder="e.g., 6 hours" onChange={setFocusTarget} />
+                    <button 
+                      onClick={() => void saveSetting("profile_focus_target", focusTarget, "Focus target updated")}
+                      className="glass-btn"
+                      style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(34,197,94,0.15)", border: "1px solid rgba(34,197,94,0.4)", color: "#22c55e", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}
+                    >
+                      Save
+                    </button>
                   </div>
-                  <ToggleSwitch enabled={toggles.password} onChange={() => toggle("password")} />
-                </div>
+                }
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
 
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                    <Key size={14} color="#ef4444" style={{ marginTop: 2 }} />
-                    <div>
-                      <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Change Password</div>
-                      <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>Update your account password</div>
-                    </div>
-                  </div>
-                  <button style={{
-                    padding: "4px 10px", borderRadius: 6, background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0",
-                    fontSize: 10, cursor: "pointer", fontFamily: "'Rajdhani', sans-serif",
-                  }}>
-                    Change
-                  </button>
-                </div>
+            <SectionCard title="General Preferences">
+              <SettingRow icon={Globe} label="Language" sub="App display language" accent="#06b6d4"
+                right={<SelectDropdown value={language} options={LANGUAGES} label="Language"
+                  onChange={v => handleSelectChange(setLanguage, "language", v, "Language")} />}
+              />
+              <SettingRow icon={Power} label="Health Restart Limit (Hours)" sub="Notify for a restart after uptime exceeds this limit" accent="#ef4444"
+                right={<SettingInput value={healthRestartLimit} onChange={setHealthRestartLimit} onBlur={() => saveSetting("health_restart_limit_hours", healthRestartLimit, "Health restart limit saved")} />}
+              />
+            <SettingRow icon={Power} label="Start on System Startup" sub="Launch SDES automatically when Windows starts" accent="#22c55e"
+              right={<ToggleSwitch enabled={toggles.startup} onChange={v => setToggle("startup", v, "startup_enabled", v ? "SDES will start on boot ✓" : "Startup disabled")} />}
+            />
+            <SettingRow icon={Minimize} label="Minimize to System Tray" sub="Keep SDES running in the background" accent="#06b6d4"
+              right={<ToggleSwitch enabled={toggles.tray} onChange={v => setToggle("tray", v, "tray_enabled", v ? "Tray icon enabled" : "Tray icon disabled")} />}
+            />
+            <SettingRow icon={RefreshCw} label="Auto Check for Updates" sub="Keep SDES up to date automatically" accent="#a855f7"
+              right={<ToggleSwitch enabled={toggles.updates} onChange={v => setToggle("updates", v, "auto_updates", v ? "Auto-updates enabled" : "Auto-updates disabled")} />}
+            />
+            <SettingRow icon={Volume2} label="Sound Effects" sub="Enable system sounds and notification audio" accent="#f59e0b"
+              right={<ToggleSwitch enabled={toggles.sound} onChange={v => setToggle("sound", v, "sound_enabled", v ? "Sound effects enabled" : "Sound effects disabled")} />}
+            />
+            <SettingRow icon={Lightbulb} label="Show Tips & Suggestions" sub="Display helpful productivity tips" accent="#06b6d4"
+              right={<ToggleSwitch enabled={toggles.tips} onChange={v => setToggle("tips", v, "notification_profile", v ? "Tips enabled" : "Tips disabled")} />}
+            />
+            <SettingRow icon={Database} label="Anonymous Data Collection" sub="Help improve SDES by sharing usage data" accent="#ef4444"
+              right={<ToggleSwitch enabled={toggles.data} onChange={v => setToggle("data", v, "stealth_mode", v ? "Data collection enabled" : "Data collection disabled")} />}
+            />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+          </>
+        );
 
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-                    <Timer size={14} color="#ef4444" />
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Auto Lock</span>
-                  </div>
-                  <div style={{ color: "#475569", fontSize: 10, marginBottom: 6, marginLeft: 22 }}>Lock after inactivity</div>
-                  <div style={{
-                    marginLeft: 22, padding: "6px 10px", borderRadius: 6,
-                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                    color: "#e2e8f0", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer",
-                  }}>
-                    10 minutes <ChevronDown size={10} color="#64748b" />
-                  </div>
-                </div>
+      /* ══ FOCUS ENGINE ══ */
+      case "Focus Engine":
+        return (
+          <SectionCard title="Focus Engine Settings" accentColor="#a855f7">
+            <SettingRow icon={Target} label="Default Focus Mode" sub="What mode activates when you start a session" accent="#06b6d4"
+              right={<SelectDropdown value={focusMode} options={FOCUS_MODES} label="Focus Mode"
+                onChange={v => handleSelectChange(setFocusMode, "focus_mode", v, "Focus Mode")} />}
+            />
+            <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="How strictly distractions are blocked" accent="#ef4444"
+              right={<SelectDropdown value={blockLevel} options={BLOCK_LEVELS} label="Block Level"
+                onChange={v => handleSelectChange(setBlockLevel, "block_level", v, "Block Level")} />}
+            />
+            <SettingRow icon={Timer} label="Grace Period" sub="Time before blocking new distracting sites" accent="#f59e0b"
+              right={<SelectDropdown value={gracePeriod} options={GRACE_PERIODS} label="Grace Period"
+                onChange={v => handleSelectChange(setGracePeriod, "grace_period", v, "Grace Period")} />}
+            />
+            <SettingRow icon={Star} label="Daily Focus Goal" sub="Target focus time per day" accent="#22c55e"
+              right={<SelectDropdown value={dailyGoal} options={DAILY_GOALS} label="Daily Goal"
+                onChange={v => handleSelectChange(setDailyGoal, "daily_goal", v, "Daily Goal")} />}
+            />
+            <SettingRow icon={Bell} label="Break Reminders" sub="Get notified when it's time to take a break" accent="#a855f7"
+              right={<ToggleSwitch enabled={toggles.reminder} onChange={v => setToggle("reminder", v, "notification_profile", v ? "Break reminders on" : "Break reminders off")} />}
+            />
+            <SettingRow icon={Clock} label="Break Interval" sub="Time between breaks during a session" accent="#06b6d4"
+              right={<SelectDropdown value={breakInterval} options={BREAK_INTERVALS} label="Break Interval"
+                onChange={v => handleSelectChange(setBreakInterval, "break_interval", v, "Break Interval")} />}
+            />
+            <SettingRow icon={Timer} label="Break Duration" sub="How long each break should last" accent="#06b6d4"
+              right={<SelectDropdown value={breakDuration} options={BREAK_DURATIONS} label="Break Duration"
+                onChange={v => handleSelectChange(setBreakDuration, "break_duration", v, "Break Duration")} />}
+            />
+            <div style={{ height: 6 }} />
+          </SectionCard>
+        );
 
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                    <ShieldCheck size={14} color="#ef4444" style={{ marginTop: 2 }} />
-                    <div>
-                      <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Data Encryption</div>
-                      <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>Encrypt all sensitive data</div>
-                    </div>
-                  </div>
-                  <ToggleSwitch enabled={toggles.encryption} onChange={() => toggle("encryption")} />
-                </div>
+      /* ══ SCHEDULE & BREAKS ══ */
+      case "Schedule & Breaks":
+        return (
+          <SectionCard title="Schedule & Breaks" accentColor="#22c55e">
+            <SettingRow icon={Clock} label="Default Session Duration" sub="Length of a standard focus session" accent="#06b6d4"
+              right={<SelectDropdown value={sessionDuration} options={SESSION_DURATIONS} label="Session Duration"
+                onChange={v => handleSelectChange(setSessionDuration, "session_duration", v, "Session Duration")} />}
+            />
+            <SettingRow icon={Timer} label="Short Break Duration" sub="Duration of short breaks between sessions" accent="#22c55e"
+              right={<SelectDropdown value={breakDuration} options={BREAK_DURATIONS} label="Short Break"
+                onChange={v => handleSelectChange(setBreakDuration, "break_duration", v, "Short Break Duration")} />}
+            />
+            <SettingRow icon={Star} label="Long Break After" sub="Take a long break after this many sessions" accent="#f59e0b"
+              right={<SelectDropdown value={longBreakAfter} options={LONG_BREAK_AFTER} label="Long Break After"
+                onChange={v => handleSelectChange(setLongBreakAfter, "long_break_after", v, "Long Break Trigger")} />}
+            />
+            <SettingRow icon={Moon} label="Weekend Schedule" sub="Use a reduced schedule on weekends" accent="#a855f7"
+              right={<ToggleSwitch enabled={toggles.weekendSchedule} onChange={v => setToggle("weekendSchedule", v, "weekend_schedule", v ? "Weekend schedule enabled" : "Weekend schedule disabled")} />}
+            />
+            <SettingRow icon={Sparkles} label="Smart Breaks" sub="AI suggests breaks based on your focus patterns" accent="#06b6d4"
+              right={<ToggleSwitch enabled={toggles.smartBreaks} onChange={v => setToggle("smartBreaks", v, "smart_breaks", v ? "Smart Breaks enabled" : "Smart Breaks disabled")} />}
+            />
+            <div style={{ height: 6 }} />
+          </SectionCard>
+        );
 
-                <div style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  padding: "10px", borderRadius: 8,
-                  background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)",
-                }}>
-                  <Trash2 size={14} color="#ef4444" />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ color: "#fca5a5", fontSize: 11, fontWeight: 600 }}>Delete All Data</div>
-                    <div style={{ color: "#475569", fontSize: 9 }}>Permanently delete all data</div>
-                  </div>
-                  <button style={{
-                    padding: "4px 10px", borderRadius: 6, background: "rgba(239,68,68,0.2)",
-                    border: "1px solid rgba(239,68,68,0.4)", color: "#ef4444",
-                    fontSize: 10, fontWeight: 700, cursor: "pointer", fontFamily: "'Rajdhani', sans-serif",
-                  }}>
-                    Delete
-                  </button>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                    <Download size={14} color="#06b6d4" style={{ marginTop: 2 }} />
-                    <div>
-                      <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>Export Data</div>
-                      <div style={{ color: "#475569", fontSize: 9, marginTop: 1 }}>Export your data and settings</div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => void handleExport()}
-                    style={{
-                    padding: "4px 10px", borderRadius: 6, background: "rgba(6,182,212,0.15)",
-                    border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4",
-                    fontSize: 10, fontWeight: 700, cursor: "pointer", fontFamily: "'Rajdhani', sans-serif",
-                  }}>
-                    Export
-                  </button>
-                </div>
-              </div>
-            </Glass>
-          </FadeIn>
-        </div>
-
-        {/* COLUMN 4 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Account */}
-          <FadeIn delay={250}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>ACCOUNT</div>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
-                <div style={{
-                  width: 64, height: 64, borderRadius: "50%",
-                  background: "linear-gradient(135deg, #06b6d4, #a855f7)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 28, fontWeight: 900, color: "#fff",
-                  fontFamily: "'Orbitron', monospace", marginBottom: 12,
-                }}>
-                  V
-                </div>
-                <div style={{ color: "#fff", fontSize: 14, fontWeight: 700 }}>VALTOOY</div>
-                <div style={{ color: "#64748b", fontSize: 11, marginBottom: 8 }}>valtooy@example.com</div>
-                <div style={{
-                  padding: "3px 12px", borderRadius: 10,
-                  background: "rgba(168,85,247,0.15)", border: "1px solid rgba(168,85,247,0.3)",
-                  color: "#a855f7", fontSize: 10, fontWeight: 700, letterSpacing: "0.08em",
-                  marginBottom: 12,
-                }}>
-                  Premium User
-                </div>
-                <button style={{
-                  width: "100%", padding: "8px 0",
-                  background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.3)",
-                  borderRadius: 8, color: "#06b6d4", fontSize: 12, fontWeight: 700,
-                  cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                  fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.06em",
-                }}>
-                  Manage Account <ChevronRight size={14} />
-                </button>
-              </div>
-            </Glass>
-          </FadeIn>
-
-          {/* System Information */}
-          <FadeIn delay={350}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>SYSTEM INFORMATION</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {[
-                  { icon: Info, label: "Version", value: "3.0.0" },
-                  { icon: CheckCircle, label: "Build", value: "2026.05.26.1" },
-                  { icon: ShieldCheck, label: "License", value: "Premium" },
-                  { icon: RefreshCw, label: "Last Updated", value: "26 May 2026" },
-                ].map(({ icon: Icon, label, value }) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Icon size={13} color="#06b6d4" />
-                    <span style={{ color: "#94a3b8", fontSize: 11, flex: 1 }}>{label}</span>
-                    <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 700, fontFamily: "'Orbitron', monospace" }}>{value}</span>
-                  </div>
-                ))}
-              </div>
-              <button
-                onClick={() => void onRescan?.()}
-                style={{
-                width: "100%", marginTop: 12, padding: "8px 0",
-                background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 8, color: "#94a3b8", fontSize: 11, fontWeight: 600,
-                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                fontFamily: "'Rajdhani', sans-serif",
-              }}>
-                <RefreshCw size={12} /> Rescan Applications
-              </button>
-            </Glass>
-          </FadeIn>
-
-          {/* About SDES */}
-          <FadeIn delay={400}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", marginBottom: 14 }}>ABOUT SDES</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                <div style={{
-                  width: 36, height: 36, borderRadius: 10,
-                  background: "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(168,85,247,0.3))",
-                  border: "1px solid rgba(6,182,212,0.4)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}>
-                  <ShieldCheck size={18} color="#06b6d4" />
-                </div>
-                <div>
-                  <div style={{ color: "#fff", fontSize: 13, fontWeight: 700, fontFamily: "'Orbitron', monospace" }}>SDES V3</div>
-                  <div style={{ color: "#06b6d4", fontSize: 9, letterSpacing: "0.1em" }}>Focus Engine</div>
-                </div>
-              </div>
-              <p style={{ color: "#64748b", fontSize: 10, lineHeight: 1.6, marginBottom: 10 }}>
-                Strict Discipline Enforcement System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
-              </p>
-              <div style={{ color: "#475569", fontSize: 9, marginBottom: 10 }}>© 2026 SDES. All rights reserved.</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                {[
-                  { icon: Database, color: "#94a3b8" },
-                  { icon: Globe2, color: "#94a3b8" },
-                  { icon: MessageCircle, color: "#94a3b8" },
-                  { icon: Globe2, color: "#94a3b8" },
-                ].map(({ icon: Icon, color }, i) => (
-                  <button key={i} style={{
-                    width: 28, height: 28, borderRadius: 6,
-                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    cursor: "pointer", color, transition: "all 0.2s",
+      /* ══ APPEARANCE ══ */
+      case "Appearance":
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* ── Typography Settings ── */}
+            <SectionCard title="Typography" accentColor="#06b6d4" style={{ zIndex: 10, position: 'relative' }}>
+              <SettingRow icon={Type} label="Font Family" sub="Changes font across all screens" accent="#06b6d4"
+                right={<SelectDropdown
+                  value={FONT_OPTIONS.find(f => f.id === appearance.fontId)?.label || "Rajdhani"}
+                  options={FONT_OPTIONS.map(f => f.label)}
+                  label="Font Family"
+                  onChange={v => {
+                    const font = FONT_OPTIONS.find(f => f.label === v);
+                    if (font) {
+                      appearance.setFont(font.id);
+                      toast.success(`Font: ${font.label}`, { duration: 2000 });
+                    }
                   }}
-                    onMouseEnter={e => (e.currentTarget.style.color = "#06b6d4")}
-                    onMouseLeave={e => (e.currentTarget.style.color = "#94a3b8")}
-                  >
-                    <Icon size={13} />
-                  </button>
-                ))}
+                />}
+              />
+              <SettingRow icon={Type} label="Subtext Color" sub="Colour for secondary descriptions and minor text globally" accent="#8b5cf6"
+                right={
+                  <div style={{ display: "flex", alignItems: "center" }}>
+                    <input 
+                      type="color" 
+                      value={appearance.subtextColor}
+                      onChange={(e) => appearance.setSubtextColor(e.target.value)}
+                      style={{
+                        width: 32, height: 32, padding: 0, border: "none",
+                        borderRadius: "50%", cursor: "pointer", outline: "none",
+                        background: "transparent",
+                      }}
+                      title="Choose custom subtext color"
+                    />
+                  </div>
+                }
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+
+            {/* ── Glass & Interface Card (existing rows + new sliders) ── */}
+            <SectionCard title="Glass & Interface" accentColor="#a855f7">
+
+              {/* Border Radius */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Monitor size={15} style={{ color: '#06b6d4' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: '#e2e8f0', fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Corner Radius</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sharpness of card corners — 0 = square, 28 = very rounded</div>
+                  </div>
+                </div>
+                <GlassSlider value={appearance.borderRadius} min={0} max={28}
+                  onChange={v => { appearance.setBorderRadius(v); }}
+                />
               </div>
-            </Glass>
-          </FadeIn>
+
+              {/* Existing rows */}
+              <SettingRow icon={Palette} label="Accent Colour" sub="Primary highlight colour used across the app" accent="#06b6d4"
+                right={
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    {ACCENT_COLORS.map(c => (
+                      <button key={c.hex} title={c.label}
+                        onClick={() => { setAccentColor(c.hex); void saveSetting("accent_color", c.hex, `Accent: ${c.label}`); }}
+                        style={{ width: 22, height: 22, borderRadius: '50%', background: c.hex, border: accentColor === c.hex ? '2px solid #fff' : '2px solid transparent', boxShadow: accentColor === c.hex ? `0 0 10px ${c.hex}` : 'none', cursor: 'pointer', transition: 'all 0.2s ease', outline: 'none' }}
+                      />
+                    ))}
+                  </div>
+                }
+              />
+              <SettingRow icon={Sparkles} label="Animations" sub="Enable smooth page and component transitions" accent="#06b6d4"
+                right={<ToggleSwitch enabled={animPrefs.globalMotion}
+                  onChange={v => { updateAnimPref("globalMotion", v); toast.success(v ? "Animations enabled" : "Animations disabled", { duration: 2000 }); }} />}
+              />
+              <SettingRow icon={Monitor} label="Compact Mode" sub="Tighter spacing to show more content" accent="#64748b"
+                right={<ToggleSwitch enabled={toggles.compactMode} onChange={v => setToggle("compactMode", v, "compact_mode", v ? "Compact mode on" : "Compact mode off")} />}
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+          </div>
+        );
+
+      /* ══ NOTIFICATIONS ══ */
+      case "Notifications":
+        return (
+          <SectionCard title="Notification Settings" accentColor="#f59e0b">
+            <SettingRow icon={Bell} label="Break Reminders" sub="Notify you when it's time for a break" accent="#f59e0b"
+              right={<ToggleSwitch enabled={toggles.breakRem} onChange={v => setToggle("breakRem", v, "break_reminders", v ? "Break reminders on" : "Break reminders off")} />}
+            />
+            <SettingRow icon={AlertTriangle} label="Distraction Alerts" sub="Alert when a distraction is blocked" accent="#ef4444"
+              right={<ToggleSwitch enabled={toggles.distraction} onChange={v => setToggle("distraction", v, "distraction_alerts", v ? "Distraction alerts on" : "Distraction alerts off")} />}
+            />
+            <SettingRow icon={Moon} label="Quiet Hours" sub="Silence all notifications during these hours" accent="#a855f7"
+              right={
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <input
+                      type="time"
+                      value={quietStart === "10:00 PM" ? "22:00" : quietStart}
+                      onChange={e => { setQuietStart(e.target.value); void saveSetting("quiet_start", e.target.value); }}
+                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                    />
+                    <span style={{ color: "var(--text-muted, #475569)", fontSize: 11 }}>to</span>
+                    <input
+                      type="time"
+                      value={quietEnd === "07:00 AM" ? "07:00" : quietEnd}
+                      onChange={e => { setQuietEnd(e.target.value); void saveSetting("quiet_end", e.target.value); }}
+                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                    />
+                  </div>
+                  <ToggleSwitch enabled={toggles.quiet} onChange={v => setToggle("quiet", v, "quiet_hours", v ? "Quiet hours enabled" : "Quiet hours disabled")} />
+                </div>
+              }
+            />
+            <div style={{ height: 6 }} />
+          </SectionCard>
+        );
+
+      /* ══ SECURITY ══ */
+      case "Security":
+        return (
+          <SectionCard title="Security & Privacy" accentColor="#ef4444">
+            <SettingRow icon={Lock} label="Password Protection" sub="Require a password to change SDES settings" accent="#ef4444"
+              right={<ToggleSwitch enabled={toggles.password} onChange={v => setToggle("password", v, "enforcement_password", v ? "Password protection enabled" : "Password protection disabled")} />}
+            />
+            <SettingRow icon={Key} label="Change Password" sub="Update your SDES enforcement password" accent="#f59e0b"
+              right={
+                <button
+                  onClick={() => setShowPasswordModal(true)}
+                  style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", transition: "all 0.2s ease" }}
+                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.1)")}
+                  onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.05)")}
+                >
+                  Change
+                </button>
+              }
+            />
+            <SettingRow icon={Timer} label="Auto Lock" sub="Lock SDES after a period of inactivity" accent="#a855f7"
+              right={<SelectDropdown value={autoLock} options={AUTO_LOCK_TIMES} label="Auto Lock"
+                onChange={v => handleSelectChange(setAutoLock, "auto_lock", v, "Auto Lock")} />}
+            />
+            <SettingRow icon={ShieldCheck} label="Data Encryption" sub="Encrypt all stored focus data and settings" accent="#22c55e"
+              right={<ToggleSwitch enabled={toggles.encryption} onChange={v => setToggle("encryption", v, "encryption_enabled", v ? "Encryption enabled" : "Encryption disabled")} />}
+            />
+            <SettingRow icon={Download} label="Export Data" sub="Download all your data as a JSON file" accent="#06b6d4"
+              right={
+                <button
+                  onClick={() => void handleExport()}
+                  style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", transition: "all 0.2s ease" }}
+                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(6,182,212,0.15)")}
+                  onMouseLeave={e => (e.currentTarget.style.background = "rgba(6,182,212,0.08)")}
+                >
+                  Export
+                </button>
+              }
+            />
+            <SettingRow icon={Trash2} label="Delete All Data" sub="Permanently erase all SDES data and reset to factory" accent="#ef4444"
+              right={
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)", color: "#ef4444", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", transition: "all 0.2s ease" }}
+                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(239,68,68,0.15)")}
+                  onMouseLeave={e => (e.currentTarget.style.background = "rgba(239,68,68,0.08)")}
+                >
+                  Delete
+                </button>
+              }
+            />
+            <div style={{ height: 6 }} />
+          </SectionCard>
+        );
+
+      /* ══ INTEGRATIONS ══ */
+      case "Integrations":
+        return (
+          <div style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+            <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+              <Globe2 size={28} style={{ color: "#06b6d4" }} />
+            </div>
+            <div style={{ color: "#fff", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Integrations — Coming Soon</div>
+            <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+              Connect SDES with your favourite tools, productivity apps, and development environments to streamline your workflow.
+            </p>
+          </div>
+        );
+
+      /* ══ ADVANCED ══ */
+      case "Advanced":
+        return (
+          <div style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+            <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(168,85,247,0.06)", border: "1px solid rgba(168,85,247,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+              <Sparkles size={28} style={{ color: "#a855f7" }} />
+            </div>
+            <div style={{ color: "#fff", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Advanced Config — Coming Soon</div>
+            <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+              Tune deep engine parameters, process scheduling priority, and low-level enforcement mechanisms.
+            </p>
+          </div>
+        );
+
+      default: return null;
+    }
+  };
+
+  /* ═══════ RENDER ═══════ */
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+      {/* Toast Provider */}
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          style: {
+            background: "rgba(8,13,28,0.95)", border: "1px solid rgba(6,182,212,0.25)",
+            color: "#e2e8f0", borderRadius: 10, fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+            backdropFilter: "blur(20px)",
+          },
+        }}
+      />
+
+      {/* Modals */}
+      {showPasswordModal && <PasswordModal onClose={() => setShowPasswordModal(false)} />}
+      {showDeleteModal && <DeleteModal onClose={() => setShowDeleteModal(false)} />}
+
+      {/* ── Header ── */}
+      <div style={{ marginBottom: 14 }}>
+        <h1 style={{ color: "#fff", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em", lineHeight: 1 }}>SETTINGS</h1>
+        <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Customise your experience and system preferences</p>
+      </div>
+
+      {/* ── Sub-nav Tabs — exact Reports style ── */}
+      <div style={{ display: "flex", alignItems: "center", gap: 0, borderBottom: "1px solid rgba(255,255,255,0.06)", marginBottom: 14, overflowX: "auto" }}>
+        {TABS.map(tab => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            style={{
+              padding: "8px 16px", background: "none", border: "none", cursor: "pointer",
+              borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
+              color: activeTab === tab ? "#06b6d4" : "#64748b",
+              fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+              letterSpacing: "0.06em", whiteSpace: "nowrap",
+              transition: "all 0.2s ease",
+              marginBottom: -1,
+            }}
+            onMouseEnter={e => { if (activeTab !== tab) (e.currentTarget as HTMLElement).style.color = "#94a3b8"; }}
+            onMouseLeave={e => { if (activeTab !== tab) (e.currentTarget as HTMLElement).style.color = "#64748b"; }}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
+      {/* ── Main 2-column grid ── */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 14, alignItems: "start" }}>
+
+        {/* Left: Active tab content */}
+        <div>
+          {renderContent()}
+        </div>
+
+        {/* Right: Sidebar panels */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+
+          {/* Account Card */}
+          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+              <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
+              <span style={SECTION_LABEL_STYLE}>Account</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
+              <div style={{
+                width: 48, height: 48, borderRadius: "50%",
+                background: profilePic ? "transparent" : "linear-gradient(135deg, #06b6d4, #8b5cf6)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 22, fontWeight: 900, color: "#fff", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                marginBottom: 10,
+                boxShadow: "0 0 20px rgba(6,182,212,0.3)",
+                overflow: "hidden",
+              }}>
+                {profilePic ? (
+                  <img src={profilePic} alt="Profile" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : (
+                  username ? username.charAt(0).toUpperCase() : "?"
+                )}
+              </div>
+              <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>{username ? username.toUpperCase() : "NO NAME"}</div>
+              <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>valtooy@example.com</div>
+              <div style={{ margin: "10px 0", padding: "3px 12px", borderRadius: 20, background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.3)", color: "#a855f7", fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+                Premium User
+              </div>
+              <button style={{
+                width: "100%", padding: "9px 0", borderRadius: 9, cursor: "pointer",
+                background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.25)",
+                color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 6, letterSpacing: "0.06em",
+                transition: "all 0.2s ease",
+              }}
+                onMouseEnter={e => (e.currentTarget.style.background = "rgba(6,182,212,0.15)")}
+                onMouseLeave={e => (e.currentTarget.style.background = "rgba(6,182,212,0.08)")}
+              >
+                Manage Account <ChevronRight size={13} />
+              </button>
+            </div>
+          </div>
+
+          {/* System Info Card */}
+          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+              <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #22c55e, #06b6d4)" }} />
+              <span style={SECTION_LABEL_STYLE}>System Information</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {[
+                { icon: Info, label: "Version", value: "3.0.0", color: "#06b6d4" },
+                { icon: CheckCircle, label: "Build", value: "2026.05.26.1", color: "#22c55e" },
+                { icon: ShieldCheck, label: "License", value: "Premium", color: "#a855f7" },
+                { icon: RefreshCw, label: "Last Updated", value: "26 May 2026", color: "#f59e0b" },
+              ].map(({ icon: Icon, label, value, color }) => (
+                <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-muted, #64748b)", fontSize: 12, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                    <Icon size={13} style={{ color }} />
+                    {label}
+                  </div>
+                  <span style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{value}</span>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={() => void onRescan?.()}
+              style={{
+                width: "100%", marginTop: 14, padding: "9px 0", borderRadius: 9, cursor: "pointer",
+                background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                color: "#94a3b8", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 6, letterSpacing: "0.04em",
+                transition: "all 0.2s ease",
+              }}
+              onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
+              onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.04)")}
+            >
+              <RefreshCw size={12} /> Rescan Applications
+            </button>
+          </div>
+
+          {/* About SDES Card */}
+          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+              <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
+              <span style={SECTION_LABEL_STYLE}>About SDES</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div style={{
+                width: 40, height: 40, borderRadius: 10,
+                background: "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(168,85,247,0.15))",
+                border: "1px solid rgba(6,182,212,0.25)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                <ShieldCheck size={20} style={{ color: "#06b6d4" }} />
+              </div>
+              <div>
+                <div style={{ color: "#fff", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDES V3</div>
+                <div style={{ color: "#06b6d4", fontSize: 10, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Engine</div>
+              </div>
+            </div>
+            <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, lineHeight: 1.7, marginBottom: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+              Strict Discipline Enforcement System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
+            </p>
+            <div style={{ color: "#334155", fontSize: 10, marginBottom: 12, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDES. All rights reserved.</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              {[Database, Globe2, MessageCircle, Globe2].map((Icon, i) => (
+                <button key={i} style={{
+                  width: 26, height: 26, borderRadius: 8,
+                  background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  color: "var(--text-muted, #64748b)", cursor: "pointer", transition: "all 0.2s ease",
+                }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "rgba(6,182,212,0.1)"; (e.currentTarget as HTMLElement).style.color = "#06b6d4"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.04)"; (e.currentTarget as HTMLElement).style.color = "#64748b"; }}
+                >
+                  <Icon size={13} />
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

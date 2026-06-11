@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ACCESS DENIED | SDES V3 Focus Engine</title>
+  <link rel="stylesheet" href="blocked.css">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Scan line animation overlay -->
+  <div class="scan-line"></div>
+
+  <!-- Cyberpunk background grid -->
+  <div class="grid-overlay"></div>
+
+  <div class="card-container">
+    <div class="glow-border"></div>
+    <div class="card-content">
+      <!-- Shield Icon -->
+      <div class="shield-container">
+        <svg class="shield-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 13c0 5-3.5 7.5-7.66 9.7a1 1 0 0 1-.68 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 .76-.97l8-2a1 1 0 0 1 .48 0l8 2A1 1 0 0 1 20 6z"/>
+          <path class="shield-cross" d="m9 12 2 2 4-4"/>
+        </svg>
+      </div>
+
+      <!-- Heading -->
+      <h1 class="warning-title">FOCUS VIOLATION</h1>
+      <div class="subtitle">SHIELD PROTOCOL ACTIVATED</div>
+
+      <!-- Details -->
+      <div class="info-box">
+        <div class="info-row">
+          <span class="label">BLOCKED TARGET:</span>
+          <span id="target-url" class="value url-value">loading...</span>
+        </div>
+        <div class="info-row">
+          <span class="label">VIOLATION KINDS:</span>
+          <span id="violation-reason" class="value reason-value">loading...</span>
+        </div>
+        <div class="info-row">
+          <span class="label">ENFORCED BY:</span>
+          <span class="value system-value">SDES V3 Focus Engine</span>
+        </div>
+      </div>
+
+      <p class="warning-message">
+        This resource is restricted under your active deep focus schedule. Minimize distractions and get back to your target objectives.
+      </p>
+
+      <!-- Action Button -->
+      <button class="back-button" onclick="window.history.back()">
+        <span class="btn-glow"></span>
+        <span class="btn-text">RETURN TO WORK</span>
+      </button>
+
+      <!-- System Status indicator -->
+      <div class="status-footer">
+        <span class="pulse-dot"></span>
+        <span class="status-text">SDES GUARDIAN ACTIVE</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Extract parameters from URL
+    const params = new URLSearchParams(window.location.search);
+    const blockedUrl = params.get('url') || 'Unknown URL';
+    const reason = params.get('reason') || 'Focus Schedule Restriction';
+
+    document.getElementById('target-url').textContent = blockedUrl;
+    document.getElementById('violation-reason').textContent = reason;
+  </script>
+</body>
+</html>

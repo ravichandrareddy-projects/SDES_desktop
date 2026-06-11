@@ -1,4 +1,4 @@
-use crate::db::{self, FocusSessionState};
+use crate::db::{self, DbPool, FocusSessionState};
 use chrono::{Local, NaiveTime, Timelike};
 use rusqlite::Connection;
 use serde_json::json;
@@ -7,8 +7,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use sysinfo::{Pid, ProcessesToUpdate, System};
+use sysinfo::{ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter};
+
+#[cfg(windows)]
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+};
 
 const GUARDIAN_TICK_SECS: u64 = 5;
 const SCHEDULE_SYNC_TICKS: u64 = 12; // 12 × 5s = 60s
@@ -27,8 +34,14 @@ const SYSTEM_INFRASTRUCTURE_WHITELIST: &[&str] = &[
     "applicationframehost.exe",
     "startmenuexperiencehost.exe",
     "searchhost.exe",
+    "powershell.exe",
+    "rustup.exe",
+    "cargo.exe",
+    "rustc.exe",
+    "git.exe",
 ];
 
+#[allow(dead_code)]
 struct PendingGrace {
     process_name: String,
     warned_at: Instant,
@@ -42,6 +55,38 @@ static LAST_GUARDIAN_HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 static ENFORCEMENT_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
 static PENDING_GRACE: OnceLock<Mutex<HashMap<u32, PendingGrace>>> = OnceLock::new();
 static SCHEDULE_SYNC_COUNTER: AtomicU64 = AtomicU64::new(0);
+static GUARDIAN_GENERATION: AtomicU64 = AtomicU64::new(0);
+static SYSTEM_MONITOR: OnceLock<Mutex<System>> = OnceLock::new();
+static LAST_EXTENSION_WARNING: AtomicU64 = AtomicU64::new(0);
+
+pub fn friendly_process_name(process_name: &str) -> &str {
+    match process_name {
+        "chrome.exe" => "Google Chrome",
+        "msedge.exe" => "Microsoft Edge",
+        "brave.exe" => "Brave Browser",
+        "firefox.exe" => "Mozilla Firefox",
+        "code.exe" => "VS Code",
+        "idea64.exe" => "IntelliJ IDEA",
+        "devenv.exe" => "Visual Studio",
+        _ => process_name,
+    }
+}
+
+fn is_browser(process_name: &str) -> bool {
+    let lower = process_name.to_lowercase();
+    matches!(lower.as_str(), "chrome.exe" | "msedge.exe" | "brave.exe" | "firefox.exe")
+}
+
+fn check_browser_extension() -> bool {
+    std::net::TcpStream::connect_timeout(
+        &"127.0.0.1:4721".parse().unwrap(),
+        Duration::from_millis(200),
+    ).is_ok()
+}
+
+fn get_system_monitor() -> &'static Mutex<System> {
+    SYSTEM_MONITOR.get_or_init(|| Mutex::new(System::new()))
+}
 
 fn enforcement_lock() -> &'static Mutex<()> {
     ENFORCEMENT_MUTEX.get_or_init(|| Mutex::new(()))
@@ -52,33 +97,32 @@ fn pending_grace_map() -> &'static Mutex<HashMap<u32, PendingGrace>> {
 }
 
 /// Spawns the background Guardian loop once per application lifetime.
-pub fn spawn_guardian_loop(app: AppHandle, db_path: PathBuf) {
+pub fn spawn_guardian_loop(app: AppHandle, _db_path: PathBuf, pool: DbPool) {
     let _ = GUARDIAN_STARTED.set(());
-    if GUARDIAN_LOOP_ACTIVE
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
+    let next_gen = GUARDIAN_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    GUARDIAN_LOOP_ACTIVE.store(true, Ordering::SeqCst);
 
     tauri::async_runtime::spawn(async move {
         loop {
             if !GUARDIAN_LOOP_ACTIVE.load(Ordering::Relaxed) {
                 break;
             }
+            if GUARDIAN_GENERATION.load(Ordering::SeqCst) != next_gen {
+                break;
+            }
             touch_guardian_heartbeat();
             let app_handle = app.clone();
-            let path = db_path.clone();
+            let pool_clone = pool.clone();
             let tick = SCHEDULE_SYNC_COUNTER.fetch_add(1, Ordering::Relaxed);
             let run_schedule_sync = tick % SCHEDULE_SYNC_TICKS == 0;
 
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 if run_schedule_sync {
-                    if let Err(err) = schedule_sync_tick(&app_handle, &path) {
+                    if let Err(err) = schedule_sync_tick(&app_handle, &pool_clone) {
                         eprintln!("[SDES Guardian] schedule sync error: {err}");
                     }
                 }
-                if let Err(err) = enforcement_tick(&app_handle, &path) {
+                if let Err(err) = enforcement_tick(&app_handle, &pool_clone) {
                     eprintln!("[SDES Guardian] tick error: {err}");
                 }
             })
@@ -109,12 +153,14 @@ pub fn guardian_heartbeat_age_secs() -> u64 {
     now.saturating_sub(last)
 }
 
-pub fn restart_guardian_if_stale(app: AppHandle, db_path: PathBuf) -> bool {
+pub fn restart_guardian_if_stale(app: AppHandle, _db_path: PathBuf, pool: DbPool) -> bool {
     if guardian_heartbeat_age_secs() <= GUARDIAN_STALE_SECS {
         return false;
     }
+    println!("[SDES Guardian] Stale heartbeat detected. Restarting guardian loop...");
+    let _ = GUARDIAN_GENERATION.fetch_add(1, Ordering::SeqCst);
     GUARDIAN_LOOP_ACTIVE.store(false, Ordering::SeqCst);
-    spawn_guardian_loop(app, db_path);
+    spawn_guardian_loop(app, _db_path, pool);
     true
 }
 
@@ -184,8 +230,8 @@ pub fn resolve_schedule_id(conn: &Connection, schedule_id: Option<i64>) -> Resul
 }
 
 /// Every minute: auto start/stop focus sessions based on the live schedule.
-fn schedule_sync_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
-    let conn = db::open_connection(db_path)?;
+fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
     let session = read_session(&conn)?;
     let active_block = find_active_schedule_id(&conn);
 
@@ -298,12 +344,64 @@ pub fn read_session_public(conn: &Connection) -> Result<FocusSessionState, Strin
     .map_err(|e| format!("read focus session: {e}"))
 }
 
-fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
+fn get_visible_window_pids() -> HashSet<u32> {
+    #[cfg(windows)]
+    {
+        struct WindowCollector {
+            pids: HashSet<u32>,
+        }
+
+        unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            unsafe {
+                let collector = &mut *(lparam.0 as *mut WindowCollector);
+                if !IsWindowVisible(hwnd).as_bool() {
+                    return BOOL(1);
+                }
+
+                let mut buffer = [0u16; 1024];
+                let len = GetWindowTextW(hwnd, &mut buffer);
+                if len <= 0 {
+                    return BOOL(1);
+                }
+
+                let title = String::from_utf16_lossy(&buffer[..len as usize]);
+                if title.trim().is_empty() {
+                    return BOOL(1);
+                }
+
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid != 0 {
+                    collector.pids.insert(pid);
+                }
+                BOOL(1)
+            }
+        }
+
+        let mut collector = WindowCollector {
+            pids: HashSet::new(),
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_windows_proc),
+                LPARAM(&mut collector as *mut _ as isize),
+            );
+        }
+        collector.pids
+    }
+
+    #[cfg(not(windows))]
+    {
+        HashSet::new()
+    }
+}
+
+fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     let _guard = enforcement_lock()
         .lock()
         .map_err(|e| format!("guardian mutex poisoned: {e}"))?;
 
-    let conn = db::open_connection(db_path)?;
+    let conn = pool.get().map_err(|e| e.to_string())?;
     let session = read_session(&conn)?;
 
     if !session.is_active {
@@ -316,14 +414,15 @@ fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
         .ok_or_else(|| "active session missing schedule_id".to_string())?;
 
     let db_permitted = build_database_permitted_set(&conn, schedule_id)?;
-    let own_pid = u32::from(sysinfo::get_current_pid().map_err(|e| e.to_string())?);
+    let own_pid = sysinfo::get_current_pid().map_err(|e| e.to_string())?.as_u32();
+    let visible_pids = get_visible_window_pids();
 
-    let mut system = System::new();
-    system.refresh_processes(ProcessesToUpdate::All, true);
+    let mut system_guard = get_system_monitor().lock().map_err(|e| format!("lock system monitor: {e}"))?;
+    system_guard.refresh_processes(ProcessesToUpdate::All, true);
 
     let mut seen_pids = HashSet::new();
 
-    for (pid, process) in system.processes() {
+    for (pid, process) in system_guard.processes() {
         let pid_u32 = pid.as_u32();
         if pid_u32 == own_pid || pid_u32 <= 4 {
             continue;
@@ -336,18 +435,44 @@ fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
 
         seen_pids.insert(pid_u32);
 
-        if is_system_infrastructure_process(&process_name)
-            || is_database_permitted_process(&process_name, &db_permitted)
-        {
+        let mut is_permitted = is_system_infrastructure_process(&process_name)
+            || is_database_permitted_process(&process_name, &db_permitted);
+
+        if is_browser(&process_name) {
+            is_permitted = true; // Hard whitelisted
+            if !check_browser_extension() {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+                let last = LAST_EXTENSION_WARNING.load(Ordering::Relaxed);
+                if now.saturating_sub(last) > 30 {
+                    LAST_EXTENSION_WARNING.store(now, Ordering::Relaxed);
+                    let payload = json!({
+                        "process_name": friendly_process_name(&process_name),
+                        "grace_seconds": 0,
+                        "schedule_id": schedule_id,
+                        "task_name": session.task_name,
+                        "message": format!("{} is running, but the SDES extension (port 4721) is disconnected! URLs are not being blocked.", friendly_process_name(&process_name)),
+                    });
+                    let _ = app.emit("warning-animation", payload);
+                }
+            }
+        }
+
+        if is_permitted {
             remove_pending_grace(pid_u32);
+            continue;
+        }
+
+        // Only target processes with visible interactive windows.
+        // Ignore background processes like compiler toolchains.
+        let has_visible_window = visible_pids.contains(&pid_u32);
+        if !has_visible_window {
             continue;
         }
 
         handle_violating_process(
             app,
             &conn,
-            &mut system,
-            pid,
+            process,
             pid_u32,
             &process_name,
             schedule_id,
@@ -362,8 +487,7 @@ fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
 fn handle_violating_process(
     app: &AppHandle,
     conn: &Connection,
-    system: &mut System,
-    pid: Pid,
+    process: &sysinfo::Process,
     pid_u32: u32,
     process_name: &str,
     schedule_id: i64,
@@ -380,17 +504,15 @@ fn handle_violating_process(
             if recently_logged(conn, process_name)? {
                 return Ok(());
             }
-            if let Some(process) = system.process(pid) {
-                if process.kill().is_err() {
-                    return Ok(());
-                }
+            if !process.kill() {
+                return Ok(());
             }
             let new_score =
                 db::log_enforcement_violation(conn, process_name, VIOLATION_SCORE_DELTA)?;
             remove_pending_grace(pid_u32);
 
             let payload = json!({
-                "process_name": process_name,
+                "process_name": friendly_process_name(process_name),
                 "score_delta": VIOLATION_SCORE_DELTA,
                 "focus_score": new_score,
                 "schedule_id": schedule_id,
@@ -414,11 +536,11 @@ fn handle_violating_process(
     drop(pending);
 
     let payload = json!({
-        "process_name": process_name,
+        "process_name": friendly_process_name(process_name),
         "grace_seconds": GRACE_PERIOD_SECS,
         "schedule_id": schedule_id,
         "task_name": task_name,
-        "message": format!("Close {process_name} within {GRACE_PERIOD_SECS}s or it will be terminated."),
+        "message": format!("Close {} within {}s or it will be terminated.", friendly_process_name(process_name), GRACE_PERIOD_SECS),
     });
     app.emit("warning-animation", payload)
         .map_err(|e| format!("emit warning-animation: {e}"))?;
@@ -428,26 +550,27 @@ fn handle_violating_process(
 
 fn remove_pending_grace(pid: u32) {
     if let Ok(mut map) = pending_grace_map().lock() {
-        map.remove(&pid);
+      map.remove(&pid);
     }
 }
 
 fn clear_pending_grace() {
     if let Ok(mut map) = pending_grace_map().lock() {
-        map.clear();
+      map.clear();
     }
 }
 
 fn prune_stale_grace(seen_pids: &HashSet<u32>) {
     if let Ok(mut map) = pending_grace_map().lock() {
-        map.retain(|pid, _| seen_pids.contains(pid));
+      map.retain(|pid, _| seen_pids.contains(pid));
     }
 }
 
 fn is_system_infrastructure_process(process_name: &str) -> bool {
+    let process_name_lower = process_name.to_lowercase();
     SYSTEM_INFRASTRUCTURE_WHITELIST
         .iter()
-        .any(|&allowed| process_name == normalize_exe_name(allowed))
+        .any(|&allowed| process_name_lower == normalize_exe_name(allowed).to_lowercase())
 }
 
 fn build_database_permitted_set(conn: &Connection, schedule_id: i64) -> Result<HashSet<String>, String> {

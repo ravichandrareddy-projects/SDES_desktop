@@ -1,0 +1,433 @@
+================================================================================
+               SDES V3 - LEAD QA AUTOMATION DIAGNOSTIC REPORT
+================================================================================
+Target Workspace: c:\sdes\SDES_New_Build_with_WebWrappers
+Report File: sdes_bug_report.txt
+Role: Lead QA Automation Agent
+Date: May 31, 2026
+
+--------------------------------------------------------------------------------
+EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+This diagnostic report evaluates the integration quality between the React frontend
+and Tauri v2 / Rust backend for SDES V3. The system is designed to provide automated
+and robust workspace guardrails and health monitoring. However, our deep-dive 
+codebase analysis reveals critical bugs that compromise execution stability, 
+prevent compilation, leak threads, and trigger runtime failures.
+
+CRITICAL DISCOVERIES:
+1. Compilation Blocker: Two score penalty constants in `telemetry.rs` are used
+   but never defined anywhere in the codebase.
+2. IPC Parameter Mismatches: Multiple core invoke calls fail at runtime because 
+   the React frontend passes camelCase keys while the Rust deserializer strictly
+   expects snake_case parameters.
+3. Thread Leaking & Race Condition: The self-healing logic in the Guardian thread
+   has an atomic race condition that spawns multiple parallel loops on restart,
+   cluttering system resources and locking SQLite database transactions.
+4. Startup Crash Vector: The application crashes instantly with a thread panic
+   if the SQLite database file is locked or corrupted on launch, bypassing all 
+   watchdog recovery logic.
+5. UI Layout Shift (CLS) & Timer Races: The frontend grace period warning element
+   triggers layout shifts and suffers from a timer race condition that prematurely
+   hides critical enforcement alerts.
+
+Detailed breakdowns, trace paths, and recommended mitigations for each area 
+are documented below.
+
+================================================================================
+SECTION 1: IPC PIPELINE INTEGRATION AUDIT
+================================================================================
+Tauri v2 maps IPC invoke call arguments directly to Rust command parameters via 
+Serde deserialization. If parameter names do not match exactly, Serde fails to 
+deserialize the JSON map, resulting in runtime errors such as:
+"failed to deserialize hover parameters: missing field `parameter_name`"
+
+The following tables document the cross-reference audit between React and Rust:
+
+--------------------------------------------------------------------------------
+1.1 CRITICAL PARAMETER MISMATCHES (RUNTIME FAILURES)
+--------------------------------------------------------------------------------
+
+*   Command: `set_health_poll_interval`
+    - JS Source: `src/lib/dashboard.ts:126`
+      `invoke<HealthPollSettings>("set_health_poll_interval", { intervalMinutes });`
+    - Rust Source: `src-tauri/src/commands.rs:126`
+      `pub async fn set_health_poll_interval(..., interval_minutes: u64)`
+    - Failure: JS passes `intervalMinutes` (camelCase) while Rust strictly 
+      expects `interval_minutes` (snake_case). The interval adjustment fails at runtime.
+
+*   Command: `cmd_resume_workspace`
+    - JS Source: `src/lib/tauriApi.ts:112`
+      `invoke("cmd_resume_workspace", { snapshotId });`
+    - Rust Source: `src-tauri/src/commands.rs:335`
+      `pub async fn cmd_resume_workspace(..., snapshot_id: String)`
+    - Failure: JS passes `snapshotId` (camelCase) while Rust expects `snapshot_id`.
+      Workspace restoration crashes with a deserialization failure.
+
+*   Command: `generate_ai_schedule`
+    - JS Source: `src/lib/tauriApi.ts:125`
+      `invoke("generate_ai_schedule", { goals, hours, subjects, breakMinutes });`
+    - Rust Source: `src-tauri/src/commands.rs:219`
+      `pub async fn generate_ai_schedule(..., break_minutes: Option<u32>)`
+    - Failure: JS passes `breakMinutes` (camelCase) while Rust expects `break_minutes`.
+      The custom break interval defaults to a fallback value or fails parameter mapping.
+
+*   Command: `set_app_whitelist`
+    - JS Source: `src/lib/tauriApi.ts:138`
+      `invoke("set_app_whitelist", { appId, whitelisted });`
+    - Rust Source: `src-tauri/src/commands.rs:315`
+      `pub async fn set_app_whitelist(..., app_id: i64, whitelisted: bool)`
+    - Failure: JS passes `appId` while Rust expects `app_id`. Whitelisting state
+      cannot be toggled from the UI.
+
+*   Command: `update_app_category`
+    - JS Source: `src/lib/tauriApi.ts:174`
+      `invoke("update_app_category", { exeName, category, isWhitelisted });`
+    - Rust Source: `src-tauri/src/commands.rs:357`
+      `pub async fn update_app_category(..., exe_name: String, ..., is_whitelisted: bool)`
+    - Failure: JS passes `exeName` and `isWhitelisted` while Rust expects 
+      `exe_name` and `is_whitelisted`. Category updates from the frontend fail.
+
+--------------------------------------------------------------------------------
+1.2 JSON SERIALIZATION DISCREPANCIES (RETURN VALUE MISMATCHES)
+--------------------------------------------------------------------------------
+
+*   Command: `get_current_day_schedule` (nested resources array)
+    - JS Source: `src/lib/tauriApi.ts:41-49` (Type Definition: `DayScheduleBlock`)
+      expects `resources: Array<{ resourceType: string; resourceValue: string }>`
+    - Rust Source: `src-tauri/src/scheduler.rs:563-574` (fetches from database)
+      returns `serde_json::json!({ "resource_type": ..., "resource_value": ... })`
+    - Discrepancy: The Rust function serializes resources in snake_case
+      (`resource_type`/`resource_value`), but the TS interfaces and resource-opening 
+      helper functions in `tauriApi.ts` search for `resourceType`/`resourceValue` 
+      (camelCase). 
+    - Impact: Any frontend code attempting to iterate over or open resources 
+      using the day schedule block returned by `fetchDaySchedule()` will read 
+      `undefined` values, breaking auto-launch behavior for scheduled blocks.
+
+*   Command: `trigger_system_discovery`
+    - JS Source: `src/lib/tauriApi.ts:82-84`
+      expects `{ apps_discovered: number; message: string }`
+    - Rust Source: `src-tauri/src/commands.rs:30-34` (`DiscoveryResult` Struct)
+      serializes to `{"apps_discovered": u32, "message": String}`
+    - Status: Safe. Since Rust does not specify `#[serde(rename_all = "camelCase")]`
+      on `DiscoveryResult`, it remains snake_case, matching the JS expectation.
+
+--------------------------------------------------------------------------------
+1.3 UNUSED / DEAD RUST IPC COMMANDS
+--------------------------------------------------------------------------------
+The following commands are registered in `lib.rs` and compiled in `commands.rs` 
+but have no corresponding invoke calls anywhere in the frontend:
+*   `get_focus_session_status` — Redundant, since session status is queried
+    through `get_dashboard_summary`.
+*   `start_focus_session` — Frontend does not call it directly; focus sessions are
+    auto-synced in the backend by `schedule_sync_tick`.
+*   `stop_focus_session` — Same as above.
+*   `modify_focus_score` — Score updates are driven by background enforcement ticks.
+
+================================================================================
+SECTION 2: GUARDIAN THREAD LOOP EFFICIENCY & SYSTEM PERFORMANCE AUDIT
+================================================================================
+The Guardian thread system is the core security driver in SDES V3, executing loops
+on 60-second intervals (schedule synchronization) and 5-second intervals (process
+enforcement tick). Our audit reveals several major inefficiencies and race conditions.
+
+--------------------------------------------------------------------------------
+2.1 THE ATOMIC SHUTDOWN RACE CONDITION (MUTILE THREADS RUNNING IN PARALLEL)
+--------------------------------------------------------------------------------
+The file `guardian.rs` manages the background thread lifetime using a global atomic flag:
+`static GUARDIAN_LOOP_ACTIVE: AtomicBool = AtomicBool::new(false);`
+
+When the watchdog detects a stale heartbeat (heartbeat older than 30 seconds), it calls:
+`guardian::restart_guardian_if_stale(app, db_path)`
+
+Which executes the following sequence:
+```rust
+pub fn restart_guardian_if_stale(...) -> bool {
+    ...
+    GUARDIAN_LOOP_ACTIVE.store(false, Ordering::SeqCst);
+    spawn_guardian_loop(app, db_path);
+    true
+}
+```
+And inside `spawn_guardian_loop`:
+```rust
+pub fn spawn_guardian_loop(...) {
+    ...
+    if GUARDIAN_LOOP_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if !GUARDIAN_LOOP_ACTIVE.load(Ordering::Relaxed) {
+                break;
+            }
+            ...
+            tokio::time::sleep(Duration::from_secs(GUARDIAN_TICK_SECS)).await;
+        }
+    });
+}
+```
+
+*   The Race Path:
+    1. The old Guardian thread is currently sleeping on `tokio::time::sleep(5s).await`.
+    2. The watchdog calls `restart_guardian_if_stale()`.
+    3. `GUARDIAN_LOOP_ACTIVE` is stored as `false`.
+    4. `spawn_guardian_loop()` is immediately called.
+    5. The `compare_exchange(false, true)` succeeds, resetting `GUARDIAN_LOOP_ACTIVE` to `true` and spawning a NEW tokio thread.
+    6. The old thread wakes up from its `sleep()` and evaluates `GUARDIAN_LOOP_ACTIVE.load(Ordering::Relaxed)`.
+    7. **Because the new thread has already set `GUARDIAN_LOOP_ACTIVE` back to `true`, the old thread sees `true` and DOES NOT BREAK.**
+    8. Both the old thread and the new thread continue running concurrently.
+
+*   Vulnerability Impact:
+    Every single "stale heartbeat restart" leaks an additional background loop thread! 
+    Over time, multiple parallel threads run `enforcement_tick` and `schedule_sync_tick`
+    simultaneously, triggering:
+    - Multiple duplicate window warning events sent to the React frontend.
+    - Massive SQLite database lock contention and "Database is locked" exceptions as 
+      multiple threads compete to write logs and update schedules.
+    - Wasteful CPU consumption.
+
+--------------------------------------------------------------------------------
+2.2 WINDOWS PROCESS ENUMERATION OVERHEAD (`System::new()`)
+--------------------------------------------------------------------------------
+Inside `guardian.rs` line 321:
+```rust
+fn enforcement_tick(app: &AppHandle, db_path: &Path) -> Result<(), String> {
+    ...
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::All, true);
+    ...
+}
+```
+*   The Inefficiency:
+    On every 5-second tick, the code instantiates a completely new `sysinfo::System` object.
+    On Windows, allocating and building the `System` struct from scratch enumerates
+    all system processes and opens handles to query their statistics. 
+    This is highly inefficient and causes significant spikes in CPU usage.
+
+*   Recommended Fix:
+    Keep a single persistent `System` instance inside a thread-local or Mutex and 
+    reuse it across ticks, calling only `system.refresh_processes(...)` to update state. 
+    (This is already correctly implemented for the health monitor in `analytics.rs`!).
+
+--------------------------------------------------------------------------------
+2.3 EXCESSIVE DATABASE CONNECTION OPENING AND CLOSING
+--------------------------------------------------------------------------------
+In `guardian.rs` lines 75-84:
+```rust
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                if run_schedule_sync {
+                    if let Err(err) = schedule_sync_tick(&app_handle, &path) { ... }
+                }
+                if let Err(err) = enforcement_tick(&app_handle, &path) { ... }
+            })
+```
+*   The Inefficiency:
+    On every single 5-second tick, `schedule_sync_tick` and `enforcement_tick` 
+    each call `db::open_connection(&path)`, opening and closing raw SQLite connection 
+    handles. This incurs high file-system I/O overhead.
+    Since SDES V3 maintains a thread-safe connection pool (`DbPool` managed by `r2d2`) 
+    in `AppState`, the Guardian thread loops should acquire connections from the pool 
+    instead of opening raw database files directly.
+
+================================================================================
+SECTION 3: WATCHDOG RESILIENCE AUDIT
+================================================================================
+The watchdog is initialized in `guardian_watchdog.rs` to monitor the heartbeats 
+of both the Guardian and the Health Monitor, and to perform database self-healing 
+if integrity issues are encountered.
+
+--------------------------------------------------------------------------------
+3.1 CRITICAL VULNERABILITY: STARTUP PANIC VECTOR
+--------------------------------------------------------------------------------
+In `src-tauri/src/lib.rs` line 31:
+```rust
+pub fn run() {
+    let pool = db::init_pool().expect("failed to initialize SDES SQLite database");
+    let health = telemetry::HealthMonitor::new();
+    let db_path = db::database_path().expect("failed to resolve SDES database path");
+    ...
+```
+*   The Crash Vector:
+    The Tauri backend uses `.expect(...)` directly on the startup database 
+    initialization. 
+    If `%APPDATA%/SDES_V3/sdes_v3.db` becomes locked (e.g. by another process or 
+    a hung previous instance of `sdes.exe`) or corrupted, `init_pool()` returns an `Err`.
+    Calling `.expect()` causes the main thread to PANIC immediately. The application 
+    crashes on startup, and the user is presented with a silent crash.
+
+*   Watchdog Defeated:
+    Because the panic occurs in `lib.rs` BEFORE the Tauri application setup callback 
+    runs, the watchdog is never spawned:
+    ```rust
+            // Watchdog is only registered here, which is never reached!
+            guardian_watchdog::initialize_guardian_watchdog(
+                handle.clone(),
+                watchdog_pool,
+                watchdog_db_path,
+            );
+    ```
+    Therefore, the database self-healing logic (`attempt_database_self_heal`) is 
+    rendered entirely useless for startup corruption or startup locks.
+
+--------------------------------------------------------------------------------
+3.2 RUNTIME WATCHDOG STABILITY
+--------------------------------------------------------------------------------
+For errors occurring during runtime, the watchdog is highly resilient:
+*   `db::verify_database_integrity(pool)`: Correctly queries PRAGMA integrity checks 
+    and handles connection acquisition failures safely by returning `Result`.
+*   `db::attempt_database_self_heal(pool)`: Correctly cleans up connections, 
+    attempts vacuum operations, and utilizes `.unwrap_or(false)` to catch failures 
+    without causing thread panics.
+*   `watchdog_tick` handles errors in SQLite operations and logs them to stderr 
+    without panicking the spawned Tokio task.
+
+================================================================================
+SECTION 4: UI STABILITY & REACT RENDER PERFORMANCE
+================================================================================
+Enforcement state transitions and countdown warnings are monitored in the frontend
+via the custom hook `useAppTelemetry.ts` and rendered in `DashboardView.tsx`.
+
+--------------------------------------------------------------------------------
+4.1 CUMULATIVE LAYOUT SHIFT (CLS) VULNERABILITY
+--------------------------------------------------------------------------------
+In `DashboardView.tsx` line 187:
+```typescript
+      {warningMessage && (
+        <div style={{
+          marginBottom: 12, padding: "12px 16px", borderRadius: 10,
+          background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.45)",
+          color: "#fcd34d", fontSize: 12, display: "flex", alignItems: "center", gap: 10,
+          animation: "glow-pulse 1.5s ease-in-out infinite",
+        }}>
+          <AlertTriangle size={18} color="#f59e0b" />
+          <span>{warningMessage}</span>
+        </div>
+      )}
+```
+*   The Issue:
+    The warning banner is conditionally injected directly into the natural document 
+    flow above the main dashboard columns. When a warning appears:
+    1. The entire grid layout below it is pushed down by ~50px.
+    2. When the warning disappears, the entire grid jumps back up by ~50px.
+    This creates significant Cumulative Layout Shift (CLS), which is disruptive to 
+    user interaction and violates premium UI/UX design principles.
+
+*   Mitigation:
+    Either pre-allocate height for the banner (e.g. reserve empty absolute space or 
+    a collapsible panel with smooth height transitions), or display the warning as 
+    a fixed overlay / toast notification that floats above the content without 
+    disturbing the layout tree.
+
+--------------------------------------------------------------------------------
+4.2 MEMORY LEAK AND TIMER RACE CONDITIONS
+--------------------------------------------------------------------------------
+In `useAppTelemetry.ts` lines 197-208:
+```typescript
+    void listen<{ message?: string; process_name?: string; grace_seconds?: number }>(
+      "warning-animation",
+      (event) => {
+        if (!mounted.current) return;
+        const p = event.payload;
+        const name = p.process_name ?? "Unknown process";
+        const secs = p.grace_seconds ?? 15;
+        setWarningMessage(p.message ?? `Close ${name} within ${secs}s or it will be terminated.`);
+        window.setTimeout(() => {
+          if (mounted.current) setWarningMessage(null);
+        }, (secs + 2) * 1000);
+      },
+    )
+```
+*   The Issue:
+    This listener creates a `setTimeout` on every event to auto-clear the warning.
+    However:
+    1. The timer ID is never stored in a Ref or cleared.
+    2. If the user triggers multiple process violations in sequence, multiple 
+       overlapping timeouts are registered.
+    3. The earliest timer will execute `setWarningMessage(null)` and hide the warning,
+       even if subsequent violations occurred and should still be active!
+    4. If the component unmounts, the timeout callback will still execute 
+       (guarded only by `mounted.current` checks), leaking pending macro-tasks 
+       in the browser engine.
+
+*   Mitigation:
+    Store the timeout ID in a `useRef` (e.g., `const warningTimeoutRef = useRef<number | null>(null)`).
+    Before spawning a new timeout, check if one exists and clear it:
+    ```typescript
+    if (warningTimeoutRef.current) {
+        window.clearTimeout(warningTimeoutRef.current);
+    }
+    warningTimeoutRef.current = window.setTimeout(...);
+    ```
+    Also, clear the timeout in the `useEffect` cleanup return function.
+
+--------------------------------------------------------------------------------
+4.3 REACT RENDER STORMS (LACK OF COMPONENT MEMOIZATION)
+```typescript
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+```
+Updating `warningMessage` triggers a full component re-render of `DashboardView`.
+Since `DashboardView` contains multiple heavy canvas and SVG elements (re-rendering
+`Ring`, `HealthRing`, `MiniLineChart` graphs), updating the countdown state causes 
+unnecessary frame drops.
+None of these complex charting sub-components are wrapped in `React.memo` or use 
+stable state references, leading to wasteful rendering cycles.
+
+================================================================================
+SECTION 5: BACKEND COMPILATION BLOCKERS (BONUS DIAGNOSIS)
+================================================================================
+During our static code analysis, we identified two severe compilation errors in
+`src-tauri/src/telemetry.rs` that prevent the backend cargo bundle from building.
+
+In `telemetry.rs` lines 415-425:
+```rust
+    let mut penalty = 0_i32;
+    for kind in kinds.flatten() {
+        let lower = kind.to_ascii_lowercase();
+        penalty += if lower.contains("warning") {
+            WARNING_PENALTY
+        } else {
+            VIOLATION_PENALTY
+        };
+    }
+```
+*   The Problem:
+    Neither `WARNING_PENALTY` nor `VIOLATION_PENALTY` are defined anywhere in 
+    `telemetry.rs` or imported from any other module. Cargo compilation fails 
+    instantly with:
+    `error[E0425]: cannot find value ... in this scope`
+
+*   Mitigation:
+    Define these constants at the top of `telemetry.rs`:
+    ```rust
+    const WARNING_PENALTY: i32 = 2;   // or standard calibration value
+    const VIOLATION_PENALTY: i32 = 5; // or standard calibration value
+    ```
+
+================================================================================
+CONCLUSION & SUGGESTED ACTION PLAN
+================================================================================
+The SDES V3 platform has a modern frontend design and a robust security intent in 
+the backend. However, its stability is severely impaired by minor serialization 
+mismatches, missing constants, and multi-thread race conditions. 
+
+To transition from diagnostic phase to corrective implementation, we recommend 
+the following action plan:
+1. Fix `telemetry.rs` compile constants so the application builds successfully.
+2. Align IPC parameter casings on both ends (either standardizing on camelCase via 
+   `#[serde(rename_all = "camelCase")]` or matching parameter names directly).
+3. Redesign `guardian.rs` to keep a persistent `sysinfo::System` struct, use the 
+   `DbPool` for connection acquisition, and uniquely identify thread generations 
+   to prevent thread leaks.
+4. Refactor `lib.rs` startup so that database locks and corruptions do not panic 
+   the application, allowing the watchdog's self-healing routine to execute.
+5. Memoize heavy UI widgets and clean up browser timeouts in `useAppTelemetry.ts` 
+   to eliminate CLS and render storm bugs.
+
+Report compiled by Lead QA Automation Agent. 
+Execution blocks are prepared and ready for developer assignment.
+================================================================================

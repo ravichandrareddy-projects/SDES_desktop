@@ -112,6 +112,22 @@ pub fn modify_focus_score(pool: &DbPool, delta: i32, reason: &str) -> Result<i32
     Ok(new_score)
 }
 
+pub fn complete_schedule_block(pool: &DbPool, duration_minutes: i32, task_type: &str) -> Result<i32, String> {
+    let delta = if task_type.to_lowercase().contains("break") {
+        5
+    } else if duration_minutes >= 60 {
+        25
+    } else if duration_minutes >= 30 {
+        15
+    } else {
+        10
+    };
+    let new_score = crate::db::apply_focus_score_delta(pool, delta)?;
+    let reason = format!("Completed {} ({} min)", task_type, duration_minutes);
+    crate::db::log_focus_score_adjustment(pool, &reason, delta, new_score)?;
+    Ok(new_score)
+}
+
 fn format_focus_minutes(minutes: i64) -> String {
     let hours = minutes / 60;
     let mins = minutes % 60;

@@ -24,21 +24,41 @@ mod workspace;
 
 
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 
 pub fn run() {
+    let db_path = db::database_path().unwrap_or_else(|err| {
+        eprintln!("[SDES Startup] Failed to resolve database path: {err}");
+        std::path::PathBuf::from("sdes_v3.db")
+    });
 
-    let pool = db::init_pool().expect("failed to initialize SDES SQLite database");
+    let pool = match db::init_pool() {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("[SDES Startup] Database initialization failed: {err}. Attempting lazy fallback pool for self-healing.");
+            match db::init_pool_lazy() {
+                Ok(p) => p,
+                Err(lazy_err) => {
+                    eprintln!("[SDES Startup] Critical: Lazy pool creation also failed: {lazy_err}. Panicking as a last resort.");
+                    std::process::exit(1);
+                }
+            }
+        }
+    };
 
     let health = telemetry::HealthMonitor::new();
-
-    let db_path = db::database_path().expect("failed to resolve SDES database path");
 
     let health_pool = pool.clone();
 
     let watchdog_pool = pool.clone();
 
     let startup_pool = pool.clone();
+
+    let guardian_pool = pool.clone();
+
+    let web_enforcer_pool = pool.clone();
 
     let watchdog_db_path = db_path.clone();
 
@@ -50,6 +70,31 @@ pub fn run() {
 
         .plugin(tauri_plugin_notification::init())
 
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let window_clone = window.clone();
+                let app_handle = window.app_handle().clone();
+                
+                tauri::async_runtime::spawn(async move {
+                    println!("[SDES Close Hook] Intercepted close requested. Saving workspace snapshot...");
+                    if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
+                        let pool = state.db.clone();
+                        match tauri::async_runtime::spawn_blocking(move || {
+                            crate::workspace::capture_workspace(&pool)
+                        }).await {
+                            Ok(Ok(id)) => println!("[SDES Close Hook] Saved snapshot: {}", id),
+                            Ok(Err(err)) => eprintln!("[SDES Close Hook] Failed to save snapshot: {}", err),
+                            Err(err) => eprintln!("[SDES Close Hook] Thread error: {:?}", err),
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+                    println!("[SDES Close Hook] Closing window now.");
+                    let _ = window_clone.destroy();
+                });
+            }
+        })
+
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -59,7 +104,7 @@ pub fn run() {
 
             analytics::spawn_health_monitor(handle.clone(), health_pool);
 
-            guardian::spawn_guardian_loop(handle.clone(), db_path.clone());
+            guardian::spawn_guardian_loop(handle.clone(), db_path.clone(), guardian_pool);
 
             guardian_watchdog::initialize_guardian_watchdog(
 
@@ -71,7 +116,7 @@ pub fn run() {
 
             );
 
-            web_enforcer::spawn_web_enforcer(handle, db_path);
+            web_enforcer::spawn_web_enforcer(handle, web_enforcer_pool);
 
             Ok(())
 
@@ -108,6 +153,8 @@ pub fn run() {
             commands::get_focus_history_trends,
 
             commands::modify_focus_score,
+            
+            commands::complete_schedule_block,
 
             commands::set_app_whitelist,
 
@@ -131,6 +178,21 @@ pub fn run() {
 
             commands::cmd_resume_workspace,
 
+            commands::change_password,
+
+            commands::factory_reset,
+
+            commands::assess_workspace_with_ai,
+            commands::get_active_processes,
+            commands::get_system_scan_stats,
+            commands::save_schedule_bulk,
+            commands::force_system_refresh,
+            commands::resume_previous_task,
+            commands::get_most_recent_session,
+            commands::trigger_enforcement_test,
+            commands::save_manual_assessment,
+            commands::load_manual_assessment,
+            commands::cmd_cache_and_restart,
         ])
 
         .run(tauri::generate_context!())
@@ -138,5 +200,7 @@ pub fn run() {
         .expect("error while running tauri application");
 
 }
+
+
 
 

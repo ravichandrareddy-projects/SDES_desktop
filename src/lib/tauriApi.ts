@@ -76,7 +76,8 @@ export async function fetchAnalyticsSummary(): Promise<AnalyticsSummary> {
 }
 
 export async function fetchDaySchedule(): Promise<DayScheduleBlock[]> {
-  return invoke<DayScheduleBlock[]>("get_current_day_schedule");
+  const blocks = await invoke<DayScheduleBlock[]>("get_current_day_schedule");
+  return (blocks || []).filter(b => b.status !== "deleted");
 }
 
 export async function runSystemDiscovery(): Promise<{ apps_discovered: number; message: string }> {
@@ -109,7 +110,7 @@ export async function getLatestWorkspaceSnapshot(): Promise<{
 }
 
 export async function resumeWorkspace(snapshotId: string): Promise<void> {
-  return invoke("cmd_resume_workspace", { snapshotId });
+  return invoke("cmd_resume_workspace", { snapshot_id: snapshotId });
 }
 
 export async function captureWorkspace(): Promise<string> {
@@ -126,7 +127,7 @@ export async function generateSchedule(
     goals,
     hours,
     subjects: subjects ?? null,
-    breakMinutes: breakMinutes ?? null,
+    break_minutes: breakMinutes ?? null,
   });
 }
 
@@ -135,7 +136,7 @@ export async function saveScheduleBlock(block: ScheduleBlockPayload) {
 }
 
 export async function toggleAppWhitelist(appId: number, whitelisted: boolean) {
-  return invoke("set_app_whitelist", { appId, whitelisted });
+  return invoke("set_app_whitelist", { app_id: appId, whitelisted });
 }
 
 export async function openResourcePath(path: string) {
@@ -171,9 +172,204 @@ export async function updateAppCategory(
   category: string,
   isWhitelisted: boolean,
 ): Promise<void> {
-  return invoke("update_app_category", { exeName, category, isWhitelisted });
+  return invoke("update_app_category", { exe_name: exeName, category, is_whitelisted: isWhitelisted });
 }
 
 export async function updateSystemSetting(key: string, value: string): Promise<void> {
   return invoke("update_system_setting", { key, value });
 }
+
+export async function changePassword(newPassword: string): Promise<void> {
+  return invoke("change_password", { newPassword });
+}
+
+export async function factoryReset(): Promise<void> {
+  return invoke("factory_reset");
+}
+
+export interface AppAssessment {
+  app: string;
+  reason: string;
+}
+
+export interface WorkspaceAssessment {
+  productivityScore: number;
+  productiveResources: AppAssessment[];
+  distractions: AppAssessment[];
+  recommendation: string;
+}
+
+export async function fetchActiveProcesses(): Promise<string[]> {
+  return invoke<string[]>("get_active_processes");
+}
+
+export async function assessWorkspaceWithAI(currentTask: string, scannedApps: string[]): Promise<WorkspaceAssessment> {
+  return invoke<WorkspaceAssessment>("assess_workspace_with_ai", {
+    currentTask,
+    scannedApps,
+  });
+}
+
+/* ── Focus Session Control ── */
+
+export interface FocusSessionStatus {
+  isActive: boolean;
+  scheduleId: number | null;
+  taskName: string | null;
+  startedAt: string | null;
+}
+
+export async function startFocusSession(scheduleId?: number): Promise<FocusSessionStatus> {
+  return invoke<FocusSessionStatus>("start_focus_session", {
+    scheduleId: scheduleId ?? null,
+  });
+}
+
+export async function stopFocusSession(): Promise<FocusSessionStatus> {
+  return invoke<FocusSessionStatus>("stop_focus_session");
+}
+
+export async function getFocusSessionStatus(): Promise<FocusSessionStatus> {
+  return invoke<FocusSessionStatus>("get_focus_session_status");
+}
+
+/* ── Focus History & Score ── */
+
+export interface FocusHistoryTrends {
+  scores: number[];
+  labels: string[];
+  dailyMinutes: number[];
+}
+
+export async function getFocusHistoryTrends(): Promise<FocusHistoryTrends> {
+  return invoke<FocusHistoryTrends>("get_focus_history_trends");
+}
+
+export async function modifyFocusScore(delta: number, reason: string): Promise<{ newScore: number }> {
+  return invoke<{ newScore: number }>("modify_focus_score", { delta, reason });
+}
+
+export async function completeScheduleBlock(durationMinutes: number, taskType: string): Promise<{ focusScore: number }> {
+  return invoke<{ focusScore: number }>("complete_schedule_block", { durationMinutes, taskType });
+}
+
+/* ── System Scan Stats ── */
+
+export interface SystemScanStats {
+  systemAppsProtected: number;
+  userAppsScanned: number;
+  websitesDetected: number;
+}
+
+export async function getSystemScanStats(): Promise<SystemScanStats> {
+  return invoke<SystemScanStats>("get_system_scan_stats");
+}
+
+/* ── Bulk Schedule Save ── */
+
+export async function saveScheduleBulk(blocks: ScheduleBlockPayload[]): Promise<void> {
+  return invoke("save_schedule_bulk", { blocks });
+}
+
+/* ── Force System Refresh ── */
+
+export interface ForceRefreshResult {
+  cpuUsagePercent: number;
+  memoryUsedPercent: number;
+  memoryTotalBytes: number;
+  memoryUsedBytes: number;
+  diskUsagePercent: number;
+  uptimeSeconds: number;
+  uptimeLabel: string;
+  lastCheckedAt: string;
+}
+
+export async function forceSystemRefresh(): Promise<ForceRefreshResult> {
+  return invoke<ForceRefreshResult>("force_system_refresh");
+}
+
+/* ── Resume Previous Task ── */
+
+export interface ResumePreviousTaskResult {
+  restored: boolean;
+  sessionId?: number;
+  startedAt?: string;
+  taskName?: string;
+  message: string;
+  snapshotAvailable?: boolean;
+}
+
+export async function resumePreviousTask(): Promise<ResumePreviousTaskResult> {
+  return invoke<ResumePreviousTaskResult>("resume_previous_task");
+}
+
+/* ── Get Most Recent Session ── */
+
+export interface MostRecentSession {
+  id: number | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  taskName: string | null;
+}
+
+export async function getMostRecentSession(): Promise<MostRecentSession> {
+  return invoke<MostRecentSession>("get_most_recent_session");
+}
+
+/* ── Manual Assessment ── */
+
+export interface ManualAssessmentData {
+  apps: string[];
+  urls: string[];
+}
+
+export async function saveManualAssessment(
+  scheduleId: number,
+  apps: string[],
+  urls: string[],
+): Promise<void> {
+  return invoke("save_manual_assessment", {
+    schedule_id: scheduleId,
+    apps,
+    urls,
+  });
+}
+
+export async function loadManualAssessment(
+  scheduleId: number,
+): Promise<ManualAssessmentData> {
+  return invoke<ManualAssessmentData>("load_manual_assessment", {
+    schedule_id: scheduleId,
+  });
+}
+
+/* ── Enforcement Live Test ── */
+
+export interface EnforcementTestResult {
+  success: boolean;
+  scheduleId: number;
+  testPid: number;
+  message: string;
+}
+
+export async function triggerEnforcementTest(): Promise<EnforcementTestResult> {
+  return invoke<EnforcementTestResult>("trigger_enforcement_test");
+}
+
+/* ── Browser Extension Integration ── */
+
+export async function checkBrowserExtensionConnection(): Promise<boolean> {
+  // MOCK: This simulates checking if the browser extension is connected.
+  // In reality, you'd check a WebSocket status or send an IPC ping.
+  // Currently mocked to randomly succeed after 1.5 seconds, or you can force return true/false.
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      // For now, randomly succeed or fail so the user can test both states
+      // Or we can just default to false to force the UI error state, 
+      // but let's make it pass if the user sets a localStorage override
+      const forcePass = localStorage.getItem("MOCK_EXT_CONNECTED") === "true";
+      resolve(forcePass);
+    }, 1500);
+  });
+}
+

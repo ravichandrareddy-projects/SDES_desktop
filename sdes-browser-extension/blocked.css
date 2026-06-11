@@ -1,0 +1,293 @@
+/* SDES Blocked Page Styles */
+
+:root {
+  --color-bg: #030712;
+  --color-primary: #ef4444; /* Neon Red */
+  --color-primary-glow: rgba(239, 68, 68, 0.45);
+  --color-secondary: #06b6d4; /* Neon Cyan */
+  --color-secondary-glow: rgba(6, 182, 212, 0.3);
+  --color-text-bright: #f9fafb;
+  --color-text-muted: #9ca3af;
+  --color-card-bg: rgba(3, 7, 18, 0.85);
+  --font-display: 'Orbitron', sans-serif;
+  --font-body: 'Rajdhani', sans-serif;
+  --font-mono: 'Share Tech Mono', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text-bright);
+  font-family: var(--font-body);
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Background Cyberpunk Grid */
+.grid-overlay {
+  position: absolute;
+  inset: 0;
+  background-image: 
+    linear-gradient(rgba(239, 68, 68, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(239, 68, 68, 0.05) 1px, transparent 1px);
+  background-size: 40px 40px;
+  background-position: center center;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Scan line animation overlay */
+.scan-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(to bottom, transparent, rgba(239, 68, 68, 0.15), transparent);
+  animation: scan 6s linear infinite;
+  z-index: 2;
+  pointer-events: none;
+}
+
+@keyframes scan {
+  0% { top: -10px; }
+  100% { top: 100%; }
+}
+
+/* Card Container with Glassmorphism and Neon Glow */
+.card-container {
+  position: relative;
+  width: 90%;
+  max-width: 580px;
+  background: var(--color-card-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 16px;
+  padding: 40px 32px;
+  z-index: 10;
+  box-shadow: 
+    0 10px 30px rgba(0, 0, 0, 0.5),
+    0 0 40px var(--color-primary-glow);
+  overflow: hidden;
+}
+
+.glow-border {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--color-primary), transparent);
+  animation: border-glow 4s ease-in-out infinite;
+}
+
+@keyframes border-glow {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+.card-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* Shield Icon & Pulse Glow */
+.shield-container {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.1);
+  border: 2px solid var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+  box-shadow: 0 0 20px var(--color-primary-glow);
+  animation: shield-pulse 2s infinite ease-in-out;
+}
+
+.shield-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--color-primary);
+}
+
+@keyframes shield-pulse {
+  0%, 100% {
+    box-shadow: 0 0 15px var(--color-primary-glow);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.7);
+    transform: scale(1.05);
+  }
+}
+
+/* Typography styling */
+.warning-title {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--color-primary);
+  text-shadow: 0 0 10px var(--color-primary-glow);
+  margin-bottom: 4px;
+}
+
+.subtitle {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  letter-spacing: 0.2em;
+  margin-bottom: 32px;
+}
+
+/* Table / Metadata Box */
+.info-box {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin-bottom: 24px;
+  text-align: left;
+  font-family: var(--font-mono);
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.info-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.info-row:first-child {
+  padding-top: 0;
+}
+
+.label {
+  color: #6b7280;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+}
+
+.value {
+  color: var(--color-text-bright);
+  font-size: 0.85rem;
+  word-break: break-all;
+  text-align: right;
+  padding-left: 16px;
+}
+
+.url-value {
+  color: #fca5a5;
+}
+
+.reason-value {
+  color: #fbbf24;
+}
+
+.system-value {
+  color: var(--color-secondary);
+}
+
+.warning-message {
+  font-size: 1.05rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  margin-bottom: 32px;
+}
+
+/* Action Button */
+.back-button {
+  position: relative;
+  background: transparent;
+  border: 1px solid var(--color-secondary);
+  border-radius: 8px;
+  padding: 14px 32px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: all 0.3s;
+}
+
+.btn-glow {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(139, 92, 246, 0.2));
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.btn-text {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--color-secondary);
+  position: relative;
+  z-index: 2;
+  transition: color 0.3s;
+}
+
+.back-button:hover {
+  border-color: #22d3ee;
+  box-shadow: 0 0 20px var(--color-secondary-glow);
+}
+
+.back-button:hover .btn-glow {
+  opacity: 1;
+}
+
+.back-button:hover .btn-text {
+  color: #fff;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
+}
+
+/* Status Indicator Footer */
+.status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #22c55e; /* Green */
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+  animation: status-pulse 2s infinite;
+}
+
+@keyframes status-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+.status-text {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: #4b5563;
+  letter-spacing: 0.1em;
+}

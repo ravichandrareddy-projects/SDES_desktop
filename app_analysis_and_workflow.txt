@@ -1,0 +1,167 @@
+================================================================================
+                        SDES V3 FOCUS ENGINE SYSTEM ARCHITECTURE
+                               & WORKFLOW SPECIFICATION
+================================================================================
+
+This document outlines the codebase file tree and the step-by-step end-to-end
+runtime workflow of the SDES V3 application and its companion browser extension.
+
+--------------------------------------------------------------------------------
+1. CODEBASE FILE TREE DIRECTORY STRUCTURE
+--------------------------------------------------------------------------------
+
+SDES_New_Build_with_WebWrappers/
+├── sdes-browser-extension/             # Chrome Extension (Manifest V3)
+│   ├── manifest.json                   # Manifest configuration & permission grants
+│   ├── background.js                   # Service Worker navigation interceptor
+│   ├── blocked.html                    # Cyberpunk-styled block layout page
+│   ├── blocked.css                     # Neon cyberpunk visual stylesheet
+│   └── README.md                       # Deployment & Testing instructions
+├── src/                                # Frontend UI codebase (React / Vite)
+│   ├── main.tsx                        # React application bootstrap entrypoint
+│   ├── App.tsx                         # Core layout, custom caption bars, navigation
+│   ├── App.css                         # App-wide visual styles
+│   ├── index.css                       # Tailwind design tokens, keys, variables
+│   ├── components/                     # Reusable widgets
+│   │   ├── shared.tsx                  # Buttons, glass panels, timers
+│   │   ├── AssessmentModal.tsx         # Manual application/URL whitelisting modal
+│   │   └── ui/                         # Base Tailwind component primitives
+│   │       ├── alert.tsx
+│   │       ├── button.tsx
+│   │       ├── card.tsx
+│   │       └── ... (50+ layout UI files)
+│   ├── context/                        # App state management
+│   │   ├── AnimationContext.tsx        # Motion preferences provider
+│   │   ├── DemoModeContext.tsx         # Offline demo toggles provider
+│   │   └── TelemetryContext.tsx        # Telemetry, alerts, updates provider
+│   ├── hooks/                          # Shared custom React hooks
+│   │   ├── useAppTelemetry.ts          # Main session state poller hook
+│   │   └── useDashboardStats.ts        # Analytics summaries hook
+│   ├── lib/                            # Constants & low-level integrations
+│   │   ├── constants.ts                # General app configuration
+│   │   ├── dashboard.ts                # Core math calculations
+│   │   └── tauriApi.ts                 # Rust command bridges
+│   ├── pages/                          # Entrypages
+│   │   └── Home.tsx                    # Landing page
+│   └── views/                          # View screens for application routes
+│       ├── DashboardView.tsx           # Health overview, charts, stats
+│       ├── ScheduleView.tsx            # Daily block timelines, assignments
+│       ├── FocusHistoryView.tsx        # Session historical trends
+│       ├── ReportsView.tsx             # PDF productivity exporters
+│       ├── ApplicationsView.tsx        # Software categories whitelist manager
+│       ├── EnforcementView.tsx         # Active blocks status page
+│       ├── AiAssignmentView.tsx        # AI schedule block planner
+│       └── SettingsView.tsx            # Master app parameters panel
+├── src-tauri/                          # Desktop Backend (Rust / Tauri v2)
+│   ├── Cargo.toml                      # Project dependencies & package metadata
+│   ├── tauri.conf.json                 # Tauri packaging configuration
+│   ├── build.rs                        # Tauri build-stage compilation script
+│   └── src/                            # Back-end implementation
+│       ├── main.rs                     # Main entrypoint hook
+│       ├── lib.rs                      # Tauri context engine, window event setup
+│       ├── db.rs                       # Database migrations and pool connections
+│       ├── startup.rs                  # Windows Startup autostart registers
+│       ├── commands.rs                 # Bridges/APIs exposed directly to React UI
+│       ├── web_enforcer.rs             # Local Axum HTTP server & check-url parser
+│       ├── guardian.rs                 # Active desktop application blocker loop
+│       ├── guardian_watchdog.rs        # Protection loops for guardian threads
+│       ├── scanner.rs                  # Windows system process enumerator
+│       ├── scheduler.rs                # Core schedule time block calculations
+│       ├── telemetry.rs                # Memory/CPU monitoring telemetry worker
+│       ├── analytics.rs                # Analytics data model calculators
+│       └── workspace.rs                # Window snapshots & browser layout restoration
+└── README.md                           # Master system repository documentation
+
+
+--------------------------------------------------------------------------------
+2. SYSTEM RUNTIME WORKFLOW (START-TO-END)
+--------------------------------------------------------------------------------
+
++------------------------------------------------------------------------------+
+| PHASE 1: STARTUP & INITIALIZATION (Tauri Boot)                               |
++------------------------------------------------------------------------------+
+1. **Bootstrap Executable**: The desktop application binary launches. Tauri starts
+   the main loop, calling `run()` in `lib.rs`.
+2. **Database Integrity Connection**: `db.rs` resolves the database path and
+   checks if `sdes_v3.db` exists. If not, it executes schemas and migration blocks,
+   ensuring tables like `schedules`, `schedule_permitted_apps`, and
+   `schedule_permitted_urls` are initialized.
+3. **Autostart Verification**: `startup.rs` registers or verifies user startup
+   preferences under the registry paths (`RegistryKey`).
+4. **Background Service Initialization**:
+   - **Health Telemetry**: Telemetry task (`analytics.rs`) starts tracking memory/CPU.
+   - **Process Guardian**: Periodic task (`guardian.rs`) checks active processes.
+   - **Watchdog Engine**: Monitor task (`guardian_watchdog.rs`) runs to protect the
+     integrity of the guardian loops.
+   - **Web Axum Port**: Spawns HTTP Axum server (`web_enforcer.rs`) listening at 
+     `http://127.0.0.1:4721`.
+5. **UI Rendering**: The Tauri main window frame spawns, loading React frontend views.
+
++------------------------------------------------------------------------------+
+| PHASE 2: SYSTEM AND SCHEDULE SETUP (User Configuration)                      |
++------------------------------------------------------------------------------+
+6. **Focus Plan Definition**: The user defines daily schedules on `ScheduleView.tsx` 
+   manually or uses Llama AI model parsing via `AiAssignmentView.tsx`.
+7. **Manual Whitelisting Customization**:
+   - In `ScheduleView.tsx`, the user opens the "Manual Focus Customization" modal
+     (`AssessmentModal.tsx`).
+   - The user whitelists allowed application files (selecting from active processes)
+     and allowed domains (e.g. `github.com`).
+   - This records explicit relations inside `schedule_permitted_apps` and 
+     `schedule_permitted_urls` tables linked to the corresponding `schedule_id`.
+
++------------------------------------------------------------------------------+
+| PHASE 3: ACTIVE FOCUS ENFORCEMENT RUNTIME                                    |
++------------------------------------------------------------------------------+
+8. **Enforcement Lock**: When a schedule block time window becomes active, a Focus 
+   Session starts, enabling strict system rules.
+9. **Desktop Process Supervision**:
+   - Every 5 seconds, `guardian.rs` scans all running OS process files.
+   - Core system programs and absolute infrastructure whitelists are checked.
+   - Sibling processes, Tauri window assets, and failsafe targets (`tauri-app.exe`, 
+     `sdes.exe`, `sdes_v3.exe`, `node.exe`) are explicitly whitelisted.
+   - If an unauthorized process is detected:
+     a) It enters a 15-second grace sequence, emitting a `"warning-animation"` event.
+     b) The React app catches the event, rendering a high-priority, full-screen
+        blurred backdrop (`bg-red-950/85 backdrop-blur-md z-[9999]`) showing a timer.
+     c) If the user manually closes it or the countdown hits zero and the enforcer kills
+        the process, the overlay is hidden immediately.
+     d) If terminated, a -5 point penalty is recorded to the user's Focus Score.
+10. **Web Traffic Supervision**:
+    - The Chrome Extension Service Worker (`background.js`) intercepts main-frame
+      navigations.
+    - If the URL is blank (`about:blank`) or a browser internal page (`chrome://`),
+      it is ignored immediately.
+    - Otherwise, it sends a POST request to `http://127.0.0.1:4721/api/check-url`.
+    - `web_enforcer.rs` scans the allowed rules in the `schedule_permitted_urls` table.
+    - It evaluates exact, substring, and regex patterns.
+    - If allowed, navigation succeeds. If blocked, the extension redirects the tab
+      to a high-end cyberpunk warned page (`blocked.html`).
+    - If the desktop app is offline, the extension request times out in 1 second
+      and falls back to allowing traffic naturally to avoid breaking standard browser tasks.
+
++------------------------------------------------------------------------------+
+| PHASE 4: WORKSPACE CAPTURE AND PC HEALTH CHECKS                              |
++------------------------------------------------------------------------------+
+11. **Telemetry & Optimize Cache**:
+    - The user views "PC Health" on `DashboardView.tsx`.
+    - Clicking "Optimize Now" triggers `forceSystemRefresh` on the backend, which
+      deletes temporary system cache directories (`%TEMP%` and `%TMP%`), refreshes memory,
+      and returns updated health objects.
+12. **Workspace Snapshots**:
+    - Users can capture active workspace layouts to recover later.
+    - Clicking on item cards on the "Resume Previous Session" glass dashboard panel
+      automatically triggers the workspace restoration workflow, opening IDE paths, folders,
+      and web pages instantly.
+
++------------------------------------------------------------------------------+
+| PHASE 5: POWER-DOWN SERIALIZATION (App Close/Shutdown)                       |
++------------------------------------------------------------------------------+
+13. **Shutdown Hook Interception**:
+    - When the window close command is triggered or the app receives exit prompts, the
+      `CloseRequested` event is intercepted in `lib.rs`.
+    - The window closure is suspended.
+    - The backend spawns a blocking thread to run `workspace::capture_workspace`,
+      writing the snapshot (running apps, open folders, and tabs) into the SQLite DB.
+    - The app sleeps for 3 seconds to complete write operations safely, then shuts down.
+================================================================================

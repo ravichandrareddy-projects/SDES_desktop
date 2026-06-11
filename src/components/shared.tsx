@@ -64,9 +64,9 @@ export function HealthRing({ pct, label, color }: { pct: number; label: string; 
   return (
     <div className="flex flex-col items-center gap-1">
       <Ring pct={pct} size={72} stroke={6} color={color} glow={color} bg="#1e293b">
-        <span style={{ color, fontFamily: "'Orbitron', monospace", fontSize: 13, fontWeight: 700 }}>{pct}%</span>
+        <span style={{ color, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontSize: 13, fontWeight: 700 }}>{pct}%</span>
       </Ring>
-      <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "'Rajdhani', sans-serif" }}>{label}</span>
+      <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{label}</span>
     </div>
   );
 }
@@ -80,7 +80,14 @@ export function MiniLineChart({ color = "#06b6d4", data }: { color?: string; dat
   const minV = Math.min(...points), maxV = Math.max(...points);
   const toX = (i: number) => (i / (points.length - 1)) * w;
   const toY = (v: number) => h - ((v - minV) / (maxV - minV)) * (h - 10) - 5;
-  const path = points.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" ");
+  
+  let path = `M${toX(0).toFixed(1)},${toY(points[0]).toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const x0 = toX(i), y0 = toY(points[i]);
+    const x1 = toX(i + 1), y1 = toY(points[i + 1]);
+    const cx = x0 + (x1 - x0) / 2;
+    path += ` C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
   const area = path + ` L${w},${h} L0,${h} Z`;
 
   return (
@@ -97,12 +104,145 @@ export function MiniLineChart({ color = "#06b6d4", data }: { color?: string; dat
       </defs>
       <path d={area} fill={`url(#chartGrad-${color.replace("#", "")})`} />
       <path d={path} fill="none" stroke={`url(#lineGrad-${color.replace("#", "")})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      {points.map((v, i) => (
-        <circle key={i} cx={toX(i)} cy={toY(v)} r={i === points.length - 1 ? 4 : 3}
-          fill={i === points.length - 1 ? color : "#a855f7"}
-          style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+      {points.map((v, i) => {
+        if (i !== points.length - 1) return null;
+        return (
+          <circle key={i} cx={toX(i)} cy={toY(v)} r={4}
+            fill={color}
+            style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+/* ─────────────────────────────────────────
+   ARC GAUGE (Half-Circle)
+───────────────────────────────────────── */
+export function ArcGauge({ pct, size = 160, stroke = 12, children }: { pct: number; size?: number; stroke?: number; children?: React.ReactNode }) {
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const dash = (pct / 100) * (circ / 2);
+  const [animDash, setAnimDash] = useState(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setAnimDash(dash), 120);
+    return () => clearTimeout(t);
+  }, [dash]);
+
+  return (
+    <div style={{ position: "relative", width: size, height: size / 2 + stroke }}>
+      <svg width={size} height={size / 2 + stroke} style={{ filter: "drop-shadow(0 0 10px rgba(6,182,212,0.3))" }}>
+        <defs>
+          <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#22c55e" />
+            <stop offset="50%" stopColor="#06b6d4" />
+            <stop offset="100%" stopColor="#8b5cf6" />
+          </linearGradient>
+        </defs>
+        {/* Background Arc */}
+        <circle
+          cx={size / 2} cy={size / 2} r={r}
+          fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth={stroke} strokeLinecap="butt"
+          strokeDasharray={`${circ / 2} ${circ}`}
+          strokeDashoffset={0}
+          transform={`rotate(-180 ${size / 2} ${size / 2})`}
         />
+        {/* Foreground Arc */}
+        <circle
+          cx={size / 2} cy={size / 2} r={r}
+          fill="none" stroke="url(#arcGrad)" strokeWidth={stroke} strokeLinecap="butt"
+          strokeDasharray={`${animDash} ${circ}`}
+          strokeDashoffset={0}
+          transform={`rotate(-180 ${size / 2} ${size / 2})`}
+          style={{ transition: "stroke-dasharray 1.2s cubic-bezier(.4,0,.2,1)" }}
+        />
+      </svg>
+      <div style={{
+        position: "absolute", bottom: stroke, left: 0, right: 0,
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end"
+      }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────
+   PRODUCTIVITY CHART (With Axes & Gradient)
+───────────────────────────────────────── */
+export function ProductivityChart({ data }: { data?: number[] }) {
+  const points = data || [50, 65, 52, 90, 60, 75, 52, 86];
+  const w = 500, h = 135;
+  const padding = { top: 20, right: 20, bottom: 25, left: 40 };
+  const chartW = w - padding.left - padding.right;
+  const chartH = h - padding.top - padding.bottom;
+  
+  const minV = 0, maxV = 100;
+  const toX = (i: number) => padding.left + (i / (points.length - 1)) * chartW;
+  const toY = (v: number) => padding.top + chartH - ((v - minV) / (maxV - minV)) * chartH;
+  
+  let path = `M${toX(0).toFixed(1)},${toY(points[0]).toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const x0 = toX(i), y0 = toY(points[i]);
+    const x1 = toX(i + 1), y1 = toY(points[i + 1]);
+    const cx = x0 + (x1 - x0) / 2;
+    path += ` C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
+  const area = path + ` L${toX(points.length - 1)},${padding.top + chartH} L${toX(0)},${padding.top + chartH} Z`;
+
+  const yLabels = [100, 75, 50, 25, 0];
+  
+  const dates: string[] = [];
+  const today = new Date();
+  for (let i = points.length - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    dates.push(`${d.getDate()} ${d.toLocaleString('default', { month: 'short' })}`);
+  }
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+      <defs>
+        <linearGradient id="prodChartArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0" />
+        </linearGradient>
+        <linearGradient id="prodChartLine" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#8b5cf6" />
+          <stop offset="100%" stopColor="#06b6d4" />
+        </linearGradient>
+      </defs>
+      
+      {/* Grid Lines & Y-Axis */}
+      {yLabels.map((val) => (
+        <g key={`y-${val}`}>
+          <text x={padding.left - 15} y={toY(val)} fill="#64748b" fontSize={11} textAnchor="end" alignmentBaseline="middle">{val}</text>
+          <line x1={padding.left} y1={toY(val)} x2={w - padding.right} y2={toY(val)} stroke="rgba(255,255,255,0.04)" strokeWidth={1} />
+        </g>
       ))}
+
+      {/* X-Axis */}
+      {points.map((_, i) => (
+        <text key={`x-${i}`} x={toX(i)} y={h - 5} fill="#94a3b8" fontSize={11} textAnchor="middle">{dates[i]}</text>
+      ))}
+
+      {/* Area & Line */}
+      <path d={area} fill="url(#prodChartArea)" />
+      <path d={path} fill="none" stroke="url(#prodChartLine)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      
+      {/* Points */}
+      {points.map((v, i) => {
+        const pct = i / (points.length - 1);
+        const color = pct > 0.5 ? "#06b6d4" : "#8b5cf6"; 
+        return (
+          <circle key={`p-${i}`} cx={toX(i)} cy={toY(v)} r={4}
+            fill={color} stroke="#fff" strokeWidth={1.5}
+            style={{ filter: `drop-shadow(0 0 6px ${color})` }}
+          />
+        );
+      })}
     </svg>
   );
 }
@@ -113,14 +253,8 @@ export function MiniLineChart({ color = "#06b6d4", data }: { color?: string; dat
 export function Glass({ children, className = "", style = {} }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
   return (
     <div
-      className={`rounded-2xl border border-white/10 ${className}`}
-      style={{
-        background: "rgba(8,15,35,0.55)",
-        backdropFilter: "blur(24px)",
-        WebkitBackdropFilter: "blur(24px)",
-        boxShadow: "0 4px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.07)",
-        ...style,
-      }}
+      className={`sdes-glass ${className}`}
+      style={style}
     >
       {children}
     </div>

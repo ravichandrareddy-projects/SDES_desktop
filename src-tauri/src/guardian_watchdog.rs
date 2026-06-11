@@ -51,13 +51,13 @@ fn watchdog_tick(app: &AppHandle, pool: &DbPool, db_path: &PathBuf) -> Result<()
 
     if !guardian::guardian_is_running() {
         issues.push("guardian loop was not running".to_string());
-        guardian::spawn_guardian_loop(app.clone(), db_path.clone());
+        guardian::spawn_guardian_loop(app.clone(), db_path.clone(), pool.clone());
     } else if guardian::guardian_heartbeat_age_secs() > GUARDIAN_STALE_SECS {
         issues.push(format!(
             "guardian heartbeat stale ({}s)",
             guardian::guardian_heartbeat_age_secs()
         ));
-        if guardian::restart_guardian_if_stale(app.clone(), db_path.clone()) {
+        if guardian::restart_guardian_if_stale(app.clone(), db_path.clone(), pool.clone()) {
             issues.push("guardian loop restarted".to_string());
         }
     }
@@ -69,7 +69,7 @@ fn watchdog_tick(app: &AppHandle, pool: &DbPool, db_path: &PathBuf) -> Result<()
         ));
     }
 
-    let conn = db::open_connection(db_path)?;
+    let conn = pool.get().map_err(|e| e.to_string())?;
     let session = guardian::read_session_public(&conn)?;
     if session.is_active && session.schedule_id.is_none() {
         issues.push("active focus session missing schedule binding".to_string());
@@ -85,11 +85,20 @@ fn watchdog_tick(app: &AppHandle, pool: &DbPool, db_path: &PathBuf) -> Result<()
     }
 
     let summary = issues.join("; ");
-    push_critical_notice(
-        app,
-        "SDES Guardian Alert",
-        &format!("Security monitor self-healed: {summary}"),
-    );
+
+    let sound_on = db::read_system_setting(pool, "sound_enabled")
+        .ok()
+        .flatten()
+        .map(|v| v == "1")
+        .unwrap_or(true);
+
+    if sound_on {
+        push_critical_notice(
+            app,
+            "SDES Guardian Alert",
+            &format!("Security monitor self-healed: {summary}"),
+        );
+    }
 
     let _ = app.emit(
         "guardian-watchdog-alert",

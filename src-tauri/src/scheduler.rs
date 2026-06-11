@@ -3,10 +3,7 @@ use chrono::Local;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-const FOCUS_BLOCK_MINUTES: i64 = 90;
-const SHORT_BREAK_MINUTES: i64 = 15;
-const LUNCH_BREAK_MINUTES: i64 = 45;
-const DAY_START_MINUTES: i64 = 9 * 60; // 09:00
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScheduleBlock {
@@ -38,11 +35,7 @@ fn today_stamp() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
 
-fn minutes_to_hhmm(total_minutes: i64) -> String {
-    let hours = (total_minutes / 60) % 24;
-    let minutes = total_minutes % 60;
-    format!("{hours:02}:{minutes:02}")
-}
+
 
 fn classify_task(task_name: &str) -> TaskKind {
     let lower = task_name.to_ascii_lowercase();
@@ -75,113 +68,7 @@ fn classify_task(task_name: &str) -> TaskKind {
     TaskKind::General
 }
 
-fn merge_onboarding_goals(goals: &str, subjects: Option<&str>) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    if !goals.trim().is_empty() {
-        parts.push(goals.trim());
-    }
-    if let Some(s) = subjects {
-        if !s.trim().is_empty() {
-            parts.push(s.trim());
-        }
-    }
-    parts.join(", ")
-}
 
-/// Local onboarding processor: turns free-text goals + focus hours into a structured day timeline.
-fn build_timeline_from_onboarding(
-    goals: &str,
-    focus_hours: u32,
-    break_minutes: Option<u32>,
-) -> Vec<(String, i64, i64, String)> {
-    let mut topics = parse_goal_targets(goals);
-    if topics.is_empty() {
-        topics.push("Deep Focus".to_string());
-    }
-
-    let total_focus_minutes = (focus_hours.max(1) as i64) * 60;
-    let mut blocks: Vec<(String, i64, i64, String)> = Vec::new();
-    let mut cursor = DAY_START_MINUTES;
-    let mut focus_budget = total_focus_minutes;
-    let mut topic_index = 0usize;
-    let mut minutes_since_lunch_anchor = 0i64;
-    let mut lunch_placed = false;
-
-    while focus_budget > 0 {
-        let topic = topics[topic_index % topics.len()].clone();
-        topic_index += 1;
-
-        let block_minutes = focus_budget.min(FOCUS_BLOCK_MINUTES);
-        let end = cursor + block_minutes;
-        blocks.push((
-            topic,
-            cursor,
-            end,
-            "scheduled".to_string(),
-        ));
-        cursor = end;
-        focus_budget -= block_minutes;
-        minutes_since_lunch_anchor += block_minutes;
-
-        if focus_budget <= 0 {
-            break;
-        }
-
-        if !lunch_placed && minutes_since_lunch_anchor >= 150 {
-            let lunch_end = cursor + LUNCH_BREAK_MINUTES;
-            blocks.push((
-                "Lunch Break".to_string(),
-                cursor,
-                lunch_end,
-                "break".to_string(),
-            ));
-            cursor = lunch_end;
-            lunch_placed = true;
-            minutes_since_lunch_anchor = 0;
-            continue;
-        }
-
-        let short_break = break_minutes.unwrap_or(SHORT_BREAK_MINUTES as u32) as i64;
-        let break_end = cursor + short_break;
-        blocks.push((
-            "Short Break".to_string(),
-            cursor,
-            break_end,
-            "break".to_string(),
-        ));
-        cursor = break_end;
-    }
-
-    blocks
-}
-
-fn parse_goal_targets(goals: &str) -> Vec<String> {
-    let trimmed = goals.trim();
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-
-    let mut segments: Vec<String> = trimmed
-        .split(|c| c == ',' || c == ';' || c == '\n' || c == '|')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .collect();
-
-    if segments.len() == 1 {
-        let lower = segments[0].to_ascii_lowercase();
-        if lower.starts_with("goals:") || lower.starts_with("subject:") || lower.starts_with("focus") {
-            segments = segments[0]
-                .split(|c| c == '.' || c == '-')
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && s.len() > 2)
-                .map(|s| s.to_string())
-                .collect();
-        }
-    }
-
-    segments
-}
 
 fn documentation_for_task(task_name: &str) -> Vec<(&'static str, &'static str)> {
     let lower = task_name.to_ascii_lowercase();
@@ -359,7 +246,7 @@ fn assign_resources_for_block(
     Ok(resources)
 }
 
-fn persist_block(
+pub fn persist_block(
     conn: &Connection,
     block: &ScheduleBlock,
 ) -> Result<(i64, Vec<AssignedResource>), String> {
@@ -391,59 +278,7 @@ fn persist_block(
     Ok((schedule_id, resources))
 }
 
-pub fn generate_and_persist(
-    pool: &DbPool,
-    goals: &str,
-    focus_hours: u32,
-    subjects: Option<&str>,
-    break_minutes: Option<u32>,
-) -> Result<Vec<ScheduleBlock>, String> {
-    let merged_goals = merge_onboarding_goals(goals, subjects);
-    let date_stamp = today_stamp();
-    let timeline = build_timeline_from_onboarding(&merged_goals, focus_hours, break_minutes);
 
-    let mut conn = pool.get().map_err(|e| e.to_string())?;
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("begin schedule transaction: {e}"))?;
-
-    tx.execute(
-        "DELETE FROM assigned_resources
-         WHERE schedule_id IN (SELECT id FROM schedules WHERE date_stamp = ?1)",
-        params![date_stamp],
-    )
-    .map_err(|e| format!("clear resources for today: {e}"))?;
-
-    tx.execute(
-        "DELETE FROM schedules WHERE date_stamp = ?1",
-        params![date_stamp],
-    )
-    .map_err(|e| format!("clear schedules for today: {e}"))?;
-
-    let mut saved_blocks = Vec::new();
-
-    for (task_name, start_min, end_min, status) in timeline {
-        let block = ScheduleBlock {
-            id: None,
-            task_name,
-            start_time: minutes_to_hhmm(start_min),
-            end_time: minutes_to_hhmm(end_min),
-            date_stamp: date_stamp.clone(),
-            status,
-        };
-
-        let (id, _) = persist_block(&tx, &block)?;
-        saved_blocks.push(ScheduleBlock {
-            id: Some(id),
-            ..block
-        });
-    }
-
-    tx.commit()
-        .map_err(|e| format!("commit schedule transaction: {e}"))?;
-
-    Ok(saved_blocks)
-}
 
 pub fn update_block(pool: &DbPool, block: ScheduleBlock) -> Result<(), String> {
     if block.status.eq_ignore_ascii_case("deleted") {
@@ -564,9 +399,9 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
             .query_map([id], |row| {
                 Ok(serde_json::json!({
                     "id": row.get::<_, i64>(0)?,
-                    "schedule_id": row.get::<_, i64>(1)?,
-                    "resource_type": row.get::<_, String>(2)?,
-                    "resource_value": row.get::<_, String>(3)?,
+                    "scheduleId": row.get::<_, i64>(1)?,
+                    "resourceType": row.get::<_, String>(2)?,
+                    "resourceValue": row.get::<_, String>(3)?,
                 }))
             })
             .map_err(|e| format!("query resources: {e}"))?

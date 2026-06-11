@@ -17,6 +17,7 @@ import {
   UserCheck,
   RotateCcw
 } from "lucide-react";
+import { getSystemSettings } from "../lib/tauriApi";
 
 /* ─────────────────────────────────────────
    GLASS PANEL
@@ -87,6 +88,25 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [timeStr, setTimeStr] = useState("08:00:00");
   const [dateStr, setDateStr] = useState("26 May 2026");
+  const [username, setUsername] = useState("");
+
+  useEffect(() => {
+    const loadUser = async () => {
+      let un = "";
+      if ((window as any).__TAURI_INTERNALS__) {
+        try {
+          const s = await getSystemSettings();
+          un = s.profile_username || "";
+        } catch {}
+      } else {
+        un = localStorage.getItem("profile_username") || "";
+      }
+      setUsername(un);
+    };
+    loadUser();
+    window.addEventListener("profile_updated", loadUser);
+    return () => window.removeEventListener("profile_updated", loadUser);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -249,7 +269,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
       <div
         className="w-screen h-screen overflow-hidden text-slate-100 select-none relative flex flex-col"
         style={{
-          fontFamily: "'Rajdhani', sans-serif",
+          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
           background: "#030712",
         }}
       >
@@ -330,11 +350,11 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
                 className="flex items-center gap-2 px-3 py-1 bg-[#0f172a]/40 border border-white/10 hover:border-white/20 rounded-xl transition-all h-[32px]"
               >
                 <div className="w-5 h-5 rounded-full bg-gradient-to-tr from-cyan-400 to-purple-500 flex items-center justify-center font-mono text-[9px] font-bold text-slate-900 border border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.3)]">
-                  VA
+                  {username ? username.substring(0, 2).toUpperCase() : "?"}
                 </div>
                 <div className="text-left hidden sm:block">
                   <span className="text-[10px] font-black tracking-widest font-mono text-white leading-none">
-                    VALTOOY
+                    {username ? username.toUpperCase() : "NO NAME"}
                   </span>
                 </div>
                 <ChevronDown
@@ -424,7 +444,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
                       isActive ? "active" : ""
                     }`}
                     style={{
-                      fontFamily: "'Rajdhani', sans-serif",
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                     }}
                   >
                     <IconComp size={14} className={isActive ? "text-cyan-400" : "text-slate-500"} />

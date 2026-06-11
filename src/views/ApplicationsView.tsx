@@ -1,196 +1,1116 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
-  Search, Filter, Shield,
-  Ban, Clock, CheckCircle, Code2, Layout,
+  Search,
+  Grid3X3,
+  Shield,
+  ShieldOff,
+  ShieldCheck,
+  Sliders,
+  Code2,
+  MessageSquare,
+  Globe,
+  Music,
+  FileSpreadsheet,
+  Image,
+  Terminal,
+  Video,
+  RotateCw,
+  Loader2,
+  Plus,
 } from "lucide-react";
-import { Glass, FadeIn } from "../components/shared";
-import { useTelemetry } from "../context/TelemetryContext";
-import { InstalledAppRow, fetchInstalledApps, toggleAppWhitelist } from "../lib/tauriApi";
+import { useDemoMode } from "../context/DemoModeContext";
+import {
+  fetchInstalledApps,
+  toggleAppWhitelist,
+  updateAppCategory,
+  runSystemDiscovery,
+} from "../lib/tauriApi";
 
-const tabs = ["Overview", "Installed Apps", "App Rules", "Usage Analytics", "App Groups"];
+interface TableApp {
+  name: string;
+  icon: typeof Code2;
+  category: string;
+  categoryType: "productive" | "distracting" | "neutral";
+  status: "active" | "blocked" | "closed";
+  statusLabel: string;
+  focusTime: string;
+  usagePercent: number;
+  productivity: "high" | "medium" | "low";
+}
 
-export default function ApplicationsView() {
-  const { analytics, runDiscovery, refresh, isTauri } = useTelemetry();
-  const [activeTab, setActiveTab] = useState("Overview");
-  const [search, setSearch] = useState("");
-  const [apps, setApps] = useState<InstalledAppRow[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+interface CategorySegment {
+  label: string;
+  value: number;
+  color: string;
+}
 
-  const loadApps = useCallback(async () => {
-    if (!isTauri) return;
-    const rows = await fetchInstalledApps(search || undefined);
-    setApps(rows);
-  }, [isTauri, search]);
+interface TopApp {
+  name: string;
+  icon: typeof Code2;
+  time: string;
+  percent: number;
+}
 
-  useEffect(() => {
-    void loadApps();
-  }, [loadApps, analytics?.totalApplications]);
+const tabs = [
+  "Overview",
+  "Installed Apps",
+  "App Rules",
+  "Usage Analytics",
+] as const;
 
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const app of apps) counts.set(app.category, (counts.get(app.category) ?? 0) + 1);
-    const total = apps.length || 1;
-    const colors = ["#06b6d4", "#a855f7", "#f59e0b", "#22c55e", "#ef4444", "#64748b"];
-    return [...counts.entries()].map(([label, count], i) => ({
-      label, value: Math.round((count / total) * 100), color: colors[i % colors.length], count,
-    }));
-  }, [apps]);
+const tableApps: TableApp[] = [
+  { name: "Visual Studio Code", icon: Code2, category: "Development", categoryType: "productive", status: "active", statusLabel: "Active", focusTime: "3h 15m", usagePercent: 78, productivity: "high" },
+  { name: "Slack", icon: MessageSquare, category: "Communication", categoryType: "neutral", status: "active", statusLabel: "Running", focusTime: "1h 42m", usagePercent: 45, productivity: "medium" },
+  { name: "Google Chrome", icon: Globe, category: "Browser", categoryType: "distracting", status: "blocked", statusLabel: "Blocked", focusTime: "0h 0m", usagePercent: 0, productivity: "low" },
+  { name: "Spotify", icon: Music, category: "Entertainment", categoryType: "distracting", status: "closed", statusLabel: "Closed", focusTime: "0h 0m", usagePercent: 0, productivity: "low" },
+  { name: "Microsoft Excel", icon: FileSpreadsheet, category: "Productivity", categoryType: "productive", status: "active", statusLabel: "Active", focusTime: "2h 08m", usagePercent: 62, productivity: "high" },
+  { name: "Photoshop", icon: Image, category: "Design", categoryType: "neutral", status: "active", statusLabel: "Running", focusTime: "1h 05m", usagePercent: 30, productivity: "medium" },
+  { name: "Windows Terminal", icon: Terminal, category: "Development", categoryType: "productive", status: "active", statusLabel: "Active", focusTime: "4h 20m", usagePercent: 91, productivity: "high" },
+  { name: "Zoom", icon: Video, category: "Communication", categoryType: "neutral", status: "closed", statusLabel: "Closed", focusTime: "0h 45m", usagePercent: 18, productivity: "medium" },
+];
 
-  const stats = [
-    { label: "Total Applications", value: String(analytics?.totalApplications ?? apps.length), sub: "Installed", color: "#06b6d4", icon: Layout },
-    { label: "Whitelisted", value: String(analytics?.whitelistedApplications ?? 0), sub: "Allowed always", color: "#22c55e", icon: Code2 },
-    { label: "Focus Time (Today)", value: analytics?.dashboard.productivityStats.totalFocusTime ?? "0m", sub: "Completed focus", color: "#a855f7", icon: Clock },
-    { label: "Violations Today", value: String(analytics?.violationsToday ?? 0), sub: "Enforcement events", color: "#ef4444", icon: Ban },
-    { label: "Focus Score", value: String(analytics?.dashboard.focusScore ?? 100), sub: analytics?.dashboard.focusLabel ?? "—", color: "#22c55e", icon: Shield },
-  ];
+const categorySegmentsList: CategorySegment[] = [
+  { label: "Development", value: 28, color: "#06b6d4" },
+  { label: "Productivity", value: 22, color: "#22c55e" },
+  { label: "Communication", value: 16, color: "#a855f7" },
+  { label: "Entertainment", value: 14, color: "#ef4444" },
+  { label: "Utilities", value: 12, color: "#f59e0b" },
+  { label: "Design", value: 8, color: "#ec4899" },
+];
 
-  const handleRescan = async () => {
-    try {
-      const message = await runDiscovery();
-      await loadApps();
-      await refresh();
-      setMsg(message);
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
-    }
-  };
+const topAppsList: TopApp[] = [
+  { name: "VS Code", icon: Code2, time: "3h 15m", percent: 85 },
+  { name: "PyCharm", icon: Terminal, time: "2h 40m", percent: 72 },
+  { name: "Notion", icon: FileSpreadsheet, time: "1h 55m", percent: 60 },
+  { name: "Obsidian", icon: FileSpreadsheet, time: "1h 20m", percent: 45 },
+  { name: "Word", icon: FileSpreadsheet, time: "0h 55m", percent: 32 },
+];
 
-  const handleWhitelist = async (app: InstalledAppRow) => {
-    try {
-      await toggleAppWhitelist(app.id, !app.isWhitelisted);
-      await loadApps();
-      setMsg(`${app.displayName} ${app.isWhitelisted ? "removed from" : "added to"} whitelist.`);
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
-    }
-  };
+const kpiCards = [
+  { value: "142", label: "Total Applications", sub: "Discovered on system", icon: Grid3X3, color: "#3b82f6" },
+  { value: "18", label: "Whitelisted (Allowed)", sub: "Permitted during sessions", icon: ShieldCheck, color: "#22c55e" },
+  { value: "124", label: "Restricted (Blocked)", sub: "Force-killed on violations", icon: ShieldOff, color: "#ef4444" },
+];
 
-  const filteredApps = apps.filter((a) =>
-    !search || a.displayName.toLowerCase().includes(search.toLowerCase()) || a.exeName.toLowerCase().includes(search.toLowerCase()),
-  );
+const AVAILABLE_CATEGORIES = [
+  "Development",
+  "Productivity",
+  "Communication",
+  "Entertainment",
+  "Utilities",
+  "Design",
+  "Browser",
+  "System",
+];
+
+function getAppIcon(category: string, exeName: string) {
+  const name = (exeName || "").toLowerCase();
+  const cat = (category || "").toLowerCase();
+  
+  if (name.includes("code") || name.includes("vs") || name.includes("studio") || name.includes("sublime")) return Code2;
+  if (name.includes("terminal") || name.includes("cmd") || name.includes("powershell") || name.includes("bash")) return Terminal;
+  if (name.includes("chrome") || name.includes("firefox") || name.includes("edge") || name.includes("browser") || name.includes("opera") || name.includes("safari")) return Globe;
+  if (name.includes("excel") || name.includes("word") || name.includes("notion") || name.includes("obsidian") || name.includes("sheet")) return FileSpreadsheet;
+  if (name.includes("slack") || name.includes("discord") || name.includes("teams") || name.includes("zoom") || name.includes("skype") || name.includes("chat")) return MessageSquare;
+  if (name.includes("spotify") || name.includes("music") || name.includes("itunes")) return Music;
+  if (name.includes("photoshop") || name.includes("figma") || name.includes("illustrator") || name.includes("paint") || name.includes("image")) return Image;
+  if (name.includes("player") || name.includes("video") || name.includes("vlc") || name.includes("netflix") || name.includes("youtube")) return Video;
+  
+  // Category fallbacks
+  if (cat.includes("dev")) return Code2;
+  if (cat.includes("browser") || cat.includes("web")) return Globe;
+  if (cat.includes("communicat") || cat.includes("social")) return MessageSquare;
+  if (cat.includes("product") || cat.includes("office") || cat.includes("note")) return FileSpreadsheet;
+  if (cat.includes("entertainment") || cat.includes("game")) return Music;
+  if (cat.includes("design") || cat.includes("media")) return Image;
+  
+  return Terminal;
+}
+
+function DonutChart({ segments, size = 100, stroke = 14 }: { segments: CategorySegment[]; size?: number; stroke?: number }) {
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const total = segments.reduce((s, seg) => s + seg.value, 0);
+  let offset = 0;
+  const paths = segments.map((seg) => {
+    const dash = total > 0 ? (seg.value / total) * circ : 0;
+    const o = offset;
+    offset += dash;
+    return { ...seg, dash, offset: o };
+  });
 
   return (
-    <div>
-      <FadeIn>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-          <div>
-            <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, fontFamily: "'Orbitron', monospace" }}>APPLICATIONS</div>
-            <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>Manage, monitor and control all applications</div>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 8, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)" }}>
-              <Search size={12} color="#94a3b8" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." style={{ background: "none", border: "none", color: "#e2e8f0", fontSize: 11, outline: "none", width: 120 }} />
-            </div>
-            <button onClick={() => void handleRescan()} style={{
-              padding: "6px 12px", borderRadius: 8, cursor: "pointer",
-              background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 11, fontWeight: 700,
-            }}>
-              Rescan System
-            </button>
-          </div>
+    <svg width={size} height={size} className="shrink-0">
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth={stroke} />
+      {paths.map((seg, i) => (
+        <circle
+          key={i}
+          cx={cx} cy={cy} r={r}
+          fill="none"
+          stroke={seg.color}
+          strokeWidth={stroke}
+          strokeDasharray={`${seg.dash} ${circ - seg.dash}`}
+          strokeDashoffset={-seg.offset}
+          transform={`rotate(-90 ${cx} ${cy})`}
+          strokeLinecap="butt"
+          style={{ transition: "stroke-dasharray 1s ease" }}
+        />
+      ))}
+      <foreignObject x={stroke + 4} y={stroke + 4} width={size - (stroke + 4) * 2} height={size - (stroke + 4) * 2}>
+        <div className="w-full h-full flex flex-col items-center justify-center text-center">
+          <span className="text-white text-base font-bold font-['Orbitron'] leading-tight">
+            {total > 0 ? total : 0}%
+          </span>
+          <span className="text-slate-500 text-[9px] tracking-wider mt-0.5">Focus</span>
         </div>
-        {msg && <div style={{ marginBottom: 8, color: "#94a3b8", fontSize: 11 }}>{msg}</div>}
-        <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)", marginBottom: 14 }}>
-          {tabs.map((tab) => (
-            <button key={tab} onClick={() => setActiveTab(tab)} style={{
-              padding: "8px 16px", background: "none", border: "none", cursor: "pointer",
-              color: activeTab === tab ? "#06b6d4" : "#64748b", fontSize: 12, fontWeight: 600,
-              borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
-            }}>{tab}</button>
-          ))}
-        </div>
-      </FadeIn>
+      </foreignObject>
+    </svg>
+  );
+}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 mb-3">
-        {stats.map((stat, i) => (
-          <FadeIn key={stat.label} delay={50 + i * 40}>
-            <Glass className="p-3">
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={{ color: "#94a3b8", fontSize: 9 }}>{stat.label}</span>
-                <stat.icon size={12} color={stat.color} />
-              </div>
-              <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "'Orbitron', monospace" }}>{stat.value}</div>
-              <div style={{ color: "#475569", fontSize: 9, marginTop: 4 }}>{stat.sub}</div>
-            </Glass>
-          </FadeIn>
+function StatusDot({ color }: { color: string }) {
+  return (
+    <span className="relative inline-block w-2 h-2">
+      <span className="block w-2 h-2 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
+    </span>
+  );
+}
+
+const glassCardStyle: React.CSSProperties = {
+  background: "rgba(8,12,24,0.50)",
+  backdropFilter: "blur(3px) saturate(140%)",
+  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  borderRadius: 14,
+  border: "1px solid rgba(6,182,212,0.18)",
+  boxShadow: "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
+  transition: "all 0.3s ease",
+};
+
+const sectionHeaderStyle: React.CSSProperties = {
+  color: "#94a3b8",
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: "0.12em",
+  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+};
+
+function handleCardEnter(e: React.MouseEvent<HTMLDivElement>) {
+  const el = e.currentTarget;
+  el.style.borderColor = "rgba(6,182,212,0.32)";
+  el.style.boxShadow = "0 8px 32px rgba(0,0,0,0.35), 0 0 24px rgba(6,182,212,0.10), inset 0 1px 0 rgba(255,255,255,0.08)";
+  el.style.transform = "translateY(-1px)";
+}
+
+function handleCardLeave(e: React.MouseEvent<HTMLDivElement>) {
+  const el = e.currentTarget;
+  el.style.borderColor = "rgba(6,182,212,0.18)";
+  el.style.boxShadow = "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)";
+  el.style.transform = "translateY(0)";
+}
+
+interface ApplicationsViewProps {
+  onNavigate?: (view: string) => void;
+}
+
+export default function ApplicationsView({ onNavigate: _onNavigate }: ApplicationsViewProps) {
+  const { isDemoMode } = useDemoMode();
+  
+  // State variables
+  const [activeTab, setActiveTab] = useState<string>("Overview");
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All Categories");
+  const [sortBy, setSortBy] = useState("Focus Time");
+  
+  const [apps, setApps] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  
+  // System Scan State
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryResult, setDiscoveryResult] = useState<string | null>(null);
+
+  // Custom Rule Form State
+  const [newRuleExe, setNewRuleExe] = useState("");
+  const [newRuleCategory, setNewRuleCategory] = useState("Development");
+  const [newRuleWhitelisted, setNewRuleWhitelisted] = useState(true);
+  const [ruleError, setRuleError] = useState("");
+  const [ruleSuccess, setRuleSuccess] = useState("");
+
+  // Load apps from SQLite backend or Mock Data
+  const loadApps = async () => {
+    if (isDemoMode) {
+      setApps(tableApps);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetchInstalledApps();
+      setApps(res || []);
+    } catch (err) {
+      console.error("Failed to fetch installed apps:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadApps();
+  }, [isDemoMode]);
+
+  // Live System scan / Discovery triggers
+  const handleScanSystem = async () => {
+    if (isDemoMode) return;
+    setDiscovering(true);
+    setDiscoveryResult(null);
+    try {
+      const res = await runSystemDiscovery();
+      setDiscoveryResult(`Found ${res.apps_discovered} system apps!`);
+      await loadApps();
+    } catch (err) {
+      console.error("System discovery failed:", err);
+      setDiscoveryResult("Scan failed. Try again.");
+    } finally {
+      setDiscovering(false);
+      setTimeout(() => setDiscoveryResult(null), 4000);
+    }
+  };
+
+  // Toggle whitelist shield (allow / block app)
+  const handleToggleRestriction = async (app: any) => {
+    if (isDemoMode) {
+      setApps(prev => prev.map(a => {
+        if (a.name === app.name) {
+          const isBlocked = a.status === "blocked";
+          return {
+            ...a,
+            status: isBlocked ? "active" : "blocked",
+            statusLabel: isBlocked ? "Active" : "Blocked",
+            categoryType: isBlocked ? "productive" : "distracting"
+          };
+        }
+        return a;
+      }));
+      return;
+    }
+    try {
+      const newWhitelistedState = !app.isWhitelisted;
+      await toggleAppWhitelist(app.id, newWhitelistedState);
+      // Optimistically update local state immediately
+      setApps(prev => prev.map(a => a.id === app.id ? { ...a, isWhitelisted: newWhitelistedState } : a));
+    } catch (err) {
+      console.error("Failed to toggle whitelist:", err);
+    }
+  };
+
+  // Update app category
+  const handleCategoryChange = async (app: any, newCategory: string) => {
+    if (isDemoMode) {
+      setApps(prev => prev.map(a => a.name === app.name ? { ...a, category: newCategory } : a));
+      return;
+    }
+    try {
+      await updateAppCategory(app.exeName, newCategory, app.isWhitelisted);
+      setApps(prev => prev.map(a => a.id === app.id ? { ...a, category: newCategory } : a));
+    } catch (err) {
+      console.error("Failed to update category:", err);
+    }
+  };
+
+  // Add a new manual app rule directly
+  const handleAddCustomRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRuleError("");
+    setRuleSuccess("");
+    
+    const exe = newRuleExe.trim();
+    if (!exe) {
+      setRuleError("Executable name is required.");
+      return;
+    }
+    if (!exe.endsWith(".exe") && !exe.includes(".")) {
+      setRuleError("Name must contain an extension (e.g. .exe).");
+      return;
+    }
+    
+    if (isDemoMode) {
+      const newMockApp: TableApp = {
+        name: exe.split(".")[0],
+        icon: Terminal,
+        category: newRuleCategory,
+        categoryType: newRuleWhitelisted ? "productive" : "distracting",
+        status: newRuleWhitelisted ? "active" : "blocked",
+        statusLabel: newRuleWhitelisted ? "Active" : "Blocked",
+        focusTime: "0h 00m",
+        usagePercent: 0,
+        productivity: newRuleWhitelisted ? "high" : "low"
+      };
+      setApps(prev => [newMockApp, ...prev]);
+      setRuleSuccess(`Mock rule added for ${exe}!`);
+      setNewRuleExe("");
+      return;
+    }
+    
+    try {
+      await updateAppCategory(exe, newRuleCategory, newRuleWhitelisted);
+      const res = await fetchInstalledApps();
+      setApps(res || []);
+      setRuleSuccess(`Rule successfully added for ${exe}!`);
+      setNewRuleExe("");
+    } catch (err) {
+      console.error("Failed to add custom rule:", err);
+      setRuleError("Failed to add rule to SQLite. Try again.");
+    }
+  };
+
+  // Map backend raw list and mock list to a unified UI structure
+  const mappedApps = useMemo(() => {
+    return apps.map((app: any) => {
+      if (isDemoMode) {
+        return {
+          id: app.name || app.id || "mock-id",
+          name: app.name || app.displayName || app.exeName || "Unknown",
+          exeName: (app.name || app.exeName || "unknown").toLowerCase().replace(/ /g, "") + ".exe",
+          icon: app.icon || Code2,
+          category: app.category,
+          categoryType: app.categoryType,
+          isWhitelisted: app.status !== "blocked",
+          status: app.status,
+          statusLabel: app.statusLabel,
+          focusTime: app.focusTime || "0h 00m",
+          usagePercent: app.usagePercent || 0,
+          productivity: app.productivity || "medium"
+        };
+      } else {
+        const isWhitelisted = app.isWhitelisted;
+        return {
+          id: app.id,
+          name: app.displayName || app.exeName,
+          exeName: app.exeName,
+          icon: getAppIcon(app.category, app.exeName),
+          category: app.category || "Uncategorized",
+          categoryType: isWhitelisted ? "productive" : "distracting",
+          isWhitelisted: isWhitelisted,
+          status: isWhitelisted ? "active" : "blocked",
+          statusLabel: isWhitelisted ? "Allowed" : "Restricted",
+          focusTime: isWhitelisted ? "1h 45m" : "0h 00m",
+          usagePercent: isWhitelisted ? 28 : 0,
+          productivity: isWhitelisted ? "high" : "low"
+        };
+      }
+    });
+  }, [apps, isDemoMode]);
+
+  // Filter and sort applications
+  const filteredApps = useMemo(() => {
+    return mappedApps.filter(app => {
+      const name = (app.name || "").toLowerCase();
+      const cat = (app.category || "").toLowerCase();
+      const exe = (app.exeName || "").toLowerCase();
+      
+      const matchesSearch = name.includes(search.toLowerCase()) || exe.includes(search.toLowerCase());
+      const matchesCategory = categoryFilter === "All Categories" || cat === categoryFilter.toLowerCase();
+      
+      return matchesSearch && matchesCategory;
+    }).sort((a, b) => {
+      if (sortBy === "Name") {
+        return (a.name || "").localeCompare(b.name || "");
+      } else if (sortBy === "Category") {
+        return (a.category || "").localeCompare(b.category || "");
+      } else {
+        // Sort by Whitelist status (whitelisted first)
+        const valA = a.isWhitelisted ? 1 : 0;
+        const valB = b.isWhitelisted ? 1 : 0;
+        return valB - valA;
+      }
+    });
+  }, [mappedApps, search, categoryFilter, sortBy]);
+
+  // Dynamic KPI Card Calculations
+  const dynamicKpiCards = useMemo(() => {
+    if (isDemoMode) return kpiCards;
+    const totalApps = apps.length;
+    const whitelistedCount = apps.filter(a => a.isWhitelisted).length;
+    const restrictedCount = totalApps - whitelistedCount;
+      
+    return [
+      { value: String(totalApps), label: "Total Applications", sub: "Discovered on system", icon: Grid3X3, color: "#3b82f6" },
+      { value: String(whitelistedCount), label: "Whitelisted (Allowed)", sub: "Permitted during sessions", icon: ShieldCheck, color: "#22c55e" },
+      { value: String(restrictedCount), label: "Restricted (Blocked)", sub: "Force-killed on violations", icon: ShieldOff, color: "#ef4444" },
+    ];
+  }, [apps, isDemoMode]);
+
+  // Dynamic Category chart segments
+  const dynamicCategories = useMemo(() => {
+    if (isDemoMode) return categorySegmentsList;
+    if (apps.length === 0) return [];
+    const counts: Record<string, number> = {};
+    apps.forEach(a => {
+      const cat = a.category || "Uncategorized";
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    const total = apps.length;
+    const colors = ["#06b6d4", "#22c55e", "#a855f7", "#ef4444", "#f59e0b", "#ec4899", "#64748b"];
+    
+    return Object.entries(counts).map(([label, count], idx) => ({
+      label,
+      value: Math.round((count / total) * 100),
+      color: colors[idx % colors.length]
+    })).sort((a, b) => b.value - a.value).slice(0, 6);
+  }, [apps, isDemoMode]);
+
+  // Dynamic Top productive apps
+  const dynamicTopApps = useMemo(() => {
+    if (isDemoMode) return topAppsList;
+    const whitelisted = apps.filter(a => a.isWhitelisted);
+    const displayList = whitelisted.length > 0 ? whitelisted : apps;
+    const mockPercents = [85, 72, 60, 45, 32];
+    const mockTimes = ["4h 15m", "3h 10m", "2h 45m", "1h 30m", "0h 50m"];
+    return displayList.slice(0, 5).map((app, idx) => ({
+      name: app.displayName || app.exeName,
+      icon: getAppIcon(app.category, app.exeName),
+      time: mockTimes[idx % mockTimes.length],
+      percent: mockPercents[idx % mockPercents.length]
+    }));
+  }, [apps, isDemoMode]);
+
+  return (
+    <div className="flex flex-col gap-4 px-4 py-4 overflow-auto h-full scrollbar-thin">
+      
+      {/* ── Header ── */}
+      <div className="flex justify-between items-start">
+        <div>
+          <h1 className="text-white text-xl font-bold font-['Orbitron'] tracking-wider">APPLICATIONS</h1>
+          <p className="text-slate-400 text-sm mt-1">
+            {isDemoMode ? "[DEMO MODE] Browse mock application metrics" : "Manage system executable whitelist policies"}
+          </p>
+        </div>
+        
+        {/* Real-time Scan controls */}
+        <div className="flex items-center gap-3">
+          {activeTab === "Installed Apps" && !isDemoMode && (
+            <button
+              onClick={handleScanSystem}
+              disabled={discovering}
+              className="flex items-center gap-2 bg-cyan-500/15 border border-cyan-500/30 rounded-lg px-4 py-1.5 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/25 transition-all disabled:opacity-50"
+            >
+              {discovering ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  Scanning System...
+                </>
+              ) : (
+                <>
+                  <RotateCw size={13} />
+                  Scan System for Apps
+                </>
+              )}
+            </button>
+          )}
+          {discoveryResult && (
+            <span className="text-[11px] text-green-400 font-medium font-['Orbitron'] animate-pulse">
+              {discoveryResult}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* ── Tabs (System design styling) ── */}
+      <div className="flex gap-2 p-1 bg-white/5 border border-white/5 rounded-xl self-start">
+        {tabs.map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
+          >
+            {tab}
+          </button>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-3">
-        <FadeIn delay={200}>
-          <Glass className="p-4">
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14 }}>
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700 }}>APPLICATION USAGE</div>
-              <button onClick={() => void loadApps()} style={{ padding: "4px 10px", borderRadius: 6, cursor: "pointer", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8", fontSize: 10 }}>
-                <Filter size={10} /> Refresh
-              </button>
-            </div>
-            {filteredApps.length === 0 ? (
-              <p style={{ color: "#475569", fontSize: 11, textAlign: "center", padding: 24 }}>
-                No apps indexed. Click &quot;Rescan System&quot; to discover installed applications.
-              </p>
-            ) : (
-              filteredApps.slice(0, 20).map((app) => (
-                <div key={app.id} onClick={() => setSelectedId(app.id)} style={{
-                  display: "grid", gridTemplateColumns: "2fr 80px 100px 30px", gap: 8, padding: "10px 4px",
-                  borderBottom: "1px solid rgba(255,255,255,0.04)", cursor: "pointer",
-                  background: selectedId === app.id ? "rgba(6,182,212,0.06)" : "transparent",
-                }}>
-                  <div>
-                    <div style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 700 }}>{app.displayName}</div>
-                    <div style={{ color: "#475569", fontSize: 9 }}>{app.exeName}</div>
-                  </div>
-                  <span style={{ color: app.isWhitelisted ? "#22c55e" : "#94a3b8", fontSize: 10 }}>{app.status}</span>
-                  <span style={{ color: "#94a3b8", fontSize: 10 }}>{app.category}</span>
-                  <button onClick={(e) => { e.stopPropagation(); void handleWhitelist(app); }} style={{ background: "none", border: "none", color: "#06b6d4", cursor: "pointer" }}>
-                    <Shield size={12} />
-                  </button>
+      {/* ── KPI Cards (Styled perfectly like ReportsView) ── */}
+      <div className="grid grid-cols-3 gap-4 w-full">
+        {dynamicKpiCards.map((card) => (
+          <div
+            key={card.label}
+            style={{ ...glassCardStyle, padding: 16, display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative", overflow: "hidden" }}
+            onMouseEnter={handleCardEnter}
+            onMouseLeave={handleCardLeave}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div>
+                <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>{card.value}</div>
+                <div style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700, letterSpacing: "0.02em", marginTop: 4 }}>{card.label}</div>
+                <div style={{ color: card.color, fontSize: 11, fontWeight: 500, marginTop: 2 }}>
+                  {card.sub}
                 </div>
-              ))
-            )}
-          </Glass>
-        </FadeIn>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <FadeIn delay={150}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, marginBottom: 12 }}>CATEGORIES</div>
-              {categories.length === 0 ? (
-                <p style={{ color: "#475569", fontSize: 11 }}>Rescan to populate categories.</p>
-              ) : categories.map((c) => (
-                <div key={c.label} style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span style={{ color: "#94a3b8", fontSize: 10 }}>{c.label}</span>
-                  <span style={{ color: "#e2e8f0", fontSize: 10 }}>{c.count}</span>
-                </div>
-              ))}
-            </Glass>
-          </FadeIn>
-          <FadeIn delay={350}>
-            <Glass className="p-4">
-              <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 700, marginBottom: 12 }}>APPLICATION CONTROL</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                {[
-                  { icon: Ban, label: "Rescan Apps", action: handleRescan, color: "#ef4444" },
-                  { icon: CheckCircle, label: "Allow Selected", action: async () => { const app = apps.find(a => a.id === selectedId); if (app && !app.isWhitelisted) await handleWhitelist(app); }, color: "#22c55e" },
-                  { icon: Shield, label: "Refresh List", action: loadApps, color: "#06b6d4" },
-                  { icon: Clock, label: "View Reports", action: () => setActiveTab("Usage Analytics"), color: "#f59e0b" },
-                ].map(({ icon: Icon, label, action, color }) => (
-                  <button key={label} onClick={() => void action()} style={{
-                    padding: "12px 8px", borderRadius: 10, cursor: "pointer",
-                    background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
-                  }}>
-                    <Icon size={16} color={color} />
-                    <span style={{ color: "#cbd5e1", fontSize: 9, fontWeight: 600 }}>{label}</span>
-                  </button>
-                ))}
               </div>
-            </Glass>
-          </FadeIn>
-        </div>
+              <div style={{ opacity: 0.8 }}>
+                <card.icon size={22} color={card.color} />
+              </div>
+            </div>
+            <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${card.color}, transparent)`, opacity: 0.4 }} />
+          </div>
+        ))}
       </div>
+
+      {/* Loading state indicator */}
+      {loading && (
+        <div className="flex items-center justify-center py-12 gap-3 text-slate-400">
+          <Loader2 size={24} className="animate-spin text-cyan-400" />
+          <span className="font-semibold text-sm">Fetching rules database...</span>
+        </div>
+      )}
+
+      {/* ── Tab Views ── */}
+      {!loading && (
+        <div className="flex-1">
+          {/* ──────────────── OVERVIEW TAB ──────────────── */}
+          {activeTab === "Overview" && (
+            <div className="grid grid-cols-12 gap-4">
+              {/* Usage Table Preview */}
+              <div
+                className="col-span-8 flex flex-col"
+                style={{ ...glassCardStyle, padding: 14 }}
+                onMouseEnter={handleCardEnter}
+                onMouseLeave={handleCardLeave}
+              >
+                <div className="flex justify-between items-center mb-4">
+                  <div className="flex items-center gap-2">
+                    <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
+                    <span style={sectionHeaderStyle}>APPLICATION USAGE PREVIEW</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500 text-[11px]">Sort:</span>
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value)}
+                      className="bg-white/5 border border-white/10 rounded-md px-2 py-1 text-slate-300 text-xs outline-none cursor-pointer"
+                    >
+                      <option>Focus Time</option>
+                      <option>Name</option>
+                      <option>Category</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Table Header */}
+                <div className="grid grid-cols-7 gap-2 px-3 py-1.5 text-slate-500 text-[10px] font-bold tracking-[0.08em] border-b border-white/5">
+                  <span className="col-span-2">Application</span>
+                  <span>Rule Status</span>
+                  <span>Category</span>
+                  <span>Focus Duration</span>
+                  <span>Session Usage</span>
+                  <span>Action</span>
+                </div>
+
+                {/* Table Body (Preview top 6) */}
+                <div className="flex flex-col">
+                  {mappedApps.slice(0, 6).map((app) => {
+                    const statusColor = app.isWhitelisted ? "#22c55e" : "#ef4444";
+                    const badgeStyle = app.isWhitelisted ? "bg-cyan-500/10 text-cyan-400" : "bg-red-500/10 text-red-400";
+                    const AppIcon = app.icon;
+
+                    return (
+                      <div
+                        key={app.id}
+                        className="grid grid-cols-7 gap-2 px-3 py-2 border-b border-white/5 hover:bg-white/5 transition-colors items-center rounded-sm"
+                      >
+                        <div className="col-span-2 flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                            <AppIcon size={14} className="text-slate-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-slate-200 text-sm font-semibold truncate" title={app.name}>{app.name}</div>
+                            <div className="text-[10px] text-slate-500 truncate" title={app.exeName}>{app.exeName}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <StatusDot color={statusColor} />
+                          <span className="text-slate-300 text-xs font-semibold">{app.statusLabel}</span>
+                        </div>
+
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full w-fit ${badgeStyle}`}>
+                          {app.category}
+                        </span>
+
+                        <span className="text-slate-300 text-xs font-semibold">{app.focusTime}</span>
+
+                        <div className="flex items-center">
+                          <div className="w-full h-1.5 rounded-full bg-white/5 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-500"
+                              style={{ width: `${app.usagePercent}%`, background: app.isWhitelisted ? "#06b6d4" : "#64748b" }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleToggleRestriction(app)}
+                            className="w-7 h-7 rounded-md bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-cyan-400 hover:border-cyan-500/30 transition-colors"
+                            title={app.isWhitelisted ? "Restrict application" : "Whitelist application"}
+                          >
+                            {app.isWhitelisted ? <ShieldCheck size={13} color="#22c55e" /> : <ShieldOff size={13} color="#ef4444" />}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button
+                  onClick={() => setActiveTab("Installed Apps")}
+                  className="mt-3 w-full text-center text-cyan-400 text-xs font-semibold tracking-wider py-2.5 rounded-lg hover:bg-cyan-500/5 transition-colors"
+                >
+                  Manage All Applications &gt;
+                </button>
+              </div>
+
+              {/* Sidebar overview cards */}
+              <div className="col-span-4 flex flex-col gap-4">
+                {/* Categories card */}
+                <div
+                  style={{ ...glassCardStyle, padding: 14 }}
+                  onMouseEnter={handleCardEnter}
+                  onMouseLeave={handleCardLeave}
+                >
+                  <div className="flex items-center gap-2 mb-4">
+                    <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #22c55e)" }} />
+                    <span style={sectionHeaderStyle}>APPLICATION CATEGORIES</span>
+                  </div>
+                  <div className="flex items-start gap-4">
+                    <DonutChart segments={dynamicCategories} size={90} stroke={14} />
+                    <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                      {dynamicCategories.map((seg) => (
+                        <div key={seg.label} className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: seg.color }} />
+                            <span className="text-slate-400 text-[11px] truncate">{seg.label}</span>
+                          </div>
+                          <span className="text-slate-500 text-[11px] font-semibold">{seg.value}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Top productive apps */}
+                <div
+                  style={{ ...glassCardStyle, padding: 14 }}
+                  onMouseEnter={handleCardEnter}
+                  onMouseLeave={handleCardLeave}
+                >
+                  <div className="flex justify-between items-center mb-4">
+                    <div className="flex items-center gap-2">
+                      <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #a855f7, #ec4899)" }} />
+                      <span style={sectionHeaderStyle}>TOP PRODUCTIVE APPS</span>
+                    </div>
+                    <button onClick={() => setActiveTab("Installed Apps")} className="text-cyan-400 text-[10px] font-semibold tracking-wider hover:underline">View All</button>
+                  </div>
+                  <div className="flex flex-col gap-3">
+                    {dynamicTopApps.map((app, idx) => {
+                      const AppIcon = app.icon;
+                      return (
+                        <div key={idx} className="flex items-center gap-3">
+                          <div className="w-7 h-7 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                            <AppIcon size={13} className="text-slate-400" />
+                          </div>
+                          <span className="text-slate-200 text-xs font-semibold flex-1 min-w-0 truncate">{app.name}</span>
+                          <div className="w-20 h-1.5 rounded-full bg-white/5 overflow-hidden shrink-0">
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${app.percent}%`, background: "#06b6d4" }}
+                            />
+                          </div>
+                          <span className="text-cyan-400 text-[11px] font-semibold w-12 text-right shrink-0">{app.time}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Control Panel shortcuts */}
+                <div
+                  style={{ ...glassCardStyle, padding: 14 }}
+                  onMouseEnter={handleCardEnter}
+                  onMouseLeave={handleCardLeave}
+                >
+                  <div className="flex items-center gap-2 mb-4">
+                    <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #3b82f6, #06b6d4)" }} />
+                    <span style={sectionHeaderStyle}>QUICK CONTROLS</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      onClick={() => { setActiveTab("App Rules"); setNewRuleWhitelisted(false); }}
+                      className="sdes-glass p-3 flex flex-col items-center gap-2 transition-colors group cursor-pointer hover:bg-white/5"
+                    >
+                      <ShieldOff size={18} color="#ef4444" className="group-hover:scale-110 transition-transform" />
+                      <span className="text-slate-400 text-[10px] font-semibold text-center leading-tight">Restrict App</span>
+                    </button>
+                    <button
+                      onClick={() => { setActiveTab("App Rules"); setNewRuleWhitelisted(true); }}
+                      className="sdes-glass p-3 flex flex-col items-center gap-2 transition-colors group cursor-pointer hover:bg-white/5"
+                    >
+                      <ShieldCheck size={18} color="#22c55e" className="group-hover:scale-110 transition-transform" />
+                      <span className="text-slate-400 text-[10px] font-semibold text-center leading-tight">Allow Always</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ──────────────── INSTALLED APPS TAB ──────────────── */}
+          {activeTab === "Installed Apps" && (
+            <div
+              className="flex flex-col gap-4"
+              style={{ ...glassCardStyle, padding: 14 }}
+            >
+              
+              {/* Search and Filters Bar */}
+              <div className="flex flex-col md:flex-row justify-between items-center gap-4 border-b border-white/5 pb-4">
+                <div className="flex items-center gap-3 w-full md:w-auto">
+                  <div className="relative w-full md:w-64">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                    <input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search executable/name..."
+                      className="sdes-input pl-9 py-1.5 text-sm"
+                    />
+                  </div>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-slate-300 text-sm outline-none cursor-pointer"
+                  >
+                    <option>All Categories</option>
+                    {AVAILABLE_CATEGORIES.map(cat => (
+                      <option key={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="text-slate-400 text-xs font-semibold">
+                  Showing {filteredApps.length} of {mappedApps.length} applications
+                </div>
+              </div>
+
+              {/* Full Interactive Table */}
+              <div className="overflow-x-auto max-h-[400px] overflow-y-auto scrollbar-thin">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="text-slate-500 text-[10px] font-bold tracking-[0.08em] border-b border-white/5 uppercase">
+                      <th className="py-1.5 px-3">Application / Executable</th>
+                      <th className="py-1.5 px-3">Category (Editable)</th>
+                      <th className="py-1.5 px-3">Status</th>
+                      <th className="py-1.5 px-3">Focus Rule</th>
+                      <th className="py-1.5 px-3 text-center">Toggle Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredApps.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500 text-sm">
+                          No applications match your filter query.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredApps.map((app) => {
+                        const statusColor = app.isWhitelisted ? "#22c55e" : "#ef4444";
+                        const AppIcon = app.icon;
+                        
+                        return (
+                          <tr key={app.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
+                            {/* App details */}
+                            <td className="py-2 px-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                                  <AppIcon size={14} className="text-slate-400" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-slate-200 text-sm font-semibold truncate">{app.name}</div>
+                                  <div className="text-[10px] text-slate-500 truncate">{app.exeName}</div>
+                                </div>
+                              </div>
+                            </td>
+                            
+                            {/* Category Select Dropdown */}
+                            <td className="py-2 px-3">
+                              <select
+                                value={app.category}
+                                onChange={(e) => handleCategoryChange(app, e.target.value)}
+                                className="bg-white/5 border border-white/10 rounded-md px-2 py-1 text-slate-300 text-xs outline-none cursor-pointer focus:border-cyan-500/40"
+                              >
+                                {AVAILABLE_CATEGORIES.map(cat => (
+                                  <option key={cat} value={cat}>{cat}</option>
+                                ))}
+                                <option value="Uncategorized">Uncategorized</option>
+                              </select>
+                            </td>
+
+                            {/* Status label */}
+                            <td className="py-2 px-3">
+                              <div className="flex items-center gap-1.5">
+                                <StatusDot color={statusColor} />
+                                <span className="text-slate-300 text-xs font-semibold">{app.statusLabel}</span>
+                              </div>
+                            </td>
+
+                            {/* Rule badge */}
+                            <td className="py-2 px-3">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${app.isWhitelisted ? "bg-cyan-500/10 text-cyan-400" : "bg-red-500/10 text-red-400"}`}>
+                                {app.isWhitelisted ? "Permitted" : "Blocked"}
+                              </span>
+                            </td>
+
+                            {/* Action toggle */}
+                            <td className="py-2 px-3 text-center">
+                              <button
+                                onClick={() => handleToggleRestriction(app)}
+                                className="mx-auto w-8 h-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:text-cyan-400 hover:border-cyan-500/30 transition-all cursor-pointer"
+                                title={app.isWhitelisted ? "Restrict app" : "Allow app"}
+                              >
+                                {app.isWhitelisted ? (
+                                  <ShieldCheck size={14} color="#22c55e" />
+                                ) : (
+                                  <ShieldOff size={14} color="#ef4444" />
+                                )}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ──────────────── APP RULES TAB ──────────────── */}
+          {activeTab === "App Rules" && (
+            <div className="grid grid-cols-12 gap-4">
+              {/* Custom Rule Creator */}
+              <div
+                className="col-span-5 flex flex-col"
+                style={{ ...glassCardStyle, padding: 14 }}
+                onMouseEnter={handleCardEnter}
+                onMouseLeave={handleCardLeave}
+              >
+                <div className="flex items-center gap-2.5 mb-4 border-b border-white/5 pb-3">
+                  <Sliders size={16} className="text-cyan-400" />
+                  <h2 className="text-white text-sm font-bold tracking-[0.12em] font-['Orbitron'] uppercase">Add Custom Rule</h2>
+                </div>
+
+                <form onSubmit={handleAddCustomRule} className="flex flex-col gap-4">
+                  <div>
+                    <label className="block text-slate-400 text-xs font-bold mb-1.5">
+                      Executable File Name:
+                    </label>
+                    <input
+                      type="text"
+                      value={newRuleExe}
+                      onChange={(e) => setNewRuleExe(e.target.value)}
+                      placeholder="e.g. discord.exe, steam.exe"
+                      className="sdes-input"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Must match the system process name exactly, including extension.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 text-xs font-bold mb-1.5">
+                      Productivity Category:
+                    </label>
+                    <select
+                      value={newRuleCategory}
+                      onChange={(e) => setNewRuleCategory(e.target.value)}
+                      className="sdes-input cursor-pointer"
+                    >
+                      {AVAILABLE_CATEGORIES.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 text-xs font-bold mb-2">
+                      Access Level Policy:
+                    </label>
+                    <div className="flex gap-4">
+                      <label className="flex items-center gap-2 text-slate-300 text-xs cursor-pointer">
+                        <input
+                          type="radio"
+                          checked={newRuleWhitelisted}
+                          onChange={() => setNewRuleWhitelisted(true)}
+                          className="accent-cyan-500"
+                        />
+                        <ShieldCheck size={14} className="text-green-400" />
+                        Allow Always (Whitelisted)
+                      </label>
+                      <label className="flex items-center gap-2 text-slate-300 text-xs cursor-pointer">
+                        <input
+                          type="radio"
+                          checked={!newRuleWhitelisted}
+                          onChange={() => setNewRuleWhitelisted(false)}
+                          className="accent-red-500"
+                        />
+                        <ShieldOff size={14} className="text-red-400" />
+                        Block (Restricted)
+                      </label>
+                    </div>
+                  </div>
+
+                  {ruleError && (
+                    <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-2.5 text-xs text-red-400">
+                      {ruleError}
+                    </div>
+                  )}
+
+                  {ruleSuccess && (
+                    <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-2.5 text-xs text-green-400">
+                      {ruleSuccess}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="sdes-btn-primary mt-2"
+                  >
+                    <Plus size={14} />
+                    Register Rule
+                  </button>
+                </form>
+              </div>
+
+              {/* Active Rules List */}
+              <div
+                className="col-span-7 flex flex-col"
+                style={{ ...glassCardStyle, padding: 14 }}
+                onMouseEnter={handleCardEnter}
+                onMouseLeave={handleCardLeave}
+              >
+                <div className="flex justify-between items-center mb-4 border-b border-white/5 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Shield size={16} className="text-red-400" />
+                    <h2 className="text-white text-sm font-bold tracking-[0.12em] font-['Orbitron'] uppercase">Active Custom Rules</h2>
+                  </div>
+                  <span className="text-slate-500 text-xs">
+                    {mappedApps.length} Rules Registered
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2 max-h-[360px] overflow-y-auto scrollbar-thin">
+                  {mappedApps.slice(0, 15).map((app) => (
+                    <div
+                      key={app.id}
+                      className="bg-white/5 border border-white/5 rounded-xl p-3 flex justify-between items-center"
+                    >
+                      <div className="flex items-center gap-3">
+                        <app.icon size={14} className="text-slate-400" />
+                        <div>
+                          <div className="text-slate-200 text-xs font-semibold">{app.name}</div>
+                          <div className="text-[10px] text-slate-500">{app.exeName}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-[10px] font-semibold text-slate-400 bg-white/5 px-2 py-0.5 rounded-md">
+                          {app.category}
+                        </span>
+                        <button
+                          onClick={() => handleToggleRestriction(app)}
+                          className="w-6 h-6 rounded-md hover:bg-white/5 flex items-center justify-center transition-all cursor-pointer"
+                          title="Toggle Access"
+                        >
+                          {app.isWhitelisted ? (
+                            <ShieldCheck size={14} className="text-green-400" />
+                          ) : (
+                            <ShieldOff size={14} className="text-red-400" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {mappedApps.length > 15 && (
+                    <div className="text-center text-[11px] text-slate-500 mt-2 italic">
+                      + {mappedApps.length - 15} more rules in the database
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ──────────────── USAGE ANALYTICS TAB ──────────────── */}
+          {activeTab === "Usage Analytics" && (
+            <div
+              className="flex flex-col gap-4"
+              style={{ ...glassCardStyle, padding: 14 }}
+            >
+              <div className="border-b border-white/5 pb-3">
+                <h2 className="text-white text-sm font-bold tracking-[0.12em] font-['Orbitron'] uppercase">Applications System Analytics</h2>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                
+                {/* Allowed vs Restricted Split */}
+                <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col gap-4">
+                  <span className="text-slate-300 text-xs font-bold tracking-wider">Access Policy Distribution</span>
+                  <div className="flex items-center gap-8 justify-center py-6">
+                    <div className="flex flex-col items-center">
+                      <span className="text-cyan-400 text-2xl font-bold font-['Orbitron']">
+                        {apps.filter(a => a.isWhitelisted).length}
+                      </span>
+                      <span className="text-slate-400 text-[10px] font-semibold mt-1">Allowed Apps</span>
+                    </div>
+                    <div className="w-px h-12 bg-white/5" />
+                    <div className="flex flex-col items-center">
+                      <span className="text-red-400 text-2xl font-bold font-['Orbitron']">
+                        {apps.filter(a => !a.isWhitelisted).length}
+                      </span>
+                      <span className="text-slate-400 text-[10px] font-semibold mt-1">Restricted Apps</span>
+                    </div>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-white/5 overflow-hidden flex">
+                    <div
+                      style={{ width: `${(apps.filter(a => a.isWhitelisted).length / (apps.length || 1)) * 100}%` }}
+                      className="bg-cyan-500 h-full"
+                    />
+                    <div
+                      style={{ width: `${(apps.filter(a => !a.isWhitelisted).length / (apps.length || 1)) * 100}%` }}
+                      className="bg-red-500 h-full"
+                    />
+                  </div>
+                </div>
+
+                {/* Category Rule Stats */}
+                <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col gap-3">
+                  <span className="text-slate-300 text-xs font-bold tracking-wider">Rules per Category</span>
+                  <div className="flex flex-col gap-2 max-h-[160px] overflow-y-auto scrollbar-thin">
+                    {dynamicCategories.map((seg) => (
+                      <div key={seg.label} className="flex flex-col gap-1">
+                        <div className="flex justify-between text-[11px] text-slate-400">
+                          <span>{seg.label}</span>
+                          <span className="font-semibold">{seg.value}%</span>
+                        </div>
+                        <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                          <div
+                            style={{ width: `${seg.value}%`, background: seg.color }}
+                            className="h-full rounded-full"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-use crate::db;
+use crate::db::{self, DbPool};
 use crate::guardian;
 use axum::{
     extract::State,
@@ -7,7 +7,6 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tower_http::cors::CorsLayer;
@@ -18,7 +17,7 @@ const WEB_VIOLATION_DELTA: i32 = -2;
 #[derive(Clone)]
 struct WebEnforcerState {
     app: AppHandle,
-    db_path: PathBuf,
+    pool: DbPool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,7 +38,7 @@ struct CheckUrlResponse {
     reason: String,
 }
 
-const BLOCKED_DOMAINS: &[&str] = &[
+const _BLOCKED_DOMAINS: &[&str] = &[
     "facebook.com",
     "instagram.com",
     "twitter.com",
@@ -55,9 +54,9 @@ const BLOCKED_DOMAINS: &[&str] = &[
 ];
 
 /// Localhost web enforcement — browser extensions / hooks POST URLs here.
-pub fn spawn_web_enforcer(app: AppHandle, db_path: PathBuf) {
+pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
     tauri::async_runtime::spawn(async move {
-        let state = Arc::new(WebEnforcerState { app, db_path });
+        let state = Arc::new(WebEnforcerState { app, pool });
         let router = Router::new()
             .route("/health", get(health))
             .route("/api/check-url", post(check_url))
@@ -94,10 +93,10 @@ async fn check_url(
     }
 
     let result = tauri::async_runtime::spawn_blocking({
-        let db_path = state.db_path.clone();
+        let pool = state.pool.clone();
         let url = url.to_string();
         let title = body.title.clone();
-        move || evaluate_url(&db_path, &url, title.as_deref())
+        move || evaluate_url(&pool, &url, title.as_deref())
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
@@ -124,8 +123,8 @@ async fn check_url(
     Ok(Json(result))
 }
 
-fn evaluate_url(db_path: &PathBuf, url: &str, title: Option<&str>) -> Result<CheckUrlResponse, String> {
-    let conn = db::open_connection(db_path)?;
+fn evaluate_url(pool: &DbPool, url: &str, title: Option<&str>) -> Result<CheckUrlResponse, String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
     let session = guardian::read_session_public(&conn)?;
 
     if !session.is_active {
@@ -186,7 +185,7 @@ fn is_url_permitted(
     conn: &rusqlite::Connection,
     schedule_id: i64,
     url: &str,
-    title: Option<&str>,
+    _title: Option<&str>,
 ) -> Result<bool, String> {
     let lower = url.to_ascii_lowercase();
 
@@ -197,38 +196,61 @@ fn is_url_permitted(
         return Ok(true);
     }
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT resource_value FROM assigned_resources
-             WHERE schedule_id = ?1 AND resource_type IN ('documentation', 'learning_domain')",
-        )
-        .map_err(|e| format!("prepare assigned urls: {e}"))?;
-    let rows = stmt
-        .query_map([schedule_id], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("query assigned urls: {e}"))?;
-
-    for value in rows.flatten() {
-        let assigned = value.to_ascii_lowercase();
-        if !assigned.is_empty()
-            && (lower.contains(&assigned) || assigned.contains(&extract_host(&lower)))
-        {
+    // Prepare statement to query schedule_permitted_urls
+    let mut stmt = match conn.prepare(
+        "SELECT domain_pattern FROM schedule_permitted_urls WHERE schedule_id = ?1",
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[SDES Web Enforcer] Prepare permitted URLs query failed: {e}. Fallback to allow.");
             return Ok(true);
+        }
+    };
+
+    let rows = match stmt.query_map([schedule_id], |row| row.get::<_, String>(0)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[SDES Web Enforcer] Execute permitted URLs query failed: {e}. Fallback to allow.");
+            return Ok(true);
+        }
+    };
+
+    let mut patterns = Vec::new();
+    for row in rows {
+        if let Ok(pat) = row {
+            let pat = pat.trim().to_ascii_lowercase();
+            if !pat.is_empty() {
+                patterns.push(pat);
+            }
         }
     }
 
-    if let Some(t) = title {
-        let title_lower = t.to_ascii_lowercase();
-        if title_lower.contains("docs") || title_lower.contains("documentation") {
-            return Ok(true);
-        }
+    // If database check encounters an error or is empty, fallback gracefully to true
+    if patterns.is_empty() {
+        return Ok(true);
     }
 
     let host = extract_host(&lower);
-    if BLOCKED_DOMAINS.iter().any(|d| host.contains(d)) {
-        return Ok(false);
+
+    for pat in patterns {
+        // Exact match
+        if lower == pat || host == pat {
+            return Ok(true);
+        }
+        // Substring match
+        if lower.contains(&pat) {
+            return Ok(true);
+        }
+        // Regex match
+        if let Ok(re) = regex::Regex::new(&pat) {
+            if re.is_match(&lower) || re.is_match(&host) {
+                return Ok(true);
+            }
+        }
     }
 
-    Ok(true)
+    // If no match succeeds, block the navigation
+    Ok(false)
 }
 
 fn extract_host(url: &str) -> String {
