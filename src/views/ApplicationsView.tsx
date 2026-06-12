@@ -745,201 +745,6 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                         <div key={seg.label} className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full shrink-0" style={{ background: seg.color }} />
-            animate="show"
-            className="dashboard-card" style={{ ...glassCardStyle, padding: "16px 20px", display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative", overflow: "hidden" }}
-            onMouseEnter={handleCardEnter}
-            onMouseLeave={handleCardLeave}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-              <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontWeight: 600 }}>{card.label}</div>
-              <div style={{ opacity: 0.8, background: "rgba(255,255,255,0.05)", padding: 6, borderRadius: 8 }}>
-                <card.icon size={16} color={card.color} />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-baseline gap-2">
-                <span style={{ color: "var(--text-white, #fff)", fontSize: 26, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>{card.value}</span>
-                <span style={{ color: card.color === "#22c55e" ? "#22c55e" : "#94a3b8", fontSize: 11, fontWeight: 500 }}>{card.sub}</span>
-              </div>
-              {card.trend && (
-                <div style={{ color: "#22c55e", fontSize: 10, fontWeight: 600, marginTop: 8 }}>
-                  {card.trend}
-                </div>
-              )}
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
-      {/* Loading state indicator */}
-      {loading && (
-        <div className="flex items-center justify-center py-12 gap-3 text-slate-400">
-          <Loader2 size={24} className="animate-spin text-cyan-400" />
-          <span className="font-semibold text-sm">Fetching rules database...</span>
-        </div>
-      )}
-
-      {/* ── Tab Views ── */}
-      {!loading && (
-        <div className="flex-1">
-          {/* ──────────────── OVERVIEW TAB ──────────────── */}
-          {activeTab === "Overview" && (
-            <div className="grid grid-cols-12 gap-4">
-              {/* Usage Table Preview */}
-              <div
-variants={appCardVariants} initial="hidden" animate="show" className="col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
-            onMouseEnter={handleCardEnter}
-            onMouseLeave={handleCardLeave}
-          >
-                <div className="flex justify-between items-center" style={{ padding: "20px 20px 12px 20px" }}>
-                  <div className="flex items-center gap-2">
-                    <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATION USAGE</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-400 text-xs">Sort by:</span>
-                      <select
-                        value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value)}
-                        className="bg-transparent text-slate-300 text-xs outline-none cursor-pointer border-none"
-                      >
-                        <option>Focus Time</option>
-                        <option>Name</option>
-                        <option>Category</option>
-                      </select>
-                    </div>
-                    <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition-colors text-xs text-slate-300">
-                      <Sliders size={13} />
-                      Filter
-                    </button>
-                    <button className="w-7 h-7 rounded-lg flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300">
-                      <span className="mb-2.5 tracking-widest leading-none">...</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Table Header */}
-                <div className="grid grid-cols-12 gap-2 text-slate-400 text-xs font-semibold border-b border-white/10" style={{ padding: "12px 20px", letterSpacing: "0.02em" }}>
-                  <span className="col-span-3">Application</span>
-                  <span className="col-span-2">Status</span>
-                  <span className="col-span-2">Category</span>
-                  <span className="col-span-1">Focus Time</span>
-                  <span className="col-span-2 text-center">Usage</span>
-                  <span className="col-span-1 text-center">Productivity</span>
-                  <span className="col-span-1 text-right">Action</span>
-                </div>
-
-                {/* Table Body */}
-                <div className="flex flex-col pt-2" style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-                  {mappedApps.slice(0, 8).map((app) => {
-                    const statusColor = app.status === "active" ? "#22c55e" : app.status === "blocked" ? "#ef4444" : "#64748b";
-                    
-                    const prodPillBg = app.productivity === "high" ? "rgba(34,197,94,0.15)" : app.productivity === "low" ? "rgba(239,68,68,0.15)" : "rgba(245,158,11,0.15)";
-                    const prodPillColor = app.productivity === "high" ? "#22c55e" : app.productivity === "low" ? "#ef4444" : "#f59e0b";
-                    const prodPillText = app.productivity.charAt(0).toUpperCase() + app.productivity.slice(1);
-                    
-                    const AppIcon = app.icon;
-
-                    return (
-                      <div
-                        key={app.id}
-                        className="grid grid-cols-12 gap-2 border-b border-white/5 hover:bg-white/5 transition-colors items-center"
-                        style={{ padding: "16px 20px" }}
-                      >
-                        {/* Application */}
-                        <div className="col-span-3 flex items-center gap-3 min-w-0">
-                          {app.iconUrl ? (
-                            <img src={app.iconUrl} alt={app.name} className="w-8 h-8 object-contain shrink-0" />
-                          ) : (
-                            <div className="w-8 h-8 shrink-0 flex items-center justify-center bg-white/5 rounded-md border border-white/10">
-                              <AppIcon size={16} className="text-cyan-400" />
-                            </div>
-                          )}
-                          <div className="flex flex-col gap-1 min-w-0">
-                            <span className="text-slate-200 text-sm font-semibold truncate leading-none" title={app.name}>{app.name}</span>
-                            <div className="flex flex-wrap items-center gap-2 mt-1">
-                              {app.categoryType === "productive" && <div style={{ display: "flex", alignItems: "center", justifyItems: "center", justifyContent: "center", fontSize: "10px", padding: "0 6px", minHeight: "18px", borderRadius: "4px", backgroundColor: "rgba(6,182,212,0.1)", color: "#22d3ee", border: "1px solid rgba(6,182,212,0.3)", fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }}>Productive</div>}
-                              {app.categoryType === "neutral" && <div style={{ display: "flex", alignItems: "center", justifyItems: "center", justifyContent: "center", fontSize: "10px", padding: "0 6px", minHeight: "18px", borderRadius: "4px", backgroundColor: "rgba(245,158,11,0.1)", color: "#fbbf24", border: "1px solid rgba(245,158,11,0.3)", fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }}>Neutral</div>}
-                              {app.categoryType === "distracting" && <div style={{ display: "flex", alignItems: "center", justifyItems: "center", justifyContent: "center", fontSize: "10px", padding: "0 6px", minHeight: "18px", borderRadius: "4px", backgroundColor: "rgba(239,68,68,0.1)", color: "#f87171", border: "1px solid rgba(239,68,68,0.3)", fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }}>Distracting</div>}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Status */}
-                        <div className="col-span-2 flex items-center gap-2">
-                          <StatusDot color={statusColor} />
-                          <span className="text-slate-300 text-sm" style={{ color: statusColor }}>{app.statusLabel}</span>
-                        </div>
-
-                        {/* Category */}
-                        <span className="col-span-2 text-slate-300 text-sm truncate">{app.category}</span>
-
-                        {/* Focus Time */}
-                        <span className="col-span-1 text-slate-200 text-sm">{app.focusTime}</span>
-
-                        {/* Usage */}
-                        <div className="col-span-2 flex items-center gap-3">
-                          <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all duration-500"
-                              style={{ width: `${app.usagePercent}%`, background: "#06b6d4" }}
-                            />
-                          </div>
-                          <span className="text-slate-400 text-xs w-8 text-right font-medium">{app.usagePercent}%</span>
-                        </div>
-
-                        {/* Productivity */}
-                        <div className="col-span-1 flex justify-center items-center">
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: 700, padding: "0 10px", minHeight: "22px", borderRadius: "5px", background: prodPillBg, color: prodPillColor, border: `1px solid ${prodPillColor}`, letterSpacing: "0.05em", whiteSpace: "nowrap", minWidth: "45px" }}>
-                            {prodPillText}
-                          </div>
-                        </div>
-
-                        {/* Action */}
-                        <div className="col-span-1 flex justify-end items-center gap-1.5 pr-2">
-                          <button className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white border border-transparent hover:border-white/10 transition-colors bg-transparent">
-                            <Shield size={12} />
-                          </button>
-                          <button className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white border border-transparent hover:border-white/10 transition-colors bg-transparent">
-                            <span className="mb-2 leading-none">...</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="px-5 mt-4 flex items-center justify-center">
-                  <button
-                    onClick={() => setActiveTab("Installed Apps")}
-                    className="text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition-colors"
-                  >
-                    View All Applications <span className="text-[10px]">&gt;</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Sidebar overview cards */}
-              <div className="col-span-4 flex flex-col gap-4">
-                {/* Categories card */}
-                <motion.div
-                  variants={appCardVariants}
-                  initial="hidden"
-                  animate="show"
-                  className="dashboard-card" style={{ ...glassCardStyle, padding: 14 }}
-                  onMouseEnter={handleCardEnter}
-                  onMouseLeave={handleCardLeave}
-                >
-                  <div className="flex items-center gap-2 mb-4">
-                    <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATION CATEGORIES</span>
-                  </div>
-                  <div className="flex items-start gap-4">
-                    <DonutChart segments={dynamicCategories} size={90} stroke={14} centerText={isDemoMode ? 142 : undefined} />
-                    <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-                      {dynamicCategories.map((seg) => (
-                        <div key={seg.label} className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: seg.color }} />
                             <span className="text-slate-400 text-[11px] truncate">{seg.label}</span>
                           </div>
                           <span className="text-slate-500 text-[11px] font-semibold">{seg.value}%</span>
@@ -947,7 +752,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                       ))}
                     </div>
                   </div>
-                </motion.div>
+                </div>
 
                 {/* Top productive apps */}
                 <motion.div
@@ -988,7 +793,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                       );
                     })}
                   </div>
-                </motion.div>
+                </div>
 
                 {/* Application Control panel */}
                 <motion.div
@@ -1041,7 +846,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-500">Manage how applications behave during focus sessions.</p>
-                </motion.div>
+                </div>
               </div>
             </div>
           )}
@@ -1117,7 +922,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                                 </div>
                                 <div className="min-w-0">
                                   <div className="text-slate-200 text-sm font-semibold truncate">{app.name}</div>
-                                  <div className="text-[10px] text-slate-500">{app.exeName}</div>
+                                  <div className="text-[10px] text-slate-500 truncate">{app.exeName}</div>
                                 </div>
                               </div>
                             </td>
@@ -1172,7 +977,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                   </tbody>
                 </table>
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* ──────────────── APP RULES TAB ──────────────── */}
@@ -1276,7 +1081,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                     </button>
                   </form>
                 </div>
-              </motion.div>
+              </div>
 
               {/* Active Rules List */}
               <motion.div
@@ -1329,7 +1134,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                     </div>
                   ))}
                 </div>
-              </motion.div>
+              </div>
             </div>
           )}
 
@@ -1401,7 +1206,7 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                 </div>
                 
               </div>
-            </motion.div>
+            </div>
           )}
         </div>
       )}
