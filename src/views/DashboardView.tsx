@@ -18,14 +18,12 @@ import {
 } from "../lib/tauriApi";
 
 const glassCard: React.CSSProperties = {
-  background: "rgba(8,12,24,0.50)",
-  backdropFilter: "blur(3px) saturate(140%)",
-  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  background: "rgba(255,255,255,0.05)",
+  backdropFilter: "blur(0.5px)",
+  WebkitBackdropFilter: "blur(0.5px)",
   borderRadius: 14,
   border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow:
-    "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
-  transition: "all 0.3s ease",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const containerVariants = {
@@ -62,7 +60,7 @@ const centerTimerVariants = {
 } as const;
 
 const sectionHeader: React.CSSProperties = {
-  color: "#94a3b8",
+  color: "var(--text-secondary, #94a3b8)",
   fontSize: 11,
   fontWeight: 700,
   letterSpacing: "0.12em",
@@ -98,6 +96,9 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
   const [resourceTab, setResourceTab] = useState<"apps" | "websites" | "videos">("apps");
   const [trendPeriod, setTrendPeriod] = useState("7 Days");
 
+  const [showCongrats, setShowCongrats] = useState(false);
+  const [congratsData, setCongratsData] = useState<{ completed: string, next: string, score: number } | null>(null);
+
   const s = useMemo(() => (isDemoMode ? DEMO_SUMMARY : summary), [isDemoMode, summary]);
   const h = useMemo(() => (isDemoMode ? DEMO_HEALTH : health), [isDemoMode, health]);
   const v = useMemo(() => (isDemoMode ? DEMO_VIOLATIONS : violations), [isDemoMode, violations]);
@@ -122,6 +123,31 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       hasPromptedRestart.current = true;
     }
   }, [needsRestart]);
+
+  const prevScheduleRef = useRef(s?.upcomingSchedule);
+  useEffect(() => {
+    if (isDemoMode) return;
+    const currentSchedule = s?.upcomingSchedule;
+    if (currentSchedule && prevScheduleRef.current) {
+      for (const curr of currentSchedule) {
+        if (curr.status === "completed") {
+          const prev = prevScheduleRef.current.find(item => item.scheduleId === curr.scheduleId);
+          if (prev && prev.status !== "completed") {
+            const nextItem = currentSchedule.find(i => i.status === "next" || i.status === "upcoming");
+            setCongratsData({
+              completed: curr.task,
+              next: nextItem ? nextItem.task : "No upcoming tasks",
+              score: 5,
+            });
+            setShowCongrats(true);
+            setTimeout(() => setShowCongrats(false), 6000);
+            break;
+          }
+        }
+      }
+    }
+    prevScheduleRef.current = currentSchedule;
+  }, [s?.upcomingSchedule, isDemoMode]);
 
   const current = s?.currentTask;
   const { display: timerDisplay, seconds: currentSeconds } = useCountdownTimer(current?.remainingSeconds ?? 0, !isPlaying);
@@ -270,7 +296,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         <div style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
 
           {/* CARD 1: FOCUS SCORE */}
-            <motion.div variants={leftItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
               <div style={{ padding: 12 }}>
                 <div style={sectionHeader}>FOCUS SCORE</div>
                 <div style={{ display: "flex", justifyContent: "center", position: "relative", marginTop: 20 }}>
@@ -281,7 +307,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     >
                       <div style={{ textAlign: "center", transform: "translateY(10px)" }}>
                         <div style={{
-                          color: "#fff", fontSize: 36, fontWeight: 900,
+                          color: "var(--text-white, #fff)", fontSize: 36, fontWeight: 900,
                           fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 20px #06b6d4",
                           lineHeight: 1
                         }}>
@@ -314,7 +340,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             </motion.div>
 
           {/* CARD 2: RESUME PREVIOUS SESSION */}
-            <motion.div variants={leftItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
               <div style={{ padding: 12 }}>
                 <div style={sectionHeader}>RESUME PREVIOUS SESSION</div>
                 <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", paddingBottom: 6 }}>
@@ -371,116 +397,36 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             }}
             className="timer-ring-active"
           >
-            <div style={{ position: "relative", width: 320, height: 320 }}>
-              <Ring
-                pct={zeroState ? 0 : timerPct}
-                size={320}
-                stroke={10}
-                color="#22d3ee"
-                glow="#22d3ee"
-                bg="rgba(34,211,238,0.05)"
-              >
-                <div style={{
-                  width: "100%",
-                  height: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  textAlign: "center",
-                  padding: 28,
-                }}>
-                  <div style={{
-                    color: "#94a3b8",
-                    fontSize: 12,
-                    letterSpacing: "0.2em",
-                    marginBottom: 12,
-                  }}>
-                    CURRENT TASK
-                  </div>
-
-                  <div style={{
-                    color: "#fff",
-                    fontSize: 22,
-                    fontWeight: 900,
-                    textAlign: "center",
-                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                    letterSpacing: "0.05em",
-                    lineHeight: 1.15,
-                    marginBottom: 16,
-                    textShadow: "0 0 30px rgba(255,255,255,0.4)",
-                  }}>
-                    {zeroState ? (
-                      <><span>NO ACTIVE</span><br /><span>SESSION</span></>
-                    ) : (
-                      titleLines.map((line, i) => (
-                        <span key={i}>
-                          {line}
-                          <br />
-                        </span>
-                      ))
-                    )}
-                  </div>
-
-                  <div style={{
-                    padding: "6px 18px",
-                    borderRadius: 20,
-                    background: !zeroState && current?.isActive ? "rgba(34,211,238,0.12)" : "rgba(100,116,139,0.14)",
-                    border: `1px solid ${!zeroState && current?.isActive ? "rgba(34,211,238,0.35)" : "rgba(100,116,139,0.25)"}`,
-                    color: !zeroState && current?.isActive ? "#22d3ee" : "#94a3b8",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: "0.15em",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    marginBottom: 22,
-                  }}>
-                    <Zap size={12} fill={!zeroState && current?.isActive ? "#22d3ee" : "#94a3b8"} />
-                    {zeroState ? "STANDBY" : (current?.modeLabel ?? "DEEP WORK MODE")}
-                  </div>
-
-                  <div style={{
-                    color: "#fff",
-                    fontSize: 42,
-                    fontWeight: 900,
-                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                    letterSpacing: "0.04em",
-                    lineHeight: 1,
-                    marginBottom: 18,
-                  }} className="timer-glow">
-                    {zeroState ? "00:00:00" : timerDisplay}
-                  </div>
-
-                  <button
-                    onClick={() => void handlePlayPause()}
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: "50%",
-                      background: isPlaying ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.08)",
-                      border: `2px solid ${isPlaying ? "rgba(239,68,68,0.35)" : "rgba(255,255,255,0.18)"}`,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      cursor: "pointer",
-                      boxShadow: "0 0 24px rgba(34,211,238,0.2)",
-                      transition: "all 0.3s ease",
-                    }}
-                    onMouseEnter={e => {
-                      e.currentTarget.style.transform = "scale(1.1)";
-                      e.currentTarget.style.boxShadow = "0 0 36px rgba(34,211,238,0.45)";
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.transform = "scale(1)";
-                      e.currentTarget.style.boxShadow = "0 0 24px rgba(34,211,238,0.2)";
-                    }}
-                  >
-                    {isPlaying ? <Pause size={18} color="#fff" fill="#fff" /> : <Play size={18} color="#fff" fill="#fff" />}
-                  </button>
+            <div className="timer-orbit-wrap">
+              <div className="timer-orbit-outer" />
+              <div className="timer-orbit">
+                <span className="timer-orbit-dot" />
+              </div>
+              <div className="timer-orbit-inner">
+                <div className="timer-label">CURRENT TASK</div>
+                <div className="timer-title">
+                  {zeroState ? (
+                    <><span>NO ACTIVE</span><br /><span>SESSION</span></>
+                  ) : (
+                    titleLines.map((line, i) => (
+                      <span key={i}>{line}<br /></span>
+                    ))
+                  )}
                 </div>
-              </Ring>
+                <div className="timer-mode" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <Zap size={12} fill={!zeroState && current?.isActive ? "#22d3ee" : "#94a3b8"} />
+                  {zeroState ? "STANDBY" : (current?.modeLabel ?? "DEEP WORK MODE")}
+                </div>
+                <div className="timer-value">
+                  {zeroState ? "00:00:00" : timerDisplay}
+                </div>
+                <button
+                  className="timer-play"
+                  onClick={() => void handlePlayPause()}
+                >
+                  {isPlaying ? <Pause size={20} color="#fff" fill="#fff" /> : <Play size={20} color="#fff" fill="#fff" />}
+                </button>
+              </div>
             </div>
           </motion.div>
         </div>
@@ -489,14 +435,17 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         <div style={{ gridColumn: "span 4", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
 
           {/* CARD 4: UPCOMING SCHEDULE */}
-          <motion.div variants={rightItemVariants} style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+          <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
               <div style={{ padding: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={sectionHeader}>UPCOMING SCHEDULE</div>
                   <Calendar size={14} color="#06b6d4" />
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 10 }}>
-                  {(zeroState ? [] : s?.upcomingSchedule ?? []).slice(0, 2).map((item, i) => {
+                  {(zeroState ? [] : s?.upcomingSchedule ?? [])
+                    .filter(item => item.status !== "completed")
+                    .slice(0, 2)
+                    .map((item, i) => {
                     const isCurrent = item.status === "current" || item.status === "in_progress";
                     const isNext = item.status === "next";
                     return (
@@ -544,7 +493,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             </motion.div>
 
           {/* CARD 5: PC HEALTH */}
-          <motion.div variants={rightItemVariants} style={{ ...glassCard, cursor: "pointer" }} onClick={() => void handleOptimizeMemory()} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+          <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, cursor: "pointer" }} onClick={() => void handleOptimizeMemory()} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
               <div style={{ padding: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -572,7 +521,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     <Ring pct={100} size={72} stroke={6} color={uptimeColor} glow={uptimeColor} bg="#1e293b">
                       <span style={{ color: uptimeColor, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontSize: 10, fontWeight: 700 }}>{h?.uptimeLabel ?? "—"}</span>
                     </Ring>
-                    <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em" }}>UPTIME</span>
+                    <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11, letterSpacing: "0.08em" }}>UPTIME</span>
                   </div>
                 </div>
                 {(!h || h.memoryUsedPercent >= 75) && (
@@ -614,7 +563,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
 
         {/* CARD 6a: PRODUCTIVITY TREND */}
-        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 2", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 2", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
             <div style={{ padding: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={sectionHeader}>PRODUCTIVITY TREND</div>
@@ -622,8 +571,8 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   value={trendPeriod}
                   onChange={e => setTrendPeriod(e.target.value)}
                   style={{
-                    background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
-                    borderRadius: 6, padding: "3px 8px", color: "#94a3b8", fontSize: 10,
+                    background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
+                    borderRadius: 6, padding: "3px 8px", color: "var(--text-secondary, #94a3b8)", fontSize: 10,
                     fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, cursor: "pointer",
                     outline: "none",
                   }}
@@ -641,37 +590,24 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   {
                     label: "Avg Focus Score",
                     value: zeroState ? 0 : (s?.productivityStats?.avgFocusScore ?? 82),
-                    delta: "12%",
-                    deltaColor: "#22c55e",
-                    arrow: "▲"
                   },
                   {
                     label: "Total Focus Time",
                     value: zeroState ? "0h 0m" : (s?.productivityStats?.totalFocusTime ?? "32h 45m"),
-                    delta: "18%",
-                    deltaColor: "#22c55e",
-                    arrow: "▲"
                   },
                   {
                     label: "Tasks Completed",
                     value: zeroState ? 0 : (s?.productivityStats?.tasksCompleted ?? 26),
-                    delta: "15%",
-                    deltaColor: "#22c55e",
-                    arrow: "▲"
                   },
                   {
                     label: "Violations",
                     value: zeroState ? 0 : (s?.productivityStats?.violationsToday ?? 3),
-                    delta: "25%",
-                    deltaColor: "#ef4444",
-                    arrow: "▼"
                   },
                 ].map((stat, i) => (
                   <div key={i} style={{ display: "flex", flexDirection: "column" }}>
                     <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, letterSpacing: "0.02em", marginBottom: 6 }}>{stat.label}</div>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                      <div style={{ color: "#fff", fontSize: 20, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{stat.value}</div>
-                      <div style={{ color: stat.deltaColor, fontSize: 11, fontWeight: 700 }}>{stat.arrow} {stat.delta}</div>
+                      <div style={{ color: "var(--text-white, #fff)", fontSize: 20, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{stat.value}</div>
                     </div>
                   </div>
                 ))}
@@ -680,7 +616,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
           </motion.div>
 
         {/* CARD 6b: ENFORCEMENT LOG */}
-        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
             <div style={{ padding: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={sectionHeader}>ENFORCEMENT LOG</div>
@@ -713,7 +649,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                         <Icon size={16} color={color} />
                       </div>
                       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                        <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 700 }}>
                           {item.type.charAt(0).toUpperCase() + item.type.slice(1)}
                         </div>
                         <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -729,7 +665,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </motion.div>
 
         {/* CARD 6c: TOP DISTRACTIONS */}
-        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
             <div style={{ padding: 14 }}>
               <div style={sectionHeader}>RECOMMENDED RESOURCES</div>
               <div style={{ display: "flex", gap: 4, marginTop: 8, marginBottom: 10 }}>
@@ -762,7 +698,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     }}>
                       <res.Icon size={22} color={res.color} />
                     </div>
-                    <span style={{ color: "#e2e8f0", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
+                    <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
                   </div>
                 ))}
 
@@ -780,7 +716,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                       }}>
                         <Icon size={22} color={color} />
                       </div>
-                      <span style={{ color: "#e2e8f0", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
+                      <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
                     </div>
                   );
                 })}
@@ -799,7 +735,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
           </motion.div>
 
         {/* CARD 6d: TODAY'S MISSION */}
-        <motion.div variants={bottomItemVariants} style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", aspectRatio: "1 / 1", overflow: "hidden", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
             <div style={{ padding: 14 }}>
               <div style={sectionHeader}>TODAY'S MISSION</div>
               <div style={{ display: "flex", justifyContent: "center", marginTop: 8, marginBottom: 10 }}>
@@ -808,7 +744,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   size={100} stroke={8} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)"
                 >
                   <div style={{ textAlign: "center" }}>
-                    <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                    <div style={{ color: "var(--text-white, #fff)", fontSize: 22, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
                       {zeroState ? 0 : (s?.todayMission?.percentComplete ?? 0)}%
                     </div>
                     <div style={{ color: "#06b6d4", fontSize: 8, letterSpacing: "0.1em", fontWeight: 700 }}>COMPLETE</div>
@@ -856,10 +792,10 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
       {showRestartPrompt && (
         <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ ...glassCard, width: 400, padding: 24, textAlign: "center" }}>
+          <div className="dashboard-card" style={{ ...glassCard, width: 400, padding: 24, textAlign: "center" }}>
             <AlertTriangle size={36} color="#ef4444" style={{ margin: "0 auto 16px auto" }} />
-            <h2 style={{ color: "#fff", marginBottom: 8, fontSize: 18, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>System Restart Recommended</h2>
-            <p style={{ color: "#94a3b8", fontSize: 13, marginBottom: 24 }}>
+            <h2 style={{ color: "var(--text-white, #fff)", marginBottom: 8, fontSize: 18, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>System Restart Recommended</h2>
+            <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 13, marginBottom: 24 }}>
               Your laptop has been running for over {restartLimit} hours. Would you like to store your previous work and restart now?
             </p>
             <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
@@ -880,13 +816,53 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                      flash("Error: " + e);
                    }
                 }}
-                style={{ flex: 1, padding: "8px 16px", borderRadius: 8, background: "#ef4444", color: "#fff", fontSize: 12, fontWeight: 700, border: "none", cursor: "pointer" }}
+                style={{ flex: 1, padding: "8px 16px", borderRadius: 8, background: "#ef4444", color: "var(--text-white, #fff)", fontSize: 12, fontWeight: 700, border: "none", cursor: "pointer" }}
               >
                 Store & Restart
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {showCongrats && congratsData && (
+        <motion.div
+          initial={{ opacity: 0, y: 50, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 50, scale: 0.95 }}
+          style={{
+            position: "fixed", bottom: 40, right: 40, zIndex: 9999,
+            ...glassCard, padding: "20px 24px", width: 340,
+            display: "flex", flexDirection: "column", gap: 12,
+            border: "1px solid rgba(34,197,94,0.3)",
+            boxShadow: "0 12px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{
+              width: 40, height: 40, borderRadius: "50%",
+              background: "rgba(34,197,94,0.15)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              boxShadow: "0 0 15px rgba(34,197,94,0.3)"
+            }}>
+              <CheckCircle size={22} color="#4ade80" />
+            </div>
+            <div>
+              <div style={{ color: "#4ade80", fontSize: 13, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>MISSION ACCOMPLISHED</div>
+              <div style={{ color: "#f8fafc", fontSize: 16, fontWeight: 700 }}>{congratsData.completed}</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "rgba(255,255,255,0.03)", padding: "8px 12px", borderRadius: 8 }}>
+            <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11, fontWeight: 600 }}>Focus Score Increased</span>
+            <span style={{ color: "#22d3ee", fontSize: 14, fontWeight: 800 }}>+{congratsData.score}</span>
+          </div>
+          {congratsData.next !== "No upcoming tasks" && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+              <ArrowRight size={14} color="#8b5cf6" />
+              <span style={{ color: "#cbd5e1", fontSize: 12 }}>Next up: <strong style={{ color: "var(--text-white, #fff)" }}>{congratsData.next}</strong></span>
+            </div>
+          )}
+        </motion.div>
       )}
     </motion.div>
   );

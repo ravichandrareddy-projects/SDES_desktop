@@ -488,29 +488,18 @@ pub fn log_enforcement_violation_kind(
     apply_focus_score_delta_conn(conn, score_delta)
 }
 
-pub fn log_block_completion_bonus(conn: &Connection, schedule_id: i64, task_name: &str) -> Result<i32, String> {
+pub fn log_block_completion_bonus(conn: &Connection, schedule_id: i64, task_name: &str, bonus: i32) -> Result<i32, String> {
     conn.execute(
         "INSERT INTO focus_logs (event_type, violation_kind, label, target, score_delta)
          VALUES ('COMPLETION', 'block_complete', ?1, ?2, ?3)",
         rusqlite::params![
             format!("Completed: {task_name}"),
             schedule_id.to_string(),
-            5_i32,
+            bonus,
         ],
     )
     .map_err(|e| format!("insert block completion log: {e}"))?;
-    apply_focus_score_delta_conn(conn, 5)
-}
-
-pub fn count_violations_since(conn: &Connection, since: &str) -> Result<i64, String> {
-    conn.query_row(
-        "SELECT COUNT(*) FROM focus_logs
-         WHERE event_type = 'VIOLATION'
-           AND datetime(created_at) >= datetime(?1)",
-        [since],
-        |row| row.get(0),
-    )
-    .map_err(|e| format!("count violations since: {e}"))
+    apply_focus_score_delta_conn(conn, bonus)
 }
 
 pub fn read_all_system_settings(pool: &DbPool) -> Result<std::collections::HashMap<String, String>, String> {

@@ -13,6 +13,7 @@ const VIOLATION_PENALTY: i32 = 5;
 pub struct HealthMonitor {
     system: Mutex<System>,
     last_cpu_refresh: Mutex<Instant>,
+    app_start: Instant,
 }
 
 impl HealthMonitor {
@@ -30,6 +31,7 @@ impl HealthMonitor {
         Self {
             system: Mutex::new(system),
             last_cpu_refresh: Mutex::new(Instant::now()),
+            app_start: Instant::now(),
         }
     }
 
@@ -71,7 +73,7 @@ impl HealthMonitor {
             (disk_used as f64 / disk_total as f64 * 100.0) as f32
         };
 
-        let uptime_seconds = System::uptime();
+        let uptime_seconds = self.app_start.elapsed().as_secs();
 
         Ok(HealthSnapshot {
             cpu_usage_percent,

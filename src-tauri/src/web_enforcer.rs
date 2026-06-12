@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter};
 use tower_http::cors::CorsLayer;
 
 const WEB_ENFORCER_PORT: u16 = 4721;
-const WEB_VIOLATION_DELTA: i32 = -2;
+const WEB_VIOLATION_DELTA: i32 = 0;
 
 #[derive(Clone)]
 struct WebEnforcerState {

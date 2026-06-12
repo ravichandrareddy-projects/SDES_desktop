@@ -11,7 +11,7 @@ import { toast, Toaster } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
-import { useAppearance, FONT_OPTIONS, BG_OPTIONS } from "../context/AppearanceContext";
+import { useAppearance, FONT_OPTIONS, BG_OPTIONS, THEME_OPTIONS } from "../context/AppearanceContext";
 import { useTheme, type AppTheme } from "../context/ThemeContext";
 import {
   fetchAnalyticsSummary,
@@ -47,16 +47,16 @@ const AUTO_LOCK_TIMES = ["Never", "5 minutes", "10 minutes", "15 minutes", "30 m
 
 /* ─── Glass Card shared styles matching Reports screen exactly ─── */
 const GLASS_STYLE: React.CSSProperties = {
-  background: "rgba(8,12,24,0.50)",
-  backdropFilter: "blur(3px) saturate(140%)",
-  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  background: "rgba(255,255,255,0.05)",
+  backdropFilter: "blur(0.5px)",
+  WebkitBackdropFilter: "blur(0.5px)",
   borderRadius: "var(--card-radius, 18px)",
   border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow: "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const SECTION_LABEL_STYLE: React.CSSProperties = {
-  color: "#94a3b8",
+  color: "var(--text-secondary, #94a3b8)",
   fontSize: 10,
   fontWeight: 700,
   letterSpacing: "0.12em",
@@ -90,7 +90,7 @@ function SelectDropdown({
           padding: "7px 12px", borderRadius: 8,
           background: "rgba(255,255,255,0.05)",
           border: open ? "1px solid rgba(6,182,212,0.4)" : "1px solid rgba(255,255,255,0.1)",
-          color: "#e2e8f0", fontSize: 12, fontWeight: 600,
+          color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 600,
           fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em",
           cursor: "pointer", transition: "all 0.2s ease",
           whiteSpace: "nowrap",
@@ -147,7 +147,7 @@ function SettingInput({ value, placeholder, onChange, onBlur }: { value: string,
       }}
       style={{
         background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
-        borderRadius: 8, padding: "7px 12px", color: "#e2e8f0", fontSize: 12,
+        borderRadius: 8, padding: "7px 12px", color: "var(--text-primary, #e2e8f0)", fontSize: 12,
         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", width: 130,
         outline: "none", transition: "all 0.2s"
       }}
@@ -180,7 +180,7 @@ function SettingRow({
           <Icon size={15} style={{ color: accent }} />
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600, letterSpacing: "0.03em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+          <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 600, letterSpacing: "0.03em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
             {label}
           </div>
           <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, letterSpacing: "0.02em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
@@ -201,7 +201,7 @@ function SectionCard({ title, children, accentColor = "#06b6d4", style }: {
   title: string; children: React.ReactNode; accentColor?: string; style?: React.CSSProperties;
 }) {
   return (
-    <div style={{ ...GLASS_STYLE, padding: "14px 18px 4px 18px", ...style }}>
+    <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "14px 18px 4px 18px", ...style }}>
       {/* Card header */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
         <div style={{ width: 10, height: 10, borderRadius: 3, background: `linear-gradient(135deg, ${accentColor}, #a855f7)` }} />
@@ -233,16 +233,16 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
 
   const inputStyle: React.CSSProperties = {
     width: "100%", padding: "10px 14px", borderRadius: 9,
-    background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)",
-    color: "#e2e8f0", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+    background: "rgba(8,12,24,0.15)", border: "1px solid rgba(255,255,255,0.1)",
+    color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
     outline: "none", letterSpacing: "0.04em",
   };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ ...GLASS_STYLE, padding: 22, width: 360 }}>
+      <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: 22, width: 360 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <span style={{ color: "#fff", fontSize: 15, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Change Password</span>
+          <span style={{ color: "var(--text-white, #fff)", fontSize: 15, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Change Password</span>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer" }}><X size={18} /></button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -286,16 +286,16 @@ function DeleteModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ ...GLASS_STYLE, padding: 22, width: 380, border: "1px solid rgba(239,68,68,0.3)" }}>
+      <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: 22, width: 380, border: "1px solid rgba(239,68,68,0.3)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <span style={{ color: "#ef4444", fontSize: 15, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Delete All Data</span>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer" }}><X size={18} /></button>
         </div>
-        <p style={{ color: "#94a3b8", fontSize: 12, lineHeight: 1.6, marginBottom: 16, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+        <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 12, lineHeight: 1.6, marginBottom: 16, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
           This will permanently erase all your focus sessions, settings, schedule, and enforcement data. Type <strong style={{ color: "#ef4444" }}>DELETE</strong> to confirm.
         </p>
         <input
-          style={{ width: "100%", padding: "10px 14px", borderRadius: 9, background: "rgba(239,68,68,0.05)", border: "1px solid rgba(239,68,68,0.3)", color: "#e2e8f0", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none", marginBottom: 12 }}
+          style={{ width: "100%", padding: "10px 14px", borderRadius: 9, background: "rgba(239,68,68,0.05)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none", marginBottom: 12 }}
           placeholder="Type DELETE"
           value={confirm}
           onChange={e => setConfirm(e.target.value)}
@@ -645,6 +645,25 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Appearance":
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* ── Theme Settings ── */}
+            <SectionCard title="App Theme" accentColor="#3b82f6" style={{ zIndex: 11, position: 'relative' }}>
+              <SettingRow icon={Palette} label="Active Theme" sub="Select the overall appearance theme for the application" accent="#3b82f6"
+                right={<SelectDropdown
+                  value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Aurora Night"}
+                  options={THEME_OPTIONS.map(t => t.label)}
+                  label="Theme"
+                  onChange={v => {
+                    const theme = THEME_OPTIONS.find(t => t.label === v);
+                    if (theme) {
+                      appearance.setTheme(theme.id);
+                      toast.success(`Theme set to: ${theme.label}`, { duration: 2000 });
+                    }
+                  }}
+                />}
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+
             {/* ── Typography Settings ── */}
             <SectionCard title="Typography" accentColor="#06b6d4" style={{ zIndex: 10, position: 'relative' }}>
               <SettingRow icon={Type} label="Font Family" sub="Changes font across all screens" accent="#06b6d4"
@@ -663,7 +682,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               />
               <SettingRow icon={Type} label="Subtext Color" sub="Colour for secondary descriptions and minor text globally" accent="#8b5cf6"
                 right={
-                  <div style={{ display: "flex", alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <input 
                       type="color" 
                       value={appearance.subtextColor}
@@ -675,6 +694,35 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                       }}
                       title="Choose custom subtext color"
                     />
+                    <button
+                      onClick={() => {
+                        appearance.saveSubtextColor();
+                        toast.success("Subtext color saved permanently!", { duration: 2000 });
+                      }}
+                      style={{
+                        background: "rgba(139, 92, 246, 0.15)",
+                        color: "#c4b5fd",
+                        border: "1px solid rgba(139, 92, 246, 0.3)",
+                        borderRadius: 6,
+                        padding: "6px 10px",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                        transition: "all 0.2s ease"
+                      }}
+                      onMouseOver={(e) => {
+                        e.currentTarget.style.background = "rgba(139, 92, 246, 0.25)";
+                      }}
+                      onMouseOut={(e) => {
+                        e.currentTarget.style.background = "rgba(139, 92, 246, 0.15)";
+                      }}
+                    >
+                      <Check size={14} /> Save
+                    </button>
                   </div>
                 }
               />
@@ -691,7 +739,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     <Monitor size={15} style={{ color: '#06b6d4' }} />
                   </div>
                   <div>
-                    <div style={{ color: '#e2e8f0', fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Corner Radius</div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Corner Radius</div>
                     <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sharpness of card corners — 0 = square, 28 = very rounded</div>
                   </div>
                 </div>
@@ -743,14 +791,14 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                       type="time"
                       value={quietStart === "10:00 PM" ? "22:00" : quietStart}
                       onChange={e => { setQuietStart(e.target.value); void saveSetting("quiet_start", e.target.value); }}
-                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
                     />
                     <span style={{ color: "var(--text-muted, #475569)", fontSize: 11 }}>to</span>
                     <input
                       type="time"
                       value={quietEnd === "07:00 AM" ? "07:00" : quietEnd}
                       onChange={e => { setQuietEnd(e.target.value); void saveSetting("quiet_end", e.target.value); }}
-                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
                     />
                   </div>
                   <ToggleSwitch enabled={toggles.quiet} onChange={v => setToggle("quiet", v, "quiet_hours", v ? "Quiet hours enabled" : "Quiet hours disabled")} />
@@ -772,7 +820,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               right={
                 <button
                   onClick={() => setShowPasswordModal(true)}
-                  style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", transition: "all 0.2s ease" }}
+                  style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", transition: "all 0.2s ease" }}
                   onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.1)")}
                   onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.05)")}
                 >
@@ -818,11 +866,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       /* ══ INTEGRATIONS ══ */
       case "Integrations":
         return (
-          <div style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
             <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
               <Globe2 size={28} style={{ color: "#06b6d4" }} />
             </div>
-            <div style={{ color: "#fff", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Integrations — Coming Soon</div>
+            <div style={{ color: "var(--text-white, #fff)", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Integrations — Coming Soon</div>
             <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
               Connect SDES with your favourite tools, productivity apps, and development environments to streamline your workflow.
             </p>
@@ -832,11 +880,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       /* ══ ADVANCED ══ */
       case "Advanced":
         return (
-          <div style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
             <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(168,85,247,0.06)", border: "1px solid rgba(168,85,247,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
               <Sparkles size={28} style={{ color: "#a855f7" }} />
             </div>
-            <div style={{ color: "#fff", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Advanced Config — Coming Soon</div>
+            <div style={{ color: "var(--text-white, #fff)", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Advanced Config — Coming Soon</div>
             <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
               Tune deep engine parameters, process scheduling priority, and low-level enforcement mechanisms.
             </p>
@@ -856,7 +904,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         toastOptions={{
           style: {
             background: "rgba(8,13,28,0.95)", border: "1px solid rgba(6,182,212,0.25)",
-            color: "#e2e8f0", borderRadius: 10, fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+            color: "var(--text-primary, #e2e8f0)", borderRadius: 10, fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
             backdropFilter: "blur(20px)",
           },
         }}
@@ -868,7 +916,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
       {/* ── Header ── */}
       <div style={{ marginBottom: 14 }}>
-        <h1 style={{ color: "#fff", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em", lineHeight: 1 }}>SETTINGS</h1>
+        <h1 style={{ color: "var(--text-white, #fff)", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em", lineHeight: 1 }}>SETTINGS</h1>
         <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Customise your experience and system preferences</p>
       </div>
 
@@ -907,7 +955,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 
           {/* Account Card */}
-          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
               <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
               <span style={SECTION_LABEL_STYLE}>Account</span>
@@ -917,7 +965,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 width: 48, height: 48, borderRadius: "50%",
                 background: profilePic ? "transparent" : "linear-gradient(135deg, #06b6d4, #8b5cf6)",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 22, fontWeight: 900, color: "#fff", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                fontSize: 22, fontWeight: 900, color: "var(--text-white, #fff)", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                 marginBottom: 10,
                 boxShadow: "0 0 20px rgba(6,182,212,0.3)",
                 overflow: "hidden",
@@ -928,7 +976,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   username ? username.charAt(0).toUpperCase() : "?"
                 )}
               </div>
-              <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>{username ? username.toUpperCase() : "NO NAME"}</div>
+              <div style={{ color: "var(--text-white, #fff)", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>{username ? username.toUpperCase() : "NO NAME"}</div>
               <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>valtooy@example.com</div>
               <div style={{ margin: "10px 0", padding: "3px 12px", borderRadius: 20, background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.3)", color: "#a855f7", fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
                 Premium User
@@ -949,7 +997,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
           </div>
 
           {/* System Info Card */}
-          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
               <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #22c55e, #06b6d4)" }} />
               <span style={SECTION_LABEL_STYLE}>System Information</span>
@@ -966,7 +1014,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     <Icon size={13} style={{ color }} />
                     {label}
                   </div>
-                  <span style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{value}</span>
+                  <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{value}</span>
                 </div>
               ))}
             </div>
@@ -974,8 +1022,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               onClick={() => void onRescan?.()}
               style={{
                 width: "100%", marginTop: 14, padding: "9px 0", borderRadius: 9, cursor: "pointer",
-                background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
-                color: "#94a3b8", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
+                color: "var(--text-secondary, #94a3b8)", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 6, letterSpacing: "0.04em",
                 transition: "all 0.2s ease",
               }}
@@ -987,7 +1035,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
           </div>
 
           {/* About SDES Card */}
-          <div style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
+          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
               <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
               <span style={SECTION_LABEL_STYLE}>About SDES</span>
@@ -995,14 +1043,13 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
               <div style={{
                 width: 40, height: 40, borderRadius: 10,
-                background: "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(168,85,247,0.15))",
                 border: "1px solid rgba(6,182,212,0.25)",
                 display: "flex", alignItems: "center", justifyContent: "center",
               }}>
                 <ShieldCheck size={20} style={{ color: "#06b6d4" }} />
               </div>
               <div>
-                <div style={{ color: "#fff", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDES V3</div>
+                <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDES V3</div>
                 <div style={{ color: "#06b6d4", fontSize: 10, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Engine</div>
               </div>
             </div>
@@ -1014,7 +1061,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               {[Database, Globe2, MessageCircle, Globe2].map((Icon, i) => (
                 <button key={i} style={{
                   width: 26, height: 26, borderRadius: 8,
-                  background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
                   display: "flex", alignItems: "center", justifyContent: "center",
                   color: "var(--text-muted, #64748b)", cursor: "pointer", transition: "all 0.2s ease",
                 }}

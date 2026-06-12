@@ -4,6 +4,23 @@ import {
 import { getSystemSettings, updateSystemSetting, inTauriShell } from "../lib/tauriApi";
 
 /* ─────────────────────────────────────────────
+   Theme Catalogue
+───────────────────────────────────────────── */
+export interface ThemeOption {
+  id: string;
+  label: string;
+}
+
+export const THEME_OPTIONS: ThemeOption[] = [
+  { id: "aurora_night",  label: "Aurora Night" },
+  { id: "skinPlain",     label: "Skin Plain" },
+  { id: "galaxy",        label: "Galaxy" },
+  { id: "seabath",       label: "Sea Bath" },
+  { id: "greenForest",   label: "Green Forest" },
+  { id: "light",         label: "Light" },
+];
+
+/* ─────────────────────────────────────────────
    Font Catalogue  (10 popular fonts)
 ───────────────────────────────────────────── */
 export interface FontOption {
@@ -65,29 +82,35 @@ export const BG_OPTIONS: BgOption[] = [
    Context Types
 ───────────────────────────────────────────── */
 export interface AppearanceState {
+  themeId: string;
   fontId: string;
   fontFamily: string;
   bgId: string;
   bgUrl: string;
   borderRadius: number;   // 0–28 px
   subtextColor: string;
+  setTheme: (id: string) => void;
   setFont: (id: string) => void;
   setBg: (id: string) => void;
   setBorderRadius: (v: number) => void;
   setSubtextColor: (color: string) => void;
+  saveSubtextColor: () => void;
 }
 
 const DEFAULT: AppearanceState = {
+  themeId: "aurora_night",
   fontId: "rajdhani",
   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
   bgId: "aurora",
   bgUrl: "/background.png",
   borderRadius: 16,
   subtextColor: "#94a3b8",
+  setTheme: () => {},
   setFont: () => {},
   setBg: () => {},
   setBorderRadius: () => {},
   setSubtextColor: () => {},
+  saveSubtextColor: () => {},
 };
 
 const AppearanceContext = createContext<AppearanceState>(DEFAULT);
@@ -110,6 +133,7 @@ function applyCssVars(
    Provider
 ───────────────────────────────────────────── */
 export function AppearanceProvider({ children }: { children: ReactNode }) {
+  const [themeId, setThemeIdVal]      = useState("aurora_night");
   const [fontId, setFontId]           = useState("rajdhani");
   const [bgId, setBgId]               = useState("aurora");
   const [borderRadius, setRadiusVal]  = useState(16);
@@ -122,6 +146,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!inTauriShell()) return;
     void getSystemSettings().then(s => {
+      if (s.app_theme_id) setThemeIdVal(s.app_theme_id);
       if (s.app_font_id) setFontId(s.app_font_id);
       if (s.app_bg_id)   setBgId(s.app_bg_id);
       if (s.card_radius)   setRadiusVal(Number(s.card_radius));
@@ -134,12 +159,29 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     applyCssVars(currentFont.family, borderRadius, subtextColor);
   }, [currentFont.family, borderRadius, subtextColor]);
 
+  /* ── Apply theme body class whenever theme changes ── */
+  useEffect(() => {
+    // Remove any old theme-* classes
+    document.body.className = document.body.className
+      .replace(/\btheme-\S+/g, '')
+      .trim();
+    // Add new theme class (aurora_night is the default, no class needed)
+    if (themeId && themeId !== 'aurora_night') {
+      document.body.classList.add(`theme-${themeId}`);
+    }
+  }, [themeId]);
+
   /* ── Persist helpers ── */
   const persist = useCallback((key: string, value: string) => {
     if (inTauriShell()) {
       updateSystemSetting(key, value).catch(() => {});
     }
   }, []);
+
+  const setTheme = useCallback((id: string) => {
+    setThemeIdVal(id);
+    persist("app_theme_id", id);
+  }, [persist]);
 
   const setFont = useCallback((id: string) => {
     setFontId(id);
@@ -158,21 +200,27 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   const setSubtextColor = useCallback((color: string) => {
     setSubtextCol(color);
-    persist("subtext_color", color);
-  }, [persist]);
+  }, []);
+
+  const saveSubtextColor = useCallback(() => {
+    persist("subtext_color", subtextColor);
+  }, [persist, subtextColor]);
 
   return (
     <AppearanceContext.Provider value={{
+      themeId,
       fontId,
       fontFamily: currentFont.family,
       bgId,
       bgUrl: currentBg.url,
       borderRadius,
       subtextColor,
+      setTheme,
       setFont,
       setBg,
       setBorderRadius,
       setSubtextColor,
+      saveSubtextColor,
     }}>
       {children}
     </AppearanceContext.Provider>

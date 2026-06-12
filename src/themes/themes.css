@@ -1,0 +1,560 @@
+/* ═══════════════════════════════════════════════════════════════
+   SDES V3 — Global Theme System
+   5 themes: skinPlain, galaxy, seabath, greenForest, light
+   Applied via body.theme-<name> class.
+   The shared SDES base (App.css, index.css) remains unchanged.
+   ═══════════════════════════════════════════════════════════════ */
+
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  1. SKIN PLAIN — Warm, matte, zero glassmorphism            ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-skinPlain {
+  background: linear-gradient(180deg, #f8efe6 0%, #efe0d2 100%) !important;
+  color: #2c1f18 !important;
+  --text-primary: #2c1f18;
+  --text-secondary: #5a4030;
+  --text-muted: #7a5e4c;
+  --text-white: #2c1f18;
+}
+
+/* Hide aurora background image */
+body.theme-skinPlain .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+/* Cards — matte, warm, no blur */
+body.theme-skinPlain .sdes-glass,
+body.theme-skinPlain .dashboard-card {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(120, 88, 60, 0.16) !important;
+  box-shadow: 0 4px 16px rgba(92, 62, 40, 0.08) !important;
+  color: #2c1f18 !important;
+}
+
+/* Sidebar */
+body.theme-skinPlain .sdes-sidebar {
+  background: #ead7c5 !important;
+  border-right-color: rgba(120, 88, 60, 0.15) !important;
+}
+
+/* Topbar */
+body.theme-skinPlain .sdes-topbar {
+  background: rgba(234, 215, 197, 0.92) !important;
+  border-bottom-color: rgba(120, 88, 60, 0.12) !important;
+}
+
+/* Status bar */
+body.theme-skinPlain .sdes-statusbar {
+  background: rgba(234, 215, 197, 0.95) !important;
+  border-top-color: rgba(120, 88, 60, 0.12) !important;
+}
+
+/* Nav items */
+body.theme-skinPlain .nav-item {
+  color: #6b4c3b !important;
+}
+body.theme-skinPlain .nav-item:hover {
+  background: rgba(217, 139, 95, 0.12) !important;
+  color: #d98b5f !important;
+}
+body.theme-skinPlain .nav-item.active {
+  background: rgba(217, 139, 95, 0.15) !important;
+  border-left-color: #d98b5f !important;
+  color: #d98b5f !important;
+}
+
+/* Text overrides — flip white text to dark */
+body.theme-skinPlain h1,
+body.theme-skinPlain h2,
+body.theme-skinPlain h3,
+body.theme-skinPlain h4 {
+  color: #2c1f18 !important;
+}
+
+body.theme-skinPlain span,
+body.theme-skinPlain div,
+body.theme-skinPlain p,
+body.theme-skinPlain label,
+body.theme-skinPlain td,
+body.theme-skinPlain th {
+  color: inherit;
+}
+
+/* Specific white text overrides */
+body.theme-skinPlain .text-white,
+body.theme-skinPlain .text-slate-200,
+body.theme-skinPlain .text-slate-300 {
+  color: #2c1f18 !important;
+}
+body.theme-skinPlain .text-slate-400,
+body.theme-skinPlain .text-slate-500 {
+  color: #7a5e4c !important;
+}
+body.theme-skinPlain .text-cyan-400 {
+  color: #c07a3e !important;
+}
+
+/* Inputs */
+body.theme-skinPlain input,
+body.theme-skinPlain select,
+body.theme-skinPlain textarea,
+body.theme-skinPlain .sdes-input {
+  background: rgba(255, 255, 255, 0.7) !important;
+  border-color: rgba(120, 88, 60, 0.2) !important;
+  color: #2c1f18 !important;
+}
+
+/* Buttons */
+body.theme-skinPlain .sdes-btn-primary {
+  background: linear-gradient(135deg, #d98b5f, #c07a3e) !important;
+  border-color: #d98b5f !important;
+  color: #fff !important;
+}
+body.theme-skinPlain .sdes-btn-ghost {
+  border-color: rgba(217, 139, 95, 0.3) !important;
+  color: #d98b5f !important;
+}
+
+/* Tabs */
+body.theme-skinPlain .sdes-tab {
+  color: #6b4c3b !important;
+}
+body.theme-skinPlain .sdes-tab.active {
+  background: rgba(217, 139, 95, 0.18) !important;
+  color: #d98b5f !important;
+}
+
+/* Borders */
+body.theme-skinPlain .border-white\/5,
+body.theme-skinPlain .border-white\/10 {
+  border-color: rgba(120, 88, 60, 0.10) !important;
+}
+
+/* Scrollbar */
+body.theme-skinPlain ::-webkit-scrollbar-thumb {
+  background: rgba(217, 139, 95, 0.25) !important;
+}
+
+/* Glass topbar chips */
+body.theme-skinPlain .sdes-topbar-chip {
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: rgba(120, 88, 60, 0.12) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Table rows */
+body.theme-skinPlain tr:hover,
+body.theme-skinPlain .hover\:bg-white\/5:hover {
+  background: rgba(217, 139, 95, 0.06) !important;
+}
+
+/* Background utility overrides */
+body.theme-skinPlain .bg-white\/5,
+body.theme-skinPlain .bg-white\/10 {
+  background: rgba(120, 88, 60, 0.06) !important;
+}
+
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  2. GALAXY — Cosmic deep navy, purple, cyan, starfield      ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-galaxy {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(184,108,255,0.18), transparent 28%),
+    radial-gradient(circle at 80% 30%, rgba(62,214,255,0.16), transparent 26%),
+    radial-gradient(circle at 50% 80%, rgba(139,92,246,0.10), transparent 30%),
+    linear-gradient(180deg, #040716 0%, #090b25 55%, #02040c 100%) !important;
+  color: #e2e8f0 !important;
+}
+
+body.theme-galaxy .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+body.theme-galaxy .sdes-glass,
+body.theme-galaxy .dashboard-card {
+  background: rgba(12, 16, 44, 0) !important;
+  backdrop-filter: blur(0.5px) !important;
+  -webkit-backdrop-filter: blur(0.5px) !important;
+  border: 1px solid rgba(160, 120, 255, 0.22) !important;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.34), 0 0 24px rgba(184,108,255,0.08) !important;
+}
+
+body.theme-galaxy .sdes-sidebar {
+  background: rgba(8, 10, 30, 0.80) !important;
+  border-right-color: rgba(160, 120, 255, 0.15) !important;
+}
+
+body.theme-galaxy .sdes-topbar {
+  background: rgba(8, 10, 30, 0.75) !important;
+  border-bottom-color: rgba(160, 120, 255, 0.12) !important;
+}
+
+body.theme-galaxy .sdes-statusbar {
+  background: rgba(8, 10, 30, 0.88) !important;
+  border-top-color: rgba(160, 120, 255, 0.10) !important;
+}
+
+body.theme-galaxy .nav-item.active {
+  background: rgba(184, 108, 255, 0.15) !important;
+  border-left-color: #b86cff !important;
+  color: #b86cff !important;
+}
+body.theme-galaxy .nav-item:hover {
+  background: rgba(184, 108, 255, 0.10) !important;
+}
+
+body.theme-galaxy .text-cyan-400 {
+  color: #b86cff !important;
+}
+
+body.theme-galaxy .sdes-tab.active {
+  background: rgba(184, 108, 255, 0.18) !important;
+  color: #b86cff !important;
+}
+
+body.theme-galaxy ::-webkit-scrollbar-thumb {
+  background: rgba(184, 108, 255, 0.25) !important;
+}
+
+body.theme-galaxy .sdes-topbar-chip {
+  background: rgba(12, 16, 44, 0.50) !important;
+  border-color: rgba(160, 120, 255, 0.18) !important;
+}
+
+body.theme-galaxy .border-white\/5,
+body.theme-galaxy .border-white\/10 {
+  border-color: rgba(160, 120, 255, 0.10) !important;
+}
+
+body.theme-galaxy .bg-white\/5 {
+  background: rgba(160, 120, 255, 0.06) !important;
+}
+
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  3. SEABATH — Oceanic teal, deep blue, water-reflection     ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-seabath {
+  background:
+    radial-gradient(circle at 25% 20%, rgba(45,212,191,0.16), transparent 26%),
+    radial-gradient(circle at 75% 30%, rgba(59,130,246,0.14), transparent 24%),
+    radial-gradient(circle at 50% 75%, rgba(6,182,212,0.10), transparent 30%),
+    linear-gradient(180deg, #02131f 0%, #06283a 50%, #01101a 100%) !important;
+  color: #e2e8f0 !important;
+}
+
+body.theme-seabath .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+body.theme-seabath .sdes-glass,
+body.theme-seabath .dashboard-card {
+  background: rgba(8, 31, 49, 0) !important;
+  backdrop-filter: blur(0.5px) !important;
+  -webkit-backdrop-filter: blur(0.5px) !important;
+  border: 1px solid rgba(84, 220, 230, 0.22) !important;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.28), 0 0 18px rgba(45,212,191,0.08) !important;
+}
+
+body.theme-seabath .sdes-sidebar {
+  background: rgba(4, 20, 34, 0.80) !important;
+  border-right-color: rgba(84, 220, 230, 0.12) !important;
+}
+
+body.theme-seabath .sdes-topbar {
+  background: rgba(4, 20, 34, 0.75) !important;
+  border-bottom-color: rgba(84, 220, 230, 0.10) !important;
+}
+
+body.theme-seabath .sdes-statusbar {
+  background: rgba(4, 20, 34, 0.88) !important;
+  border-top-color: rgba(84, 220, 230, 0.10) !important;
+}
+
+body.theme-seabath .nav-item.active {
+  background: rgba(45, 212, 191, 0.15) !important;
+  border-left-color: #2dd4bf !important;
+  color: #2dd4bf !important;
+}
+body.theme-seabath .nav-item:hover {
+  background: rgba(45, 212, 191, 0.10) !important;
+}
+
+body.theme-seabath .text-cyan-400 {
+  color: #2dd4bf !important;
+}
+
+body.theme-seabath .sdes-tab.active {
+  background: rgba(45, 212, 191, 0.18) !important;
+  color: #2dd4bf !important;
+}
+
+body.theme-seabath ::-webkit-scrollbar-thumb {
+  background: rgba(45, 212, 191, 0.25) !important;
+}
+
+body.theme-seabath .sdes-topbar-chip {
+  background: rgba(8, 31, 49, 0.50) !important;
+  border-color: rgba(84, 220, 230, 0.18) !important;
+}
+
+body.theme-seabath .border-white\/5,
+body.theme-seabath .border-white\/10 {
+  border-color: rgba(84, 220, 230, 0.08) !important;
+}
+
+body.theme-seabath .bg-white\/5 {
+  background: rgba(84, 220, 230, 0.05) !important;
+}
+
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  4. GREEN FOREST — Natural moss, leaf green, warm daylight  ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-greenForest {
+  background:
+    radial-gradient(circle at 25% 20%, rgba(34,197,94,0.16), transparent 26%),
+    radial-gradient(circle at 70% 30%, rgba(132,204,22,0.14), transparent 24%),
+    radial-gradient(circle at 50% 80%, rgba(22,163,74,0.08), transparent 30%),
+    linear-gradient(180deg, #07140c 0%, #132917 55%, #050b07 100%) !important;
+  color: #e2e8f0 !important;
+}
+
+body.theme-greenForest .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+body.theme-greenForest .sdes-glass,
+body.theme-greenForest .dashboard-card {
+  background: rgba(18, 40, 24, 0) !important;
+  backdrop-filter: blur(0.5px) !important;
+  -webkit-backdrop-filter: blur(0.5px) !important;
+  border: 1px solid rgba(120, 220, 140, 0.20) !important;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.28), 0 0 18px rgba(34,197,94,0.08) !important;
+}
+
+body.theme-greenForest .sdes-sidebar {
+  background: rgba(10, 28, 16, 0.80) !important;
+  border-right-color: rgba(120, 220, 140, 0.12) !important;
+}
+
+body.theme-greenForest .sdes-topbar {
+  background: rgba(10, 28, 16, 0.75) !important;
+  border-bottom-color: rgba(120, 220, 140, 0.10) !important;
+}
+
+body.theme-greenForest .sdes-statusbar {
+  background: rgba(10, 28, 16, 0.88) !important;
+  border-top-color: rgba(120, 220, 140, 0.10) !important;
+}
+
+body.theme-greenForest .nav-item.active {
+  background: rgba(34, 197, 94, 0.15) !important;
+  border-left-color: #22c55e !important;
+  color: #22c55e !important;
+}
+body.theme-greenForest .nav-item:hover {
+  background: rgba(34, 197, 94, 0.10) !important;
+}
+
+body.theme-greenForest .text-cyan-400 {
+  color: #22c55e !important;
+}
+
+body.theme-greenForest .sdes-tab.active {
+  background: rgba(34, 197, 94, 0.18) !important;
+  color: #22c55e !important;
+}
+
+body.theme-greenForest ::-webkit-scrollbar-thumb {
+  background: rgba(34, 197, 94, 0.25) !important;
+}
+
+body.theme-greenForest .sdes-topbar-chip {
+  background: rgba(18, 40, 24, 0.50) !important;
+  border-color: rgba(120, 220, 140, 0.18) !important;
+}
+
+body.theme-greenForest .border-white\/5,
+body.theme-greenForest .border-white\/10 {
+  border-color: rgba(120, 220, 140, 0.08) !important;
+}
+
+body.theme-greenForest .bg-white\/5 {
+  background: rgba(120, 220, 140, 0.05) !important;
+}
+
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  5. LIGHT — Bright, airy, elegant white/cream panels        ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-light {
+  background: linear-gradient(180deg, #ffffff 0%, #f0f2ff 50%, #e8ecfa 100%) !important;
+  color: #111827 !important;
+  --text-primary: #111827;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-white: #111827;
+}
+
+body.theme-light .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+/* Cards — white panels, very soft shadow */
+body.theme-light .sdes-glass,
+body.theme-light .dashboard-card {
+  background: rgba(255,255,255,0) !important;
+  backdrop-filter: blur(0.5px) !important;
+  -webkit-backdrop-filter: blur(0.5px) !important;
+  border: 1px solid rgba(120,130,180,0.14) !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+  color: #111827 !important;
+}
+
+/* Sidebar */
+body.theme-light .sdes-sidebar {
+  background: rgba(245, 247, 255, 0.95) !important;
+  border-right-color: rgba(120, 130, 180, 0.12) !important;
+}
+
+/* Topbar */
+body.theme-light .sdes-topbar {
+  background: rgba(245, 247, 255, 0.92) !important;
+  border-bottom-color: rgba(120, 130, 180, 0.10) !important;
+}
+
+/* Status bar */
+body.theme-light .sdes-statusbar {
+  background: rgba(245, 247, 255, 0.96) !important;
+  border-top-color: rgba(120, 130, 180, 0.10) !important;
+}
+
+/* Nav items */
+body.theme-light .nav-item {
+  color: #475569 !important;
+}
+body.theme-light .nav-item:hover {
+  background: rgba(79, 70, 229, 0.08) !important;
+  color: #4f46e5 !important;
+}
+body.theme-light .nav-item.active {
+  background: rgba(79, 70, 229, 0.10) !important;
+  border-left-color: #4f46e5 !important;
+  color: #4f46e5 !important;
+}
+
+/* Text overrides — flip ALL white text to dark */
+body.theme-light h1,
+body.theme-light h2,
+body.theme-light h3,
+body.theme-light h4 {
+  color: #111827 !important;
+}
+
+body.theme-light span,
+body.theme-light div,
+body.theme-light p,
+body.theme-light label,
+body.theme-light td,
+body.theme-light th {
+  color: inherit;
+}
+
+body.theme-light .text-white,
+body.theme-light .text-slate-200,
+body.theme-light .text-slate-300 {
+  color: #111827 !important;
+}
+body.theme-light .text-slate-400,
+body.theme-light .text-slate-500 {
+  color: #64748b !important;
+}
+body.theme-light .text-cyan-400 {
+  color: #4f46e5 !important;
+}
+
+/* Inputs */
+body.theme-light input,
+body.theme-light select,
+body.theme-light textarea,
+body.theme-light .sdes-input {
+  background: rgba(255, 255, 255, 0.8) !important;
+  border-color: rgba(120, 130, 180, 0.2) !important;
+  color: #111827 !important;
+}
+
+/* Buttons */
+body.theme-light .sdes-btn-primary {
+  background: linear-gradient(135deg, #4f46e5, #6366f1) !important;
+  border-color: #4f46e5 !important;
+  color: #fff !important;
+}
+body.theme-light .sdes-btn-ghost {
+  border-color: rgba(79, 70, 229, 0.3) !important;
+  color: #4f46e5 !important;
+}
+
+/* Tabs */
+body.theme-light .sdes-tab {
+  color: #475569 !important;
+}
+body.theme-light .sdes-tab.active {
+  background: rgba(79, 70, 229, 0.12) !important;
+  color: #4f46e5 !important;
+}
+
+/* Borders */
+body.theme-light .border-white\/5,
+body.theme-light .border-white\/10 {
+  border-color: rgba(120, 130, 180, 0.10) !important;
+}
+
+/* Scrollbar */
+body.theme-light ::-webkit-scrollbar-thumb {
+  background: rgba(79, 70, 229, 0.18) !important;
+}
+
+/* Glass topbar chips */
+body.theme-light .sdes-topbar-chip {
+  background: rgba(255, 255, 255, 0.6) !important;
+  border-color: rgba(120, 130, 180, 0.12) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+
+/* Table rows */
+body.theme-light tr:hover,
+body.theme-light .hover\:bg-white\/5:hover {
+  background: rgba(79, 70, 229, 0.04) !important;
+}
+
+/* Background utility overrides */
+body.theme-light .bg-white\/5,
+body.theme-light .bg-white\/10 {
+  background: rgba(120, 130, 180, 0.06) !important;
+}
+
+/* Option dropdowns */
+body.theme-light option {
+  background: #fff !important;
+  color: #111827 !important;
+}
+
+/* Toast notifications */
+body.theme-skinPlain .sonner-toast,
+body.theme-light .sonner-toast {
+  background: rgba(255,255,255,0.95) !important;
+  border-color: rgba(120, 130, 180, 0.15) !important;
+  color: #111827 !important;
+}

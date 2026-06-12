@@ -67,17 +67,16 @@ const histSlideRight = {
 } as const;
 
 const glassStyle: React.CSSProperties = {
-  background: "rgba(8,12,24,0.50)",
-  backdropFilter: "blur(3px) saturate(140%)",
-  WebkitBackdropFilter: "blur(3px) saturate(140%)",
+  background: "rgba(255,255,255,0.05)",
+  backdropFilter: "blur(0.5px)",
+  WebkitBackdropFilter: "blur(0.5px)",
   borderRadius: 14,
   border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow: "0 8px 32px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
-  transition: "all 0.3s ease",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const sectionHeaderStyle: React.CSSProperties = {
-  color: "#94a3b8",
+  color: "var(--text-secondary, #94a3b8)",
   fontSize: 11,
   fontWeight: 700,
   letterSpacing: "0.12em",
@@ -251,8 +250,11 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 sparkData: isZeroState ? [0, 0, 0, 0, 0, 0, 0] : [3, 5, 7, 9, 11, 13, 15]
               },
             ].map((card, i) => (
-              <div
+              <motion.div
                 key={i}
+                variants={histDropDown}
+                initial="hidden"
+                animate="show"
                 style={{
                   ...glassStyle,
                   padding: 14,
@@ -274,7 +276,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                   <div>
                     <div style={{ color: "var(--text-muted, #64748b)", fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 4 }}>{card.label}</div>
-                    <div style={{ color: "#fff", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>{card.value}</div>
+                    <div style={{ color: "var(--text-white, #fff)", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>{card.value}</div>
                     {card.trend && <div style={{ color: card.trendColor, fontSize: 11, fontWeight: 600, marginTop: 2 }}>{card.trend}</div>}
                   </div>
                   <div style={{ opacity: 0.2 }}>
@@ -295,13 +297,13 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                     opacity: 0.4,
                   }}
                 />
-              </div>
+              </motion.div>
             ))}
           </motion.div>
 
           {/* Bar Chart */}
           <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim}>
-          <div style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideLeft} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <BarChart3 size={14} color="#06b6d4" />
@@ -314,7 +316,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                   background: "rgba(255,255,255,0.05)",
                   border: "1px solid rgba(255,255,255,0.1)",
                   borderRadius: 8,
-                  color: "#94a3b8",
+                  color: "var(--text-secondary, #94a3b8)",
                   fontSize: 11,
                   padding: "4px 10px",
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
@@ -370,12 +372,12 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 No focus data available
               </div>
             )}
-          </div>
+          </motion.div>
           </motion.div>
 
           {/* Recent Sessions */}
           <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim}>
-          <div style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideLeft} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Clock size={14} color="#a855f7" />
@@ -432,7 +434,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                       justifyContent: "center",
                       cursor: "pointer",
                       padding: 0,
-                      color: "#94a3b8",
+                      color: "var(--text-secondary, #94a3b8)",
                       transition: "all 0.2s ease",
                     }}
                     onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#06b6d4"; e.currentTarget.style.color = "#06b6d4"; }}
@@ -441,9 +443,9 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                   >
                     <Play size={10} fill="currentColor" />
                   </button>
-                  <span style={{ color: "#94a3b8", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{s.dateStamp}</span>
-                  <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600 }}>{s.duration}</span>
-                  <span style={{ color: "#e2e8f0", fontSize: 11, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.task}</span>
+                  <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{s.dateStamp}</span>
+                  <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontWeight: 600 }}>{s.duration}</span>
+                  <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.task}</span>
                   <span style={{
                     color: (s.score ?? 0) >= 85 ? "#22c55e" : (s.score ?? 0) >= 70 ? "#eab308" : "#ef4444",
                     fontSize: 12,
@@ -480,7 +482,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 marginTop: 12,
                 padding: "8px 0",
                 background: "none",
-                border: "1px solid rgba(255,255,255,0.08)",
+                border: "1px solid rgba(6,182,212,0.18)",
                 borderRadius: 10,
                 color: "#06b6d4",
                 fontSize: 12,
@@ -495,14 +497,14 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
             >
               View All Sessions &gt;
             </button>
-          </div>
+          </motion.div>
           </motion.div>
         </div>
 
         {/* ── RIGHT COLUMN ── */}
         <motion.div variants={histSlideRight} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {/* Calendar */}
-          <div style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
               <Calendar size={14} color="#06b6d4" />
               <span style={sectionHeaderStyle}>CALENDAR VIEW</span>
@@ -516,7 +518,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
               >
                 <ChevronLeft size={16} />
               </button>
-              <span style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>
+              <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>
                 {new Date(calendarYear, calendarMonth - 1).toLocaleString("en-US", { month: "long" })} {calendarYear}
               </span>
               <button
@@ -585,10 +587,10 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 );
               })}
             </div>
-          </div>
+          </motion.div>
 
           {/* Day Summary */}
-          <div style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
               <TrendingUp size={14} color="#22c55e" />
               <span style={sectionHeaderStyle}>DAY SUMMARY — {selectedDate} {new Date(calendarYear, calendarMonth - 1).toLocaleString("en-US", { month: "short" })} {calendarYear}</span>
@@ -615,8 +617,8 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                     >
                       <item.icon size={14} color={item.color} />
                     </div>
-                    <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 600, flex: 1 }}>{item.label}</span>
-                    <span style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{item.value}</span>
+                    <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 12, fontWeight: 600, flex: 1 }}>{item.label}</span>
+                    <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -636,10 +638,10 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 </span>
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {/* Achievements */}
-          <div style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Trophy size={14} color="#eab308" />
@@ -674,7 +676,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700 }}>{ach.title}</span>
+                        <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 700 }}>{ach.title}</span>
                         <span style={{
                           color: complete ? "#22c55e" : "#94a3b8",
                           fontSize: 11,
@@ -690,7 +692,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                           width: "100%",
                           height: 4,
                           borderRadius: 2,
-                          background: "rgba(255,255,255,0.06)",
+                          background: "rgba(8,12,24,0.15)",
                           overflow: "hidden",
                         }}
                       >
@@ -710,7 +712,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 );
               })}
             </div>
-          </div>
+          </motion.div>
         </motion.div>
       </div>
     );
@@ -739,7 +741,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
             <div>
               <h1
                 style={{
-                  color: "#fff",
+                  color: "var(--text-white, #fff)",
                   fontSize: 18,
                   fontWeight: 900,
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",

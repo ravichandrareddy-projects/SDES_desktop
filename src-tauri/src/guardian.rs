@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const GUARDIAN_TICK_SECS: u64 = 5;
 const SCHEDULE_SYNC_TICKS: u64 = 12; // 12 × 5s = 60s
 const GRACE_PERIOD_SECS: u64 = 15;
-const VIOLATION_SCORE_DELTA: i32 = -5;
+const VIOLATION_SCORE_DELTA: i32 = 0;
 const BLOCK_COMPLETION_BONUS: i32 = 5;
 
 /// Hardcoded, unbreakable system infrastructure — always permitted during enforcement.
@@ -276,10 +276,8 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
 fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionState) -> Result<(), String> {
     let schedule_id = session.schedule_id.unwrap_or(0);
     let task_name = session.task_name.as_deref().unwrap_or("Focus Block");
-    let since = session.started_at.as_deref().unwrap_or("1970-01-01 00:00:00");
-    let violations = db::count_violations_since(conn, since)?;
-    if violations == 0 && schedule_id > 0 {
-        let new_score = db::log_block_completion_bonus(conn, schedule_id, task_name)?;
+    if schedule_id > 0 {
+        let new_score = db::log_block_completion_bonus(conn, schedule_id, task_name, BLOCK_COMPLETION_BONUS)?;
         let _ = conn.execute(
             "UPDATE schedules SET status = 'completed' WHERE id = ?1",
             [schedule_id],

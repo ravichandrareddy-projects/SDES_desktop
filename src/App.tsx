@@ -42,6 +42,7 @@ import RulesView from "./views/RulesView";
 import { checkInitStatus } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
 import "./App.css";
+import "./themes/themes.css";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard" },
@@ -154,37 +155,20 @@ function AppShell() {
       style={{
         width: "100vw",
         height: "100vh",
-        overflow: "hidden",
         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
         position: "relative",
         background: "#030712",
       }}
     >
       {/* Aurora Background */}
-      <div style={{
+      <div className="sdes-bg-layer" style={{
         position: "absolute", inset: 0, zIndex: 0,
         backgroundImage: `url('${bgUrl}')`,
-        backgroundSize: "cover",
-        backgroundPosition: "center top",
+        backgroundSize: "100% 100%",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
         opacity: 1,
-        animation: "aurora-pulse 8s ease-in-out infinite",
       }} />
-
-      {/* Lighter overlay to maintain some contrast for UI elements */}
-      <div style={{
-        position: "absolute", inset: 0, zIndex: 1,
-        background: "linear-gradient(135deg, rgba(3,7,18,0.50) 0%, rgba(5,10,25,0.40) 50%, rgba(3,7,18,0.50) 100%)",
-      }} />
-
-      <div style={{
-        position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none", overflow: "hidden",
-      }}>
-        <div style={{
-          position: "absolute", width: "100%", height: 1,
-          background: "linear-gradient(90deg, transparent, rgba(6,182,212,0.05), transparent)",
-          animation: "scan-line 8s linear infinite",
-        }} />
-      </div>
 
       {/* Full-Screen Enforcement Warning Overlay */}
       {warningOverlay.active && (
@@ -216,7 +200,7 @@ function AppShell() {
       <div style={{ position: "relative", zIndex: 3, display: "flex", flexDirection: "column", height: "100vh" }}>
 
         {/* ═══ TITLE BAR — Redesigned Glass Cards ═══ */}
-        <div style={{
+        <div className="sdes-topbar" style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
           padding: "6px 8px 6px 8px",
           height: 56,
@@ -235,7 +219,7 @@ function AppShell() {
             >
               <Menu size={18} />
             </button>
-            <div style={{
+            <div className="sdes-topbar-chip" style={{
               display: "flex", alignItems: "center", gap: 10,
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
@@ -259,7 +243,7 @@ function AppShell() {
           </div>
 
           {/* Center: Status Glass Card */}
-          <div style={{
+          <div className="sdes-topbar-chip" style={{
             display: "flex", alignItems: "center", gap: 20,
             background: "rgba(255,255,255,0.04)",
             border: "1px solid rgba(255,255,255,0.08)",
@@ -309,7 +293,7 @@ function AppShell() {
             </button>
 
             {/* Profile Pill */}
-            <div style={{
+            <div className="sdes-topbar-chip" style={{
               display: "flex", alignItems: "center", gap: 10,
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
@@ -397,28 +381,7 @@ function AppShell() {
             overflowY: "auto",
           }}>
 
-            {/* Sidebar Logo */}
-            {sidebarOpen && (
-              <div style={{
-                padding: "20px 16px 16px",
-                display: "flex", alignItems: "center", gap: 12,
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
-              }}>
-                <div style={{
-                  width: 40, height: 40, borderRadius: 12,
-                  background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(168,85,247,0.25))",
-                  border: "1px solid rgba(6,182,212,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  boxShadow: "0 0 18px rgba(6,182,212,0.25)",
-                }}>
-                  <Shield size={20} color="#06b6d4" />
-                </div>
-                <div>
-                  <div style={{ color: "#fff", fontSize: 16, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }}>SDES V3</div>
-                  <div style={{ color: "#64748b", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em" }}>Focus Engine</div>
-                </div>
-              </div>
-            )}
+
 
             {/* Navigation Items */}
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, padding: sidebarOpen ? "16px 10px" : "16px 6px" }}>
@@ -531,7 +494,7 @@ function AppShell() {
         </div>
 
         {/* ═══ STATUS BAR ═══ */}
-        <div style={{
+        <div className="sdes-statusbar" style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
           padding: "0 16px", height: 24,
           background: "rgba(3,7,18,0.85)", borderTop: "1px solid rgba(255,255,255,0.06)",

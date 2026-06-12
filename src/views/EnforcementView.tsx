@@ -16,17 +16,17 @@ import {
 interface EnforcementViewProps { onNavigate?: (view: string) => void; }
 
 const glassCard: React.CSSProperties = {
-  background: "rgba(8,12,24,0.42)",
-  backdropFilter: "blur(24px) saturate(160%)",
-  WebkitBackdropFilter: "blur(24px) saturate(160%)",
+  background: "rgba(255,255,255,0.05)",
+  backdropFilter: "blur(0.5px)",
+  WebkitBackdropFilter: "blur(0.5px)",
   borderRadius: 18,
-  border: "1px solid rgba(120,180,255,0.14)",
-  boxShadow: "0 18px 60px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)",
+  border: "1px solid rgba(6,182,212,0.18)",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 // rowCls removed to resolve unused variable warning
 const sectionHeader: React.CSSProperties = {
-  color: "#94a3b8", fontSize: 11, fontWeight: 700,
+  color: "var(--text-secondary, #94a3b8)", fontSize: 11, fontWeight: 700,
   letterSpacing: "0.12em", textTransform: "uppercase", fontFamily: "var(--font-body)",
 };
 
@@ -102,7 +102,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
       }}
     >
       {/* Title */}
-      <motion.div variants={cardVariants}>
+      <motion.div variants={cardVariants} initial="hidden" animate="show">
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
           <Shield size={18} color="#ef4444" />
           <span style={{ ...sectionHeader, fontSize: 13 }}>ENFORCEMENT ENGINE — LIVE TEST</span>
@@ -114,34 +114,34 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
 
       {/* Stats Row */}
       {stats && (
-        <motion.div variants={cardVariants} style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <motion.div variants={cardVariants} initial="hidden" animate="show" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <Glass style={{ padding: "10px 16px", borderRadius: 10, display: "flex", alignItems: "center", gap: 8 }}>
             <Shield size={13} color="#22c55e" />
-            <span style={{ color: "#94a3b8", fontSize: 11 }}>Protected Apps:</span>
-            <span style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700 }}>{stats.systemAppsProtected}</span>
+            <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11 }}>Protected Apps:</span>
+            <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700 }}>{stats.systemAppsProtected}</span>
           </Glass>
           <Glass style={{ padding: "10px 16px", borderRadius: 10, display: "flex", alignItems: "center", gap: 8 }}>
             <Terminal size={13} color="#06b6d4" />
-            <span style={{ color: "#94a3b8", fontSize: 11 }}>Scanned Apps:</span>
-            <span style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700 }}>{stats.userAppsScanned}</span>
+            <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11 }}>Scanned Apps:</span>
+            <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700 }}>{stats.userAppsScanned}</span>
           </Glass>
           <Glass style={{ padding: "10px 16px", borderRadius: 10, display: "flex", alignItems: "center", gap: 8 }}>
             <AlertTriangle size={13} color="#f59e0b" />
-            <span style={{ color: "#94a3b8", fontSize: 11 }}>Violations Logged:</span>
-            <span style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 700 }}>{stats.websitesDetected}</span>
+            <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 11 }}>Violations Logged:</span>
+            <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 700 }}>{stats.websitesDetected}</span>
           </Glass>
         </motion.div>
       )}
 
       {/* Main test card */}
-      <motion.div variants={cardVariants} style={glassCard}>
+      <motion.div variants={cardVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard}>
         <div style={{ padding: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
             <Skull size={16} color="#ef4444" />
             <span style={sectionHeader}>LIVE ENFORCEMENT TEST SUITE</span>
           </div>
 
-          <p style={{ color: "#94a3b8", fontSize: 12, lineHeight: "1.6", marginBottom: 20 }}>
+          <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 12, lineHeight: "1.6", marginBottom: 20 }}>
             This test spawns <strong style={{ color: "#ef4444" }}>notepad.exe</strong>, creates an active focus session 
             that <strong style={{ color: "#fbbf24" }}>does not permit</strong> it, then lets the guardian loop detect, 
             issue a <strong>15-second warning overlay</strong>, and terminate the process. 
@@ -167,7 +167,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
                   {phase.done ? <CheckCircle size={12} /> : phase.step}
                 </div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600 }}>{phase.label}</div>
+                  <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 600 }}>{phase.label}</div>
                   <div style={{ color: "var(--text-muted, #64748b)", fontSize: 10 }}>{phase.detail}</div>
                 </div>
                 {phase.running && !phase.done && (
@@ -249,7 +249,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
       </motion.div>
 
       {/* Event Log */}
-      <motion.div variants={cardVariants} style={glassCard}>
+      <motion.div variants={cardVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard}>
         <div style={{ padding: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <Activity size={13} color="#06b6d4" />
@@ -275,7 +275,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
       </motion.div>
 
       {/* Safety Info Card */}
-      <motion.div variants={cardVariants} style={{
+      <motion.div variants={cardVariants} initial="hidden" animate="show" className="dashboard-card" style={{
         ...glassCard, borderColor: "rgba(239,68,68,0.15)",
       }}>
         <div style={{ padding: 16, display: "flex", gap: 12, alignItems: "flex-start" }}>
@@ -284,7 +284,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
             <div style={{ color: "#ef4444", fontSize: 11, fontWeight: 700, marginBottom: 4, letterSpacing: "0.06em" }}>
               SAFETY RAILS — UNKILLABLE PROCESSES
             </div>
-            <p style={{ color: "#94a3b8", fontSize: 10, lineHeight: "1.6", margin: 0 }}>
+            <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 10, lineHeight: "1.6", margin: 0 }}>
               The following can <strong style={{ color: "#fca5a5" }}>NEVER</strong> be killed by the guardian, even if the 
               database whitelist is accidentally corrupted or cleared: explorer.exe, taskmgr.exe, 
               lsass.exe, winlogon.exe, csrss.exe, smss.exe, services.exe, svchost.exe, dwm.exe, 

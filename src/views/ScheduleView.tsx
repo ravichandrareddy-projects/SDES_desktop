@@ -5,7 +5,7 @@ import {
   Shield, Zap, Brain,
   Circle, CircleCheck,
   Cpu, Globe, Laptop, CheckSquare,
-  MoreVertical, Edit2, Trash2, GripVertical,
+  MoreVertical, Edit2, Trash2, GripVertical, Info,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { FadeIn, PulseDot, ToggleSwitch } from "../components/shared";
@@ -27,16 +27,24 @@ const slotIcon = (task: string) => {
   if (t.includes("code") || t.includes("program") || t.includes("python") || t.includes("web") || t.includes("dev")) return { Icon: Code2, color: "#06b6d4" };
   if (t.includes("study") || t.includes("dsa") || t.includes("read") || t.includes("learn") || t.includes("math")) return { Icon: BookOpen, color: "#8b5cf6" };
   if (t.includes("review") || t.includes("improve") || t.includes("polish")) return { Icon: Target, color: "#22c55e" };
-  return { Icon: Target, color: "#94a3b8" };
+  return { Icon: Target, color: "var(--text-secondary, #94a3b8)" };
 };
 
 const blockColor = (task: string): string => {
   const t = task.toLowerCase();
-  if (t.includes("break") || t.includes("lunch") || t.includes("rest") || t.includes("eat") || t.includes("relax")) return "#f59e0b";
-  if (t.includes("code") || t.includes("program") || t.includes("python") || t.includes("web") || t.includes("dev") || t.includes("deep") || t.includes("focus")) return "#06b6d4";
-  if (t.includes("study") || t.includes("dsa") || t.includes("read") || t.includes("learn") || t.includes("math")) return "#8b5cf6";
-  if (t.includes("review") || t.includes("improve") || t.includes("polish") || t.includes("feedback")) return "#22c55e";
+  if (t.includes("lunch") || t.includes("eat") || t.includes("meal")) return "#f59e0b";
+  if (t.includes("break") || t.includes("rest") || t.includes("relax")) return "#8b5cf6";
+  if (t.includes("code") || t.includes("program") || t.includes("python") || t.includes("web") || t.includes("dev") || t.includes("deep") || t.includes("focus") || t.includes("machine") || t.includes("ai ") || t.includes("dsa") || t.includes("concept") || t.includes("practice")) return "#06b6d4";
+  if (t.includes("review") || t.includes("improve") || t.includes("polish") || t.includes("free time")) return "#22c55e";
   return "#64748b";
+};
+
+const blockSubtitle = (task: string): string => {
+  const t = task.toLowerCase();
+  if (t.includes("lunch") || t.includes("eat") || t.includes("meal")) return "Eat & Relax";
+  if (t.includes("break") || t.includes("rest") || t.includes("relax")) return "Rest & Refresh";
+  if (t.includes("review") || t.includes("improve") || t.includes("free time") || t.includes("revision")) return "Review & Improve";
+  return "Deep Work";
 };
 
 const format12h = (hhmm: string) => {
@@ -237,7 +245,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 
           {/* SECTION 1: CHOOSE CREATION MODE */}
-          <motion.div variants={dropDownCard}>
+          <motion.div variants={dropDownCard} initial="hidden" animate="show">
           <FadeIn delay={0}>
             <div style={{ marginBottom: 4 }}>
               <span style={{ color: "#06b6d4", fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
@@ -251,10 +259,9 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 className="dashboard-card"
                 style={{
                   padding: 16, cursor: "pointer",
-                  background: "rgba(8,12,24,0.50)", backdropFilter: "blur(3px) saturate(140%)", WebkitBackdropFilter: "blur(3px) saturate(140%)",
+                  background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)", WebkitBackdropFilter: "blur(0.5px)",
                   border: `1px solid ${creationMode === "manual" ? "rgba(139,92,246,0.6)" : "rgba(6,182,212,0.18)"}`,
                   boxShadow: creationMode === "manual" ? "0 0 20px rgba(139,92,246,0.2)" : "0 8px 32px rgba(0,0,0,0.3)",
-                  transition: "all 0.3s ease",
                 }}
                 onMouseEnter={e => { if (creationMode !== "manual") e.currentTarget.style.borderColor = "rgba(139,92,246,0.3)"; }}
                 onMouseLeave={e => { if (creationMode !== "manual") e.currentTarget.style.borderColor = "rgba(6,182,212,0.18)"; }}
@@ -272,7 +279,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                     ? <CircleCheck size={20} color="#8b5cf6" fill="#8b5cf6" />
                     : <Circle size={20} color="#334155" />}
                 </div>
-                <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 6 }}>Manual Mode</div>
+                <div style={{ color: "var(--text-white, #fff)", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 6 }}>Manual Mode</div>
                 <div style={{ color: "var(--text-muted, #64748b)", fontSize: 12, lineHeight: 1.5, marginBottom: 14 }}>
                   Create and customize your schedule block by block. Full control over timing, tasks, and priorities.
                 </div>
@@ -285,8 +292,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                   className="sdes-btn-ghost"
                   style={{
                     width: "100%", border: "1px solid rgba(139,92,246,0.4)", color: "#8b5cf6",
-                    background: "transparent",
-                  }}
+                    }}
                 >
                   Create Manually <ArrowRight size={12} />
                 </button>
@@ -298,10 +304,9 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 className="dashboard-card"
                 style={{
                   padding: 16, cursor: "pointer",
-                  background: "rgba(8,12,24,0.50)", backdropFilter: "blur(3px) saturate(140%)", WebkitBackdropFilter: "blur(3px) saturate(140%)",
+                  background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)", WebkitBackdropFilter: "blur(0.5px)",
                   border: `1px solid ${creationMode === "ai" ? "rgba(6,182,212,0.6)" : "rgba(6,182,212,0.18)"}`,
                   boxShadow: creationMode === "ai" ? "0 0 20px rgba(6,182,212,0.2)" : "0 8px 32px rgba(0,0,0,0.3)",
-                  transition: "all 0.3s ease",
                 }}
                 onMouseEnter={e => { if (creationMode !== "ai") e.currentTarget.style.borderColor = "rgba(6,182,212,0.3)"; }}
                 onMouseLeave={e => { if (creationMode !== "ai") e.currentTarget.style.borderColor = "rgba(6,182,212,0.18)"; }}
@@ -320,7 +325,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                     ? <CircleCheck size={20} color="#06b6d4" fill="#06b6d4" style={{ filter: "drop-shadow(0 0 6px rgba(6,182,212,0.5))" }} />
                     : <Circle size={20} color="#334155" />}
                 </div>
-                <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 6 }}>AI Schedule Generator</div>
+                <div style={{ color: "var(--text-white, #fff)", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 6 }}>AI Schedule Generator</div>
                 <div style={{ color: "var(--text-muted, #64748b)", fontSize: 12, lineHeight: 1.5, marginBottom: 14 }}>
                   Describe your goals and let AI create an optimized daily schedule with resource assignments.
                 </div>
@@ -362,20 +367,27 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           </motion.div>
 
           {/* SECTION 2: GENERATED SCHEDULE TIMELINE */}
-          <motion.div variants={slideLeftBlock}>
+          <motion.div variants={slideLeftBlock} initial="hidden" animate="show">
           <FadeIn delay={100}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <span style={{ color: "#06b6d4", fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-                2. Generated Schedule <span style={{ color: "var(--text-muted, #64748b)", fontSize: 11, fontWeight: 400, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>(You can edit anytime)</span>
-              </span>
+            <div style={{
+              background: "#020617",
+              borderRadius: 16,
+              border: "1px solid rgba(255,255,255,0.05)",
+              padding: "24px 32px",
+              boxShadow: "0 8px 32px rgba(0,0,0,0.4)"
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+                <span style={{ color: "#06b6d4", fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                  2. Generated Schedule <span style={{ color: "var(--text-muted, #64748b)", fontSize: 11, fontWeight: 400, letterSpacing: "normal", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>(You can edit anytime)</span>
+                </span>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ color: "var(--text-muted, #64748b)", fontSize: 10, letterSpacing: "0.06em" }}>Auto Arrange</span>
                   <ToggleSwitch enabled={autoArrange} onChange={setAutoArrange} />
                 </div>
                 <select style={{
-                  background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
-                  borderRadius: 6, padding: "4px 10px", color: "#94a3b8", fontSize: 10,
+                  background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
+                  borderRadius: 6, padding: "4px 10px", color: "var(--text-secondary, #94a3b8)", fontSize: 10,
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, cursor: "pointer",
                   outline: "none",
                 }}
@@ -389,7 +401,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               </div>
             </div>
 
-            <div className="dashboard-card" style={{ padding: 16, maxWidth: 600, margin: "0 auto" }}>
+            <div style={{ maxWidth: 800, margin: "0 auto" }}>
               {blocks.length === 0 ? (
                 <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted, #475569)" }}>
                   <Calendar size={32} style={{ marginBottom: 12, opacity: 0.5 }} />
@@ -397,23 +409,23 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                   <div style={{ fontSize: 12, marginTop: 4 }}>Enter your goals in the AI generator and click "Generate Schedule"</div>
                 </div>
               ) : (
-                <div style={{ position: "relative", paddingLeft: 36 }}>
+                <div style={{ position: "relative", paddingLeft: 106 }}>
                   {/* Vertical connecting line */}
                   <div style={{
-                    position: "absolute", left: 15, top: 12, bottom: 12,
-                    width: 2, background: "rgba(255,255,255,0.06)",
+                    position: "absolute", left: 76, top: 24, bottom: 24,
+                    width: 0, borderLeft: "1px dashed rgba(255,255,255,0.2)",
                   }} />
 
                   {blocks.map((block, idx) => {
-                    const { Icon } = slotIcon(block.task_name);
                     const color = blockColor(block.task_name);
+                    const subtitle = blockSubtitle(block.task_name);
                     const [sh, sm] = block.start_time.split(":").map(Number);
                     const [eh, em] = block.end_time.split(":").map(Number);
                     const startMins = sh * 60 + sm;
                     const endMins = eh * 60 + em;
                     const isCurrent = nowMins >= startMins && nowMins < endMins;
                     const isPast = nowMins >= endMins;
-                    const duration = calcDuration(block.start_time, block.end_time);
+                    const durationMins = endMins - startMins;
 
                     return (
                       <div key={block.id ?? idx} style={{
@@ -422,21 +434,20 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                       }}>
                         {/* Timeline dot */}
                         <div style={{
-                          position: "absolute", left: -29, top: 20,
-                          width: 12, height: 12, borderRadius: "50%",
-                          background: isCurrent ? color : "rgba(255,255,255,0.08)",
-                          border: `2px solid ${color}`,
-                          boxShadow: isCurrent ? `0 0 12px ${color}` : "none",
+                          position: "absolute", left: -34, top: 16,
+                          width: 9, height: 9, borderRadius: "50%",
+                          background: color,
+                          boxShadow: `0 0 12px ${color}`,
                           zIndex: 2,
                         }} />
 
                         {/* Timestamp label */}
                         <div style={{
-                          position: "absolute", left: -82, top: 18,
-                          width: 48, textAlign: "right",
-                          color: isCurrent ? "#fff" : "#475569",
-                          fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                          fontWeight: isCurrent ? 700 : 400,
+                          position: "absolute", left: -106, top: 11,
+                          width: 56, textAlign: "right",
+                          color: "var(--text-primary, #e2e8f0)",
+                          fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                          fontWeight: 600,
                         }}>
                           {format12h(block.start_time)}
                         </div>
@@ -444,15 +455,10 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                         {/* Task block */}
                         <div style={{
                           display: "flex", alignItems: "center", gap: 14,
-                          padding: "12px 16px", borderRadius: 12,
-                          background: isCurrent 
-                            ? "linear-gradient(135deg, rgba(6,182,212,0.1), rgba(139,92,246,0.05))" 
-                            : "rgba(255,255,255,0.02)",
-                          border: `1px solid ${isCurrent ? "rgba(6,182,212,0.3)" : "rgba(255,255,255,0.08)"}`,
-                          borderLeft: `4px solid ${color}`,
-                          boxShadow: isCurrent 
-                            ? "0 12px 40px rgba(6,182,212,0.15), inset 0 1px 0 rgba(255,255,255,0.1)" 
-                            : "0 4px 20px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.03)",
+                          padding: "10px 16px", borderRadius: 8,
+                          background: `${color}1A`,
+                          border: `1px solid ${color}33`,
+
                           backdropFilter: "blur(16px)",
                           WebkitBackdropFilter: "blur(16px)",
                           opacity: isPast ? 0.4 : 1,
@@ -460,18 +466,10 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                           cursor: "pointer",
                         }}
                           onMouseEnter={e => {
-                            e.currentTarget.style.background = isCurrent 
-                              ? "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.1))" 
-                              : "rgba(255,255,255,0.05)";
-                            e.currentTarget.style.transform = "translateY(-1px)";
-                            e.currentTarget.style.borderColor = isCurrent ? "rgba(6,182,212,0.4)" : "rgba(255,255,255,0.12)";
+                            e.currentTarget.style.background = `${color}26`;
                           }}
                           onMouseLeave={e => {
-                            e.currentTarget.style.background = isCurrent 
-                              ? "linear-gradient(135deg, rgba(6,182,212,0.1), rgba(139,92,246,0.05))" 
-                              : "rgba(255,255,255,0.02)";
-                            e.currentTarget.style.transform = "translateY(0)";
-                            e.currentTarget.style.borderColor = isCurrent ? "rgba(6,182,212,0.3)" : "rgba(255,255,255,0.08)";
+                            e.currentTarget.style.background = `${color}1A`;
                           }}
                         >
                           {block.id !== undefined && (
@@ -495,36 +493,21 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                               {selectedBlockIds.includes(block.id) && <CheckSquare size={12} color="#ef4444" />}
                             </div>
                           )}
-                          <div style={{
-                            width: 32, height: 32, borderRadius: "50%",
-                            background: `${color}12`, border: `1px solid ${color}25`,
-                            display: "flex", alignItems: "center", justifyItems: "center", justifyContent: "center",
-                            flexShrink: 0
-                          }}>
-                            <Icon size={14} color={color} />
-                          </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: isCurrent ? "#fff" : "#e2e8f0", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>
+                            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.02em" }}>
                               {block.task_name}
                             </div>
-                            <div style={{ color: "var(--text-muted, #64748b)", fontSize: 10, marginTop: 3 }}>
-                              {format12h(block.start_time)} — {format12h(block.end_time)}
+                            <div style={{ color: `${color}b3`, fontSize: 10, marginTop: 2, fontWeight: 500 }}>
+                              {subtitle}
                             </div>
                           </div>
-                          {isCurrent && (
-                            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                              <PulseDot color="#22c55e" />
-                              <span style={{ color: "#22c55e", fontSize: 9, fontWeight: 700, letterSpacing: "0.06em" }}>LIVE</span>
-                            </div>
-                          )}
+                          
                           <div style={{
-                            padding: "3px 8px", borderRadius: 20,
-                            background: `${color}15`, border: `1px solid ${color}30`,
-                            color, fontSize: 9, fontWeight: 700,
+                            color: "var(--text-secondary, #94a3b8)", fontSize: 11, fontWeight: 600,
                             fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                            letterSpacing: "0.04em",
+                            letterSpacing: "0.04em", marginRight: 16
                           }}>
-                            {duration}
+                            {durationMins} min
                           </div>
                             {/* Drag handle & 3-dots */}
                             <div style={{ display: "flex", alignItems: "center", gap: 8, position: "relative" }}>
@@ -604,7 +587,9 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                   })}
                 </div>
               )}
-              <div style={{ marginTop: 14, color: "var(--text-muted, #475569)", fontSize: 10, textAlign: "center", letterSpacing: "0.04em" }}>
+              </div>
+              <div style={{ marginTop: 20, display: "flex", alignItems: "center", gap: 6, color: "var(--text-muted, #475569)", fontSize: 11, letterSpacing: "0.02em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                <Info size={14} style={{ color: "#06b6d4" }} />
                 Drag & drop to reorder • Drag edges to resize • Click on any block to edit
               </div>
             </div>
@@ -613,69 +598,69 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           </motion.div>
 
           {/* BOTTOM ACTION BAR */}
-          <motion.div variants={slideUpBlock}>
+          <motion.div variants={slideUpBlock} initial="hidden" animate="show">
           <FadeIn delay={150}>
-            <div className="dashboard-card" style={{
-              padding: "10px 16px",
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Clock size={12} color="#475569" />
-                <span style={{ color: "var(--text-muted, #475569)", fontSize: 11, letterSpacing: "0.04em" }}>
-                  {lastSaved
-                    ? `Last Saved: ${lastSaved}`
-                    : "No saves yet"}
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button
-                  onClick={() => openAssessment()}
-                  className="sdes-btn-ghost"
-                  style={{ padding: "8px 16px", fontSize: 11, border: "1px solid rgba(139,92,246,0.3)", color: "#8b5cf6" }}
-                >
-                  Assessment
-                </button>
-                {selectedBlockIds.length > 0 && (
-                  <button
-                    onClick={() => setDeletingMultiple(true)}
-                    className="sdes-btn-ghost"
-                    style={{ padding: "8px 16px", fontSize: 11, color: "#ef4444", border: "1px solid rgba(239,68,68,0.3)" }}
-                  >
-                    Delete Selected ({selectedBlockIds.length})
-                  </button>
-                )}
-                <button
-                  onClick={() => void handleReset()}
-                  className="sdes-btn-ghost"
-                  style={{ padding: "8px 16px", fontSize: 11 }}
-                >
-                  Reset Schedule
-                </button>
-                <button
-                  onClick={() => void handleSave()}
-                  style={{
-                    padding: "8px 20px", borderRadius: 10,
-                    background: "linear-gradient(135deg, rgba(139,92,246,0.3), rgba(6,182,212,0.2))",
-                    border: "1px solid rgba(139,92,246,0.5)",
-                    color: "#c4b5fd", fontSize: 12, fontWeight: 700,
-                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em",
-                    cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
-                    transition: "all 0.2s ease",
-                    boxShadow: "0 0 16px rgba(139,92,246,0.15)",
-                  }}
-                  onMouseEnter={e => {
-                    e.currentTarget.style.boxShadow = "0 0 24px rgba(139,92,246,0.3)";
-                    e.currentTarget.style.transform = "translateY(-1px)";
-                  }}
-                  onMouseLeave={e => {
-                    e.currentTarget.style.boxShadow = "0 0 16px rgba(139,92,246,0.15)";
-                    e.currentTarget.style.transform = "translateY(0)";
-                  }}
-                >
-                  Save Schedule
-                </button>
-              </div>
+          <div className="dashboard-card" style={{
+            padding: "10px 16px",
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Clock size={12} color="#475569" />
+              <span style={{ color: "var(--text-muted, #475569)", fontSize: 11, letterSpacing: "0.04em" }}>
+                {lastSaved
+                  ? `Last Saved: ${lastSaved}`
+                  : "No saves yet"}
+              </span>
             </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                onClick={() => openAssessment()}
+                className="sdes-btn-ghost"
+                style={{ padding: "8px 16px", fontSize: 11, border: "1px solid rgba(139,92,246,0.3)", color: "#8b5cf6" }}
+              >
+                Assessment
+              </button>
+              {selectedBlockIds.length > 0 && (
+                <button
+                  onClick={() => setDeletingMultiple(true)}
+                  className="sdes-btn-ghost"
+                  style={{ padding: "8px 16px", fontSize: 11, color: "#ef4444", border: "1px solid rgba(239,68,68,0.3)" }}
+                >
+                  Delete Selected ({selectedBlockIds.length})
+                </button>
+              )}
+              <button
+                onClick={() => void handleReset()}
+                className="sdes-btn-ghost"
+                style={{ padding: "8px 16px", fontSize: 11 }}
+              >
+                Reset Schedule
+              </button>
+              <button
+                onClick={() => void handleSave()}
+                style={{
+                  padding: "8px 20px", borderRadius: 10,
+                  background: "linear-gradient(135deg, rgba(139,92,246,0.3), rgba(6,182,212,0.2))",
+                  border: "1px solid rgba(139,92,246,0.5)",
+                  color: "#c4b5fd", fontSize: 12, fontWeight: 700,
+                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em",
+                  cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
+                  transition: "all 0.2s ease",
+                  boxShadow: "0 0 16px rgba(139,92,246,0.15)",
+                }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.boxShadow = "0 0 24px rgba(139,92,246,0.3)";
+                  e.currentTarget.style.transform = "translateY(-1px)";
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.boxShadow = "0 0 16px rgba(139,92,246,0.15)";
+                  e.currentTarget.style.transform = "translateY(0)";
+                }}
+              >
+                Save Schedule
+              </button>
+            </div>
+          </div>
           </FadeIn>
           </motion.div>
         </div>
@@ -684,139 +669,136 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 
           {/* CARD 1: AI SUMMARY */}
-          <motion.div variants={slideRightBlock}>
+          <motion.div variants={slideRightBlock} initial="hidden" animate="show">
           <FadeIn delay={100}>
-            <div className="dashboard-card" style={{
-              padding: 16,
-              background: "rgba(8,12,24,0.50)", backdropFilter: "blur(3px) saturate(140%)",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-                <Brain size={14} color="#8b5cf6" />
-                <span className="section-header">AI SUMMARY</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-                {statsRows.map((row, i) => (
-                  <div key={i} style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    padding: "10px 0", borderBottom: i < statsRows.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
-                  }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <row.icon size={13} color={row.color} />
-                      <span style={{ color: "#94a3b8", fontSize: 12, letterSpacing: "0.04em" }}>{row.label}</span>
-                    </div>
-                    <span style={{ color: row.color, fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-                      {row.value}
-                    </span>
-                  </div>
-                ))}
-              </div>
+          <div className="dashboard-card" style={{
+            padding: 16,
+            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+              <Brain size={14} color="#8b5cf6" />
+              <span className="section-header">AI SUMMARY</span>
             </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+              {statsRows.map((row, i) => (
+                <div key={i} style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: "10px 0", borderBottom: i < statsRows.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <row.icon size={13} color={row.color} />
+                    <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 12, letterSpacing: "0.04em" }}>{row.label}</span>
+                  </div>
+                  <span style={{ color: row.color, fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                    {row.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
           </FadeIn>
-
           </motion.div>
 
           {/* CARD 2: SYSTEM & APPLICATION SAFETY */}
-          <motion.div variants={slideRightBlock}>
+          <motion.div variants={slideRightBlock} initial="hidden" animate="show">
           <FadeIn delay={150}>
-            <div className="dashboard-card" style={{
-              padding: 16,
-              background: "rgba(8,12,24,0.50)", backdropFilter: "blur(3px) saturate(140%)",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                <Shield size={14} color="#06b6d4" />
-                <span className="section-header">SYSTEM & APPLICATION SAFETY</span>
-              </div>
-              <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, lineHeight: 1.5, marginBottom: 16 }}>
-                Your system is actively monitored. SDES Guardian secures your focus environment.
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.05)" }}>
-                {[
-                  { icon: Shield, label: "System Apps Protected", value: scanStats?.systemAppsProtected ?? 56, color: "#06b6d4", bg: "rgba(6,182,212,0.06)" },
-                  { icon: Cpu, label: "User Apps Scanned", value: scanStats?.userAppsScanned ?? 128, color: "#8b5cf6", bg: "rgba(139,92,246,0.06)" },
-                  { icon: Globe, label: "Websites Detected", value: scanStats?.websitesDetected ?? 42, color: "#22c55e", bg: "rgba(34,197,94,0.06)" },
-                ].map((row, i) => (
-                  <div key={i} style={{
-                    display: "flex", alignItems: "center", gap: 10,
-                    padding: "12px 14px",
-                    borderBottom: i < 2 ? "1px solid rgba(255,255,255,0.05)" : "none",
-                    background: row.bg,
-                  }}>
-                    <div style={{
-                      width: 32, height: 32, borderRadius: 8,
-                      background: `${row.color}15`, border: `1px solid ${row.color}25`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                    }}>
-                      <row.icon size={14} color={row.color} />
-                    </div>
-                    <span style={{ flex: 1, color: "#cbd5e1", fontSize: 12, fontWeight: 600 }}>{row.label}</span>
-                    <span style={{ color: row.color, fontSize: 14, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-                      {row.value}
-                    </span>
-                  </div>
-                ))}
-              </div>
+          <div className="dashboard-card" style={{
+            padding: 16,
+            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <Shield size={14} color="#06b6d4" />
+              <span className="section-header">SYSTEM & APPLICATION SAFETY</span>
             </div>
+            <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, lineHeight: 1.5, marginBottom: 16 }}>
+              Your system is actively monitored. SDES Guardian secures your focus environment.
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.05)" }}>
+              {[
+                { icon: Shield, label: "System Apps Protected", value: scanStats?.systemAppsProtected ?? 56, color: "#06b6d4", bg: "rgba(6,182,212,0.06)" },
+                { icon: Cpu, label: "User Apps Scanned", value: scanStats?.userAppsScanned ?? 128, color: "#8b5cf6", bg: "rgba(139,92,246,0.06)" },
+                { icon: Globe, label: "Websites Detected", value: scanStats?.websitesDetected ?? 42, color: "#22c55e", bg: "rgba(34,197,94,0.06)" },
+              ].map((row, i) => (
+                <div key={i} style={{
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "12px 14px",
+                  borderBottom: i < 2 ? "1px solid rgba(255,255,255,0.05)" : "none",
+                  background: row.bg,
+                }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: 8,
+                    background: `${row.color}15`, border: `1px solid ${row.color}25`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <row.icon size={14} color={row.color} />
+                  </div>
+                  <span style={{ flex: 1, color: "#cbd5e1", fontSize: 12, fontWeight: 600 }}>{row.label}</span>
+                  <span style={{ color: row.color, fontSize: 14, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                    {row.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
           </FadeIn>
-
           </motion.div>
 
           {/* CARD 3: MANUAL FOCUS CUSTOMIZATION */}
-          <motion.div variants={slideRightBlock}>
+          <motion.div variants={slideRightBlock} initial="hidden" animate="show">
           <FadeIn delay={175}>
-            <div className="dashboard-card" style={{
-              padding: 16,
-              background: "rgba(8,12,24,0.50)", backdropFilter: "blur(3px) saturate(140%)",
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                <Laptop size={14} color="#8b5cf6" />
-                <span className="section-header">MANUAL FOCUS CUSTOMIZATION</span>
-              </div>
-              <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, lineHeight: 1.5, marginBottom: 16 }}>
-                Manually whitelist desktop apps and browser URLs for your schedule blocks. Take control before the session starts.
-              </div>
-              <button
-                onClick={() => openAssessment()}
-                style={{
-                  width: "100%", padding: "10px 16px", borderRadius: 8,
-                  background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.3)",
-                  color: "#c4b5fd", fontSize: 12, fontWeight: 700,
-                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em",
-                  cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                  transition: "all 0.2s ease",
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = "rgba(139,92,246,0.2)"; e.currentTarget.style.boxShadow = "0 0 16px rgba(139,92,246,0.15)"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = "rgba(139,92,246,0.12)"; e.currentTarget.style.boxShadow = "none"; }}
-              >
-                <CheckSquare size={13} /> Open Assessment Panel <ArrowRight size={12} />
-              </button>
+          <div className="dashboard-card" style={{
+            padding: 16,
+            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <Laptop size={14} color="#8b5cf6" />
+              <span className="section-header">MANUAL FOCUS CUSTOMIZATION</span>
             </div>
+            <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, lineHeight: 1.5, marginBottom: 16 }}>
+              Manually whitelist desktop apps and browser URLs for your schedule blocks. Take control before the session starts.
+            </div>
+            <button
+              onClick={() => openAssessment()}
+              style={{
+                width: "100%", padding: "10px 16px", borderRadius: 8,
+                background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.3)",
+                color: "#c4b5fd", fontSize: 12, fontWeight: 700,
+                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em",
+                cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                transition: "all 0.2s ease",
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = "rgba(139,92,246,0.2)"; e.currentTarget.style.boxShadow = "0 0 16px rgba(139,92,246,0.15)"; }}
+              onMouseLeave={e => { e.currentTarget.style.background = "rgba(139,92,246,0.12)"; e.currentTarget.style.boxShadow = "none"; }}
+            >
+              <CheckSquare size={13} /> Open Assessment Panel <ArrowRight size={12} />
+            </button>
+          </div>
           </FadeIn>
           </motion.div>
 
           {/* CARD 4: NEXT STEP */}
-          <motion.div variants={slideRightBlock}>
+          <motion.div variants={slideRightBlock} initial="hidden" animate="show">
           <FadeIn delay={200}>
-            <div className="dashboard-card" style={{
-              padding: 16,
-              background: "linear-gradient(135deg, rgba(6,182,212,0.12), rgba(139,92,246,0.12))",
-              border: "1px solid rgba(139,92,246,0.2)",
-              textAlign: "center",
+          <div className="dashboard-card" style={{
+            padding: 16,
+            background: "transparent",
+            border: "1px solid rgba(139,92,246,0.2)",
+            textAlign: "center",
+          }}>
+            <div style={{
+              width: 48, height: 48, borderRadius: 14,
+              border: "1px solid rgba(6,182,212,0.25)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              margin: "0 auto 14px",
             }}>
-              <div style={{
-                width: 48, height: 48, borderRadius: 14,
-                background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(139,92,246,0.2))",
-                border: "1px solid rgba(6,182,212,0.25)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                margin: "0 auto 14px",
-              }}>
-                <Sparkles size={22} color="#8b5cf6" />
-              </div>
-              <div style={{ color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 8 }}>
-                Ready for the Next Step?
-              </div>
-              <div style={{ color: "#94a3b8", fontSize: 12, lineHeight: 1.5, marginBottom: 18 }}>
-                Let AI assign the best learning resources,<br />
-                documentation, and tools for your schedule.
+              <Sparkles size={22} color="#8b5cf6" />
+            </div>
+            <div style={{ color: "var(--text-white, #fff)", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", marginBottom: 8 }}>
+              Ready for the Next Step?
+            </div>
+            <div style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 12, lineHeight: 1.5, marginBottom: 18 }}>
+              Let AI assign the best learning resources,<br />
+              documentation, and tools for your schedule.
               </div>
               <button
                 onClick={() => onNavigate?.("AI Assignment")}
@@ -841,7 +823,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               >
                 Continue to AI Assignment <ArrowRight size={13} />
               </button>
-            </div>
+          </div>
           </FadeIn>
           </motion.div>
         </div>
@@ -896,17 +878,17 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               <Trash2 size={24} color="#ef4444" />
             </div>
             <h3 style={{
-              color: "#fff", fontSize: 16, fontWeight: 700,
+              color: "var(--text-white, #fff)", fontSize: 16, fontWeight: 700,
               fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em",
               marginBottom: 8
             }}>
               Delete Schedule Block?
             </h3>
             <p style={{
-              color: "#94a3b8", fontSize: 12, lineHeight: 1.6,
+              color: "var(--text-secondary, #94a3b8)", fontSize: 12, lineHeight: 1.6,
               marginBottom: 24, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)"
             }}>
-              Are you sure you want to delete <strong style={{ color: "#fff" }}>"{deletingBlock.task_name}"</strong>?<br />
+              Are you sure you want to delete <strong style={{ color: "var(--text-white, #fff)" }}>"{deletingBlock.task_name}"</strong>?<br />
               This will remove the block from today's focus timeline.
             </p>
             <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
@@ -914,7 +896,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 onClick={() => setDeletingBlock(null)}
                 style={{
                   padding: "8px 20px", borderRadius: 8,
-                  background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
                   color: "#cbd5e1", fontSize: 12, fontWeight: 600, cursor: "pointer",
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", minWidth: 100,
                   transition: "all 0.2s"
@@ -993,17 +975,17 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               <Trash2 size={24} color="#ef4444" />
             </div>
             <h3 style={{
-              color: "#fff", fontSize: 16, fontWeight: 700,
+              color: "var(--text-white, #fff)", fontSize: 16, fontWeight: 700,
               fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em",
               marginBottom: 8
             }}>
               Delete Multiple Blocks?
             </h3>
             <p style={{
-              color: "#94a3b8", fontSize: 12, lineHeight: 1.6,
+              color: "var(--text-secondary, #94a3b8)", fontSize: 12, lineHeight: 1.6,
               marginBottom: 24, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)"
             }}>
-              Are you sure you want to delete <strong style={{ color: "#fff" }}>{selectedBlockIds.length}</strong> selected blocks?<br />
+              Are you sure you want to delete <strong style={{ color: "var(--text-white, #fff)" }}>{selectedBlockIds.length}</strong> selected blocks?<br />
               This will remove them from today's focus timeline.
             </p>
             <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
@@ -1011,7 +993,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 onClick={() => setDeletingMultiple(false)}
                 style={{
                   padding: "8px 20px", borderRadius: 8,
-                  background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
                   color: "#cbd5e1", fontSize: 12, fontWeight: 600, cursor: "pointer",
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", minWidth: 100,
                   transition: "all 0.2s"

@@ -20,7 +20,7 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
-  
+
   --color-sidebar: hsl(var(--sidebar-background));
   --color-sidebar-foreground: hsl(var(--sidebar-foreground));
   --color-sidebar-primary: hsl(var(--sidebar-primary));
@@ -34,7 +34,7 @@
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
-  
+
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
@@ -124,5 +124,137 @@
   }
   body {
     @apply bg-background text-foreground;
+    overflow: auto;
+    min-height: 100vh;
+  }
+}
+
+/* Fix app/page clipping */
+body {
+  overflow: auto;
+  min-height: 100vh;
+}
+
+/* =========================================================
+   GLOBAL CARD RESET — applies to ALL screens
+   This is the single source of truth for the glass look.
+   It overrides:
+   - inline styles
+   - Tailwind gradient/background utility classes
+   - any colored ::before / ::after overlay layers
+   ========================================================= */
+
+/* 1. Kill any pseudo-element color blobs/overlays inside cards */
+.sdes-glass::before,
+.sdes-glass::after,
+.dashboard-card::before,
+.dashboard-card::after,
+[class*="card"]::before,
+[class*="card"]::after {
+  content: none !important;
+  background: none !important;
+  background-image: none !important;
+  display: none !important;
+}
+
+/* 2. Force every card to the clean glass style */
+.sdes-glass,
+.dashboard-card {
+  background: rgba(255, 255, 255, 0.05) !important;
+  background-image: none !important;
+  backdrop-filter: blur(0.5px) !important;
+  -webkit-backdrop-filter: blur(0.5px) !important;
+  border: 1px solid rgba(120, 220, 255, 0.18) !important;
+  box-shadow: none !important;
+}
+
+/* 3. Any element that uses Tailwind's "bg-gradient-to-*" with purple/violet/fuchsia
+      colors inside a card context — strip the gradient entirely */
+[class*="card"] [class*="from-purple"],
+[class*="card"] [class*="from-violet"],
+[class*="card"] [class*="from-fuchsia"],
+[class*="card"] [class*="from-pink"],
+[class*="card"] [class*="to-purple"],
+[class*="card"] [class*="to-violet"],
+[class*="card"] [class*="to-fuchsia"],
+[class*="card"] [class*="to-pink"],
+.sdes-glass [class*="from-purple"],
+.sdes-glass [class*="from-violet"],
+.sdes-glass [class*="from-fuchsia"],
+.sdes-glass [class*="from-pink"],
+.sdes-glass [class*="to-purple"],
+.sdes-glass [class*="to-violet"],
+.sdes-glass [class*="to-fuchsia"],
+.sdes-glass [class*="to-pink"] {
+  background-image: none !important;
+  background-color: transparent !important;
+}
+
+/* 4. Make sure nested inner wrappers don't reintroduce a tinted background */
+.sdes-glass > div,
+.dashboard-card > div,
+[class*="card"] > div {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* =========================================================
+   Applications screen spacing
+   ========================================================= */
+.applications-page,
+.application-screen {
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.applications-table,
+.application-usage-card,
+.application-preview-card {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+.app-row,
+.application-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.9fr 0.9fr 0.7fr 0.8fr 0.7fr;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.app-row span,
+.application-row span,
+.app-name,
+.app-meta,
+.app-category,
+.app-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+  .app-row,
+  .application-row {
+    grid-template-columns: 1.2fr 0.8fr 0.8fr 0.7fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-row,
+  .application-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 12px;
+  }
+
+  .app-row span,
+  .application-row span {
+    white-space: normal;
   }
 }
