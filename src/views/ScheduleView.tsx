@@ -259,7 +259,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 className="dashboard-card"
                 style={{
                   padding: 16, cursor: "pointer",
-                  background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)", WebkitBackdropFilter: "blur(0.5px)",
+                  background: "rgba(255,255,255,0.05)",
                   border: `1px solid ${creationMode === "manual" ? "rgba(139,92,246,0.6)" : "rgba(6,182,212,0.18)"}`,
                   boxShadow: creationMode === "manual" ? "0 0 20px rgba(139,92,246,0.2)" : "0 8px 32px rgba(0,0,0,0.3)",
                 }}
@@ -304,7 +304,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 className="dashboard-card"
                 style={{
                   padding: 16, cursor: "pointer",
-                  background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)", WebkitBackdropFilter: "blur(0.5px)",
+                  background: "rgba(255,255,255,0.05)",
                   border: `1px solid ${creationMode === "ai" ? "rgba(6,182,212,0.6)" : "rgba(6,182,212,0.18)"}`,
                   boxShadow: creationMode === "ai" ? "0 0 20px rgba(6,182,212,0.2)" : "0 8px 32px rgba(0,0,0,0.3)",
                 }}
@@ -673,7 +673,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           <FadeIn delay={100}>
           <div className="dashboard-card" style={{
             padding: 16,
-            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+            background: "rgba(255,255,255,0.05)",
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
               <Brain size={14} color="#8b5cf6" />
@@ -704,7 +704,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           <FadeIn delay={150}>
           <div className="dashboard-card" style={{
             padding: 16,
-            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+            background: "rgba(255,255,255,0.05)",
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
               <Shield size={14} color="#06b6d4" />
@@ -748,7 +748,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           <FadeIn delay={175}>
           <div className="dashboard-card" style={{
             padding: 16,
-            background: "rgba(255,255,255,0.05)", backdropFilter: "blur(0.5px)",
+            background: "rgba(255,255,255,0.05)",
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
               <Laptop size={14} color="#8b5cf6" />

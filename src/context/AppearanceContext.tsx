@@ -1,5 +1,5 @@
 import {
-  createContext, useContext, useState, useEffect, useCallback, type ReactNode,
+  createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode,
 } from "react";
 import { getSystemSettings, updateSystemSetting, inTauriShell } from "../lib/tauriApi";
 
@@ -89,12 +89,23 @@ export interface AppearanceState {
   bgUrl: string;
   borderRadius: number;   // 0–28 px
   subtextColor: string;
+  glassBlur: number;      // 0–50 px backdrop-filter blur
+  glassOpacity: number;   // 0–100 % card background opacity
+  glassTint: string;      // hex colour used as glass card tint
   setTheme: (id: string) => void;
   setFont: (id: string) => void;
   setBg: (id: string) => void;
   setBorderRadius: (v: number) => void;
   setSubtextColor: (color: string) => void;
   saveSubtextColor: () => void;
+  setGlassBlur: (v: number) => void;
+  setGlassOpacity: (v: number) => void;
+  setGlassTint: (color: string) => void;
+  titleColor: string;
+  setTitleColor: (color: string) => void;
+  headingColor: string;
+  setHeadingColor: (color: string) => void;
+  saveAppearanceSettings: () => void;
 }
 
 const DEFAULT: AppearanceState = {
@@ -105,12 +116,23 @@ const DEFAULT: AppearanceState = {
   bgUrl: "/background.png",
   borderRadius: 16,
   subtextColor: "#94a3b8",
+  glassBlur: 16,
+  glassOpacity: 30,
+  glassTint: "#0a1e10",
   setTheme: () => {},
   setFont: () => {},
   setBg: () => {},
   setBorderRadius: () => {},
   setSubtextColor: () => {},
   saveSubtextColor: () => {},
+  setGlassBlur: () => {},
+  setGlassOpacity: () => {},
+  setGlassTint: () => {},
+  titleColor: "#ffffff",
+  setTitleColor: () => {},
+  headingColor: "#ffffff",
+  setHeadingColor: () => {},
+  saveAppearanceSettings: () => {},
 };
 
 const AppearanceContext = createContext<AppearanceState>(DEFAULT);
@@ -122,11 +144,27 @@ function applyCssVars(
   fontFamily: string,
   borderRadius: number,
   subtextColor: string,
+  glassBlur: number,
+  glassOpacity: number,
+  glassTint: string,
+  titleColor: string,
+  headingColor: string,
 ) {
   const root = document.documentElement;
   root.style.setProperty("--app-font", fontFamily);
   root.style.setProperty("--card-radius", `${borderRadius}px`);
   root.style.setProperty("--text-muted", subtextColor);
+  root.style.setProperty("--text-secondary", subtextColor);
+  root.style.setProperty("--text-primary", titleColor);
+  root.style.setProperty("--text-white", headingColor);
+  root.style.setProperty("--glass-blur", `${glassBlur}px`);
+  root.style.setProperty("--glass-opacity", String(glassOpacity / 100));
+  root.style.setProperty("--glass-tint", glassTint);
+  // Pre-compute rgba tint from hex for direct use in backgrounds
+  const r = parseInt(glassTint.slice(1, 3), 16);
+  const g = parseInt(glassTint.slice(3, 5), 16);
+  const b = parseInt(glassTint.slice(5, 7), 16);
+  root.style.setProperty("--glass-tint-rgb", `${r}, ${g}, ${b}`);
 }
 
 /* ─────────────────────────────────────────────
@@ -138,6 +176,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [bgId, setBgId]               = useState("aurora");
   const [borderRadius, setRadiusVal]  = useState(16);
   const [subtextColor, setSubtextCol] = useState("#94a3b8");
+  const [glassBlur, setGlassBlurVal]  = useState(16);
+  const [glassOpacity, setGlassOpVal] = useState(30);
+  const [glassTint, setGlassTintVal]  = useState("#0a1e10");
+  const [titleColor, setTitleColorVal] = useState("#ffffff");
+  const [headingColor, setHeadingColorVal] = useState("#ffffff");
 
   const currentFont = FONT_OPTIONS.find(f => f.id === fontId) ?? FONT_OPTIONS[0];
   const currentBg   = BG_OPTIONS.find(b => b.id === bgId) ?? BG_OPTIONS[0];
@@ -151,13 +194,18 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       if (s.app_bg_id)   setBgId(s.app_bg_id);
       if (s.card_radius)   setRadiusVal(Number(s.card_radius));
       if (s.subtext_color) setSubtextCol(s.subtext_color);
+      if (s.glass_blur !== undefined)   setGlassBlurVal(Number(s.glass_blur));
+      if (s.glass_opacity !== undefined) setGlassOpVal(Number(s.glass_opacity));
+      if (s.glass_tint)    setGlassTintVal(s.glass_tint);
+      if (s.title_color)   setTitleColorVal(s.title_color);
+      if (s.heading_color) setHeadingColorVal(s.heading_color);
     }).catch(() => {});
   }, []);
 
   /* ── Apply CSS vars whenever values change ── */
   useEffect(() => {
-    applyCssVars(currentFont.family, borderRadius, subtextColor);
-  }, [currentFont.family, borderRadius, subtextColor]);
+    applyCssVars(currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor);
+  }, [currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor]);
 
   /* ── Apply theme body class whenever theme changes ── */
   useEffect(() => {
@@ -171,10 +219,18 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     }
   }, [themeId]);
 
-  /* ── Persist helpers ── */
+  /* ── Persist helpers with per-key debounce ── */
+  const persistTimers = useRef<Record<string, NodeJS.Timeout>>({});
+  
   const persist = useCallback((key: string, value: string) => {
     if (inTauriShell()) {
-      updateSystemSetting(key, value).catch(() => {});
+      if (persistTimers.current[key]) {
+        clearTimeout(persistTimers.current[key]);
+      }
+      persistTimers.current[key] = setTimeout(() => {
+        updateSystemSetting(key, value).catch(() => {});
+        delete persistTimers.current[key];
+      }, 300);
     }
   }, []);
 
@@ -206,6 +262,44 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     persist("subtext_color", subtextColor);
   }, [persist, subtextColor]);
 
+  const setGlassBlur = useCallback((v: number) => {
+    setGlassBlurVal(v);
+    persist("glass_blur", String(v));
+  }, [persist]);
+
+  const setGlassOpacity = useCallback((v: number) => {
+    setGlassOpVal(v);
+    persist("glass_opacity", String(v));
+  }, [persist]);
+
+  const setGlassTint = useCallback((color: string) => {
+    setGlassTintVal(color);
+    persist("glass_tint", color);
+  }, [persist]);
+
+  const setTitleColor = useCallback((color: string) => {
+    setTitleColorVal(color);
+    persist("title_color", color);
+  }, [persist]);
+
+  const setHeadingColor = useCallback((color: string) => {
+    setHeadingColorVal(color);
+    persist("heading_color", color);
+  }, [persist]);
+
+  const saveAppearanceSettings = useCallback(() => {
+    persist("app_theme_id", themeId);
+    persist("app_font_id", fontId);
+    persist("app_bg_id", bgId);
+    persist("card_radius", String(borderRadius));
+    persist("subtext_color", subtextColor);
+    persist("glass_blur", String(glassBlur));
+    persist("glass_opacity", String(glassOpacity));
+    persist("glass_tint", glassTint);
+    persist("title_color", titleColor);
+    persist("heading_color", headingColor);
+  }, [persist, themeId, fontId, bgId, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor]);
+
   return (
     <AppearanceContext.Provider value={{
       themeId,
@@ -215,12 +309,23 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       bgUrl: currentBg.url,
       borderRadius,
       subtextColor,
+      glassBlur,
+      glassOpacity,
+      glassTint,
+      titleColor,
+      headingColor,
       setTheme,
       setFont,
       setBg,
       setBorderRadius,
       setSubtextColor,
       saveSubtextColor,
+      setGlassBlur,
+      setGlassOpacity,
+      setGlassTint,
+      setTitleColor,
+      setHeadingColor,
+      saveAppearanceSettings,
     }}>
       {children}
     </AppearanceContext.Provider>

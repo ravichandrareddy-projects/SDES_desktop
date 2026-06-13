@@ -15,14 +15,12 @@ import {
 
 interface EnforcementViewProps { onNavigate?: (view: string) => void; }
 
-const glassCard: React.CSSProperties = {
-  background: "rgba(255,255,255,0.05)",
-  backdropFilter: "blur(0.5px)",
-  WebkitBackdropFilter: "blur(0.5px)",
-  borderRadius: 18,
-  border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
-};
+  const glassCard: React.CSSProperties = {
+    background: "rgba(255,255,255,0.05)",
+    borderRadius: "var(--card-radius, 18px)",
+    border: "1px solid rgba(6,182,212,0.18)",
+    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+  };
 
 // rowCls removed to resolve unused variable warning
 const sectionHeader: React.CSSProperties = {

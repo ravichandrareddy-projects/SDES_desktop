@@ -546,11 +546,11 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       {/* ── KPI Cards (Styled perfectly like goal screen) ── */}
       <div className="grid grid-cols-5 gap-4 w-full">
         {dynamicKpiCards.map((card) => (
-          <motion.div
+          <div
             key={card.label}
-            variants={appCardVariants}
-            initial="hidden"
-            animate="show"
+            
+            
+            
             className="dashboard-card" style={{ ...glassCardStyle, padding: "16px 20px", display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative", overflow: "hidden" }}
             onMouseEnter={handleCardEnter}
             onMouseLeave={handleCardLeave}
@@ -572,7 +572,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
         ))}
       </div>
 
@@ -592,7 +592,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
             <div className="grid grid-cols-12 gap-4">
               {/* Usage Table Preview */}
               <div
-variants={appCardVariants} initial="hidden" animate="show" className="col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
+   className="col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
             onMouseEnter={handleCardEnter}
             onMouseLeave={handleCardLeave}
           >
@@ -727,10 +727,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
               {/* Sidebar overview cards */}
               <div className="col-span-4 flex flex-col gap-4">
                 {/* Categories card */}
-                <motion.div
-                  variants={appCardVariants}
-                  initial="hidden"
-                  animate="show"
+                <div
+                  
+                  
+                  
                   className="dashboard-card" style={{ ...glassCardStyle, padding: 14 }}
                   onMouseEnter={handleCardEnter}
                   onMouseLeave={handleCardLeave}
@@ -755,10 +755,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                 </div>
 
                 {/* Top productive apps */}
-                <motion.div
-                  variants={appCardVariants}
-                  initial="hidden"
-                  animate="show"
+                <div
+                  
+                  
+                  
                   className="dashboard-card" style={{ ...glassCardStyle, padding: 14 }}
                   onMouseEnter={handleCardEnter}
                   onMouseLeave={handleCardLeave}
@@ -796,10 +796,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
                 </div>
 
                 {/* Application Control panel */}
-                <motion.div
-                  variants={appCardVariants}
-                  initial="hidden"
-                  animate="show"
+                <div
+                  
+                  
+                  
                   className="dashboard-card" style={{ ...glassCardStyle, padding: 14 }}
                   onMouseEnter={handleCardEnter}
                   onMouseLeave={handleCardLeave}
@@ -853,10 +853,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
 
           {/* ──────────────── INSTALLED APPS TAB ──────────────── */}
           {activeTab === "Installed Apps" && (
-            <motion.div
-              variants={appCardVariants}
-              initial="hidden"
-              animate="show"
+            <div
+              
+              
+              
               className="flex flex-col gap-4 dashboard-card" style={{ ...glassCardStyle, padding: 14 }}
             >
               
@@ -984,10 +984,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
           {activeTab === "App Rules" && (
             <div className="grid grid-cols-12 gap-4">
               {/* Custom Rule Creator */}
-              <motion.div
-                variants={appCardVariants}
-                initial="hidden"
-                animate="show"
+              <div
+                
+                
+                
                 className="col-span-5 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0 }}
                 onMouseEnter={handleCardEnter}
                 onMouseLeave={handleCardLeave}
@@ -1084,10 +1084,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
               </div>
 
               {/* Active Rules List */}
-              <motion.div
-                variants={appCardVariants}
-                initial="hidden"
-                animate="show"
+              <div
+                
+                
+                
                 className="col-span-7 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0 }}
                 onMouseEnter={handleCardEnter}
                 onMouseLeave={handleCardLeave}
@@ -1140,10 +1140,10 @@ variants={appCardVariants} initial="hidden" animate="show" className="col-span-8
 
           {/* ──────────────── USAGE ANALYTICS TAB ──────────────── */}
           {activeTab === "Usage Analytics" && (
-            <motion.div
-              variants={appCardVariants}
-              initial="hidden"
-              animate="show"
+            <div
+              
+              
+              
               className="flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0 }}
             >
               <div className="p-5 pb-4 border-b border-white/10">

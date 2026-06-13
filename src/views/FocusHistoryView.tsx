@@ -68,8 +68,6 @@ const histSlideRight = {
 
 const glassStyle: React.CSSProperties = {
   background: "rgba(255,255,255,0.05)",
-  backdropFilter: "blur(0.5px)",
-  WebkitBackdropFilter: "blur(0.5px)",
   borderRadius: 14,
   border: "1px solid rgba(6,182,212,0.18)",
   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",

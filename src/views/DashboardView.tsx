@@ -154,7 +154,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
   
   useEffect(() => {
     if (isPlaying && currentSeconds === 0 && (current?.totalSeconds ?? 0) > 0) {
-      completeScheduleBlock(Math.round(current!.totalSeconds / 60), current!.title).then(() => {
+      completeScheduleBlock(Math.round((current?.totalSeconds || 0) / 60), current?.title || "").then(() => {
         stopFocusSession().then(() => {
           setIsPlaying(false);
           refresh();

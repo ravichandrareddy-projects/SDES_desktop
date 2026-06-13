@@ -748,6 +748,136 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 />
               </div>
 
+              {/* Glass Blur */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(168,85,247,0.12)', border: '1px solid rgba(168,85,247,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Image size={15} style={{ color: '#a855f7' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Background Blur</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Intensity of the frosted glass effect — 0 = clear, 50 = max blur</div>
+                  </div>
+                </div>
+                <GlassSlider value={appearance.glassBlur} min={0} max={50}
+                  onChange={v => { appearance.setGlassBlur(v); }}
+                />
+              </div>
+
+              {/* Glass Opacity */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(236,72,153,0.12)', border: '1px solid rgba(236,72,153,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Eye size={15} style={{ color: '#ec4899' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Opacity</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Transparency of cards — 0 = invisible, 100 = solid</div>
+                  </div>
+                </div>
+                <GlassSlider value={appearance.glassOpacity} min={0} max={100}
+                  onChange={v => { appearance.setGlassOpacity(v); }}
+                />
+              </div>
+
+              {/* Glass Tint Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Palette size={15} style={{ color: '#10b981' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Glass Tint Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to tint the card background</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.glassTint,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.glassTint}
+                      onChange={(e) => appearance.setGlassTint(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.glassTint}</span>
+                </div>
+              </div>
+
+              {/* Main Text Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Type size={15} style={{ color: '#3b82f6' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Main Text Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.titleColor,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.titleColor}
+                      onChange={(e) => appearance.setTitleColor(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.titleColor}</span>
+                </div>
+              </div>
+
+              {/* Heading Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Type size={15} style={{ color: '#ef4444' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Heading Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.headingColor,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.headingColor}
+                      onChange={(e) => appearance.setHeadingColor(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.headingColor}</span>
+                </div>
+              </div>
               {/* Existing rows */}
               <SettingRow icon={Palette} label="Accent Colour" sub="Primary highlight colour used across the app" accent="#06b6d4"
                 right={
@@ -769,6 +899,23 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 right={<ToggleSwitch enabled={toggles.compactMode} onChange={v => setToggle("compactMode", v, "compact_mode", v ? "Compact mode on" : "Compact mode off")} />}
               />
               <div style={{ height: 6 }} />
+
+              <button
+                className="glass-btn"
+                onClick={() => {
+                  appearance.saveAppearanceSettings();
+                  toast.success("Appearance settings saved successfully!", { duration: 2000 });
+                }}
+                style={{
+                  width: "100%", padding: "14px", marginTop: "10px",
+                  background: "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))",
+                  border: "1px solid rgba(6,182,212,0.3)", borderRadius: 12,
+                  color: "#06b6d4", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  letterSpacing: "0.08em", cursor: "pointer", transition: "all 0.2s ease"
+                }}
+              >
+                SAVE APPEARANCE SETTINGS
+              </button>
             </SectionCard>
           </div>
         );

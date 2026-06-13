@@ -35,15 +35,29 @@
 body {
   font-family: var(--app-font, 'Rajdhani', sans-serif);
   background: var(--bg-dark);
-  color: #e2e8f0;
+  color: var(--text-primary, #e2e8f0);
+}
+
+body,
+.text-foreground,
+.text-white,
+.text-slate-50,
+.text-slate-100,
+.text-slate-200,
+.text-slate-300 {
+  color: var(--text-primary, #e2e8f0) !important;
+}
+
+.text-slate-400,
+.text-slate-500,
+.text-slate-600 {
+  color: var(--text-muted, #94a3b8) !important;
 }
 
 /* ── Global Glass Card Utility ── */
 .sdes-glass {
   background: rgba(255, 255, 255, 0.05);
   background-image: none;
-  backdrop-filter: blur(0.5px);
-  -webkit-backdrop-filter: blur(0.5px);
   border-radius: var(--card-radius, 14px);
   border: 1px solid rgba(120, 220, 255, 0.18);
   box-shadow: none;
@@ -209,8 +223,6 @@ body {
 .dashboard-card {
   background: rgba(255, 255, 255, 0.05);
   background-image: none;
-  backdrop-filter: blur(0.5px);
-  -webkit-backdrop-filter: blur(0.5px);
   border-radius: var(--card-radius, 14px);
   border: 1px solid rgba(120, 220, 255, 0.18);
   box-shadow: none;
@@ -499,8 +511,6 @@ body.theme-minimalistObsidian {
 
 body.theme-minimalistObsidian .sdes-glass {
   background: rgba(3, 7, 18, 0) !important;
-  backdrop-filter: blur(0.5px) !important;
-  -webkit-backdrop-filter: blur(0.5px) !important;
   border: 1px solid rgba(6, 182, 212, 0.12) !important;
   box-shadow: 0 4px 16px rgba(0,0,0,0.15) !important;
 }
@@ -512,8 +522,6 @@ body.theme-minimalistObsidian .section-card-glass {
 /* Cyber Blue Theme */
 body.theme-cyberBlue .sdes-glass {
   background: rgba(30, 58, 138, 0) !important;
-  backdrop-filter: blur(0.5px) !important;
-  -webkit-backdrop-filter: blur(0.5px) !important;
   border: 1px solid rgba(34, 211, 238, 0.20) !important;
   box-shadow: 0 0 8px rgba(6, 182, 212, 0.10) !important;
 }
