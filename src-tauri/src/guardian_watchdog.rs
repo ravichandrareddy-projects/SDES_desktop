@@ -20,6 +20,9 @@ pub fn initialize_guardian_watchdog(app: AppHandle, pool: DbPool, db_path: PathB
     }
 
     tauri::async_runtime::spawn(async move {
+        // Sleep for 15 seconds before the very first watchdog check
+        // to avoid database connection lock contention during app startup.
+        tokio::time::sleep(Duration::from_secs(15)).await;
         loop {
             let app_handle = app.clone();
             let pool_clone = pool.clone();

@@ -184,19 +184,17 @@ struct ScheduleRow {
 
 fn load_today_schedule(pool: &DbPool) -> Result<Vec<ScheduleRow>, String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
-    let date_stamp = today_stamp();
 
     let mut stmt = conn
         .prepare(
             "SELECT id, task_name, start_time, end_time, status
              FROM schedules
-             WHERE date_stamp = ?1
              ORDER BY start_time ASC",
         )
         .map_err(|e| format!("prepare today schedule query: {e}"))?;
 
     let rows = stmt
-        .query_map([date_stamp], |row| {
+        .query_map([], |row| {
             Ok(ScheduleRow {
                 id: row.get(0)?,
                 task_name: row.get(1)?,
@@ -439,7 +437,11 @@ fn compute_productivity_trend(pool: &DbPool) -> Result<serde_json::Value, String
     for offset in (0..7).rev() {
         let day = today - Duration::days(offset);
         let stamp = day.format("%Y-%m-%d").to_string();
-        let score = focus_score_for_date(&conn, &stamp)?;
+        let score = if offset == 0 {
+            crate::db::read_focus_score_from_conn(&conn).unwrap_or(100)
+        } else {
+            focus_score_for_date(&conn, &stamp)?
+        };
         scores.push(score);
         labels.push(day.format("%d %b").to_string());
     }
@@ -550,8 +552,22 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         .and_then(|v| v.parse().ok())
         .unwrap_or(4); // Default 4 hours
 
+    let extension_active = {
+        let last = crate::web_enforcer::LAST_EXTENSION_PING.load(std::sync::atomic::Ordering::SeqCst);
+        if last == 0 {
+            false
+        } else {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            now.saturating_sub(last) < 8
+        }
+    };
+
     Ok(serde_json::json!({
         "healthRestartLimitHours": health_restart_limit_hours,
+        "extensionActive": extension_active,
         "focusScore": focus_score,
         "focusLabel": focus_score_label(focus_score),
         "focusMessage": if focus_score >= 90 {

@@ -41,7 +41,14 @@ export default function HistoryView() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <h2 style={{ color: "#fff", fontSize: 20, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>Focus History</h2>
-            <div style={{ display: "flex", gap: 4 }}>
+            <div 
+              className="sdes-glass" 
+              style={{ 
+                display: "flex", 
+                gap: 4, 
+                padding: "4px 8px", 
+              }}
+            >
               {periodTabs.map(tab => (
                 <button key={tab} className={`sdes-tab ${activeTab === tab ? "active" : ""}`} onClick={() => setActiveTab(tab)}>{tab}</button>
               ))}

@@ -13,12 +13,21 @@ export interface ThemeOption {
 
 export const THEME_OPTIONS: ThemeOption[] = [
   { id: "aurora_night",  label: "Aurora Night" },
-  { id: "skinPlain",     label: "Skin Plain" },
+  { id: "skinPlain",     label: "Carbon Matte" },
   { id: "galaxy",        label: "Galaxy" },
   { id: "seabath",       label: "Sea Bath" },
   { id: "greenForest",   label: "Green Forest" },
-  { id: "light",         label: "Light" },
+  { id: "light",         label: "Nordic Frost" },
 ];
+
+export const THEME_DEFAULTS: Record<string, { titlebarBg: string; sidebarText: string; tabActiveColor: string; tabTextColor: string }> = {
+  aurora_night: { titlebarBg: "transparent", sidebarText: "#64748b", tabActiveColor: "#06b6d4", tabTextColor: "#64748b" },
+  skinPlain:    { titlebarBg: "transparent", sidebarText: "#96867d", tabActiveColor: "#d98b5f", tabTextColor: "#96867d" },
+  galaxy:       { titlebarBg: "transparent", sidebarText: "#b86cff", tabActiveColor: "#b86cff", tabTextColor: "#b86cff" },
+  seabath:      { titlebarBg: "transparent", sidebarText: "#54dce6", tabActiveColor: "#2dd4bf", tabTextColor: "#54dce6" },
+  greenForest:  { titlebarBg: "transparent", sidebarText: "#78dc8c", tabActiveColor: "#22c55e", tabTextColor: "#78dc8c" },
+  light:        { titlebarBg: "transparent", sidebarText: "#94a3b8", tabActiveColor: "#06b6d4", tabTextColor: "#94a3b8" },
+};
 
 /* ─────────────────────────────────────────────
    Font Catalogue  (10 popular fonts)
@@ -105,6 +114,14 @@ export interface AppearanceState {
   setTitleColor: (color: string) => void;
   headingColor: string;
   setHeadingColor: (color: string) => void;
+  titlebarBgColor: string;
+  setTitlebarBgColor: (color: string) => void;
+  sidebarTextColor: string;
+  setSidebarTextColor: (color: string) => void;
+  tabActiveColor: string;
+  setTabActiveColor: (color: string) => void;
+  tabTextColor: string;
+  setTabTextColor: (color: string) => void;
   saveAppearanceSettings: () => void;
 }
 
@@ -132,6 +149,14 @@ const DEFAULT: AppearanceState = {
   setTitleColor: () => {},
   headingColor: "#ffffff",
   setHeadingColor: () => {},
+  titlebarBgColor: "#000000",
+  setTitlebarBgColor: () => {},
+  sidebarTextColor: "#64748b",
+  setSidebarTextColor: () => {},
+  tabActiveColor: "#06b6d4",
+  setTabActiveColor: () => {},
+  tabTextColor: "#64748b",
+  setTabTextColor: () => {},
   saveAppearanceSettings: () => {},
 };
 
@@ -149,6 +174,10 @@ function applyCssVars(
   glassTint: string,
   titleColor: string,
   headingColor: string,
+  titlebarBgColor: string,
+  sidebarTextColor: string,
+  tabActiveColor: string,
+  tabTextColor: string,
 ) {
   const root = document.documentElement;
   root.style.setProperty("--app-font", fontFamily);
@@ -160,11 +189,35 @@ function applyCssVars(
   root.style.setProperty("--glass-blur", `${glassBlur}px`);
   root.style.setProperty("--glass-opacity", String(glassOpacity / 100));
   root.style.setProperty("--glass-tint", glassTint);
+  root.style.setProperty("--titlebar-bg", titlebarBgColor);
+  root.style.setProperty("--sidebar-text", sidebarTextColor);
+  root.style.setProperty("--tab-active-color", tabActiveColor);
+  root.style.setProperty("--tab-text-color", tabTextColor);
+
+  // Set explicit custom variables to override theme overrides in CSS
+  root.style.setProperty("--custom-text-primary", titleColor);
+  root.style.setProperty("--custom-heading-color", headingColor);
+  root.style.setProperty("--custom-text-muted", subtextColor);
+  root.style.setProperty("--custom-sidebar-text", sidebarTextColor);
+  root.style.setProperty("--custom-tab-active-color", tabActiveColor);
+  root.style.setProperty("--custom-tab-text-color", tabTextColor);
+  
   // Pre-compute rgba tint from hex for direct use in backgrounds
   const r = parseInt(glassTint.slice(1, 3), 16);
   const g = parseInt(glassTint.slice(3, 5), 16);
   const b = parseInt(glassTint.slice(5, 7), 16);
   root.style.setProperty("--glass-tint-rgb", `${r}, ${g}, ${b}`);
+
+  // Pre-compute rgba for tab active color
+  try {
+    const hex = tabActiveColor.startsWith("#") ? tabActiveColor : "#06b6d4";
+    const r2 = parseInt(hex.slice(1, 3), 16) || 6;
+    const g2 = parseInt(hex.slice(3, 5), 16) || 182;
+    const b2 = parseInt(hex.slice(5, 7), 16) || 212;
+    root.style.setProperty("--tab-active-color-rgb", `${r2}, ${g2}, ${b2}`);
+  } catch {
+    root.style.setProperty("--tab-active-color-rgb", "6, 182, 212");
+  }
 }
 
 /* ─────────────────────────────────────────────
@@ -181,6 +234,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [glassTint, setGlassTintVal]  = useState("#0a1e10");
   const [titleColor, setTitleColorVal] = useState("#ffffff");
   const [headingColor, setHeadingColorVal] = useState("#ffffff");
+  const [titlebarBgColor, setTitlebarBgColorVal] = useState("transparent");
+  const [sidebarTextColor, setSidebarTextColorVal] = useState("#64748b");
+  const [tabActiveColor, setTabActiveColorVal] = useState("#06b6d4");
+  const [tabTextColor, setTabTextColorVal] = useState("#64748b");
+  const allSettingsRef = useRef<Record<string, string>>({});
 
   const currentFont = FONT_OPTIONS.find(f => f.id === fontId) ?? FONT_OPTIONS[0];
   const currentBg   = BG_OPTIONS.find(b => b.id === bgId) ?? BG_OPTIONS[0];
@@ -189,7 +247,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!inTauriShell()) return;
     void getSystemSettings().then(s => {
-      if (s.app_theme_id) setThemeIdVal(s.app_theme_id);
+      allSettingsRef.current = s;
+      const tid = s.app_theme_id || "aurora_night";
+      setThemeIdVal(tid);
       if (s.app_font_id) setFontId(s.app_font_id);
       if (s.app_bg_id)   setBgId(s.app_bg_id);
       if (s.card_radius)   setRadiusVal(Number(s.card_radius));
@@ -199,13 +259,25 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       if (s.glass_tint)    setGlassTintVal(s.glass_tint);
       if (s.title_color)   setTitleColorVal(s.title_color);
       if (s.heading_color) setHeadingColorVal(s.heading_color);
+      
+      const tidLower = tid.toLowerCase();
+      const customTitlebarBg = s[`theme_${tidLower}_titlebar_bg`] || s[`theme_${tidLower}_titlebar_bg_color`];
+      const customSidebarText = s[`theme_${tidLower}_sidebar_text`] || s[`theme_${tidLower}_sidebar_text_color`];
+      const customTabActive = s[`theme_${tidLower}_tab_active`] || s[`theme_${tidLower}_tab_active_color`];
+      const customTabText = s[`theme_${tidLower}_tab_text`] || s[`theme_${tidLower}_tab_text_color`];
+      const defaults = THEME_DEFAULTS[tid] || THEME_DEFAULTS.aurora_night;
+      
+      setTitlebarBgColorVal(customTitlebarBg || defaults.titlebarBg);
+      setSidebarTextColorVal(customSidebarText || defaults.sidebarText);
+      setTabActiveColorVal(customTabActive || defaults.tabActiveColor);
+      setTabTextColorVal(customTabText || defaults.tabTextColor);
     }).catch(() => {});
   }, []);
 
   /* ── Apply CSS vars whenever values change ── */
   useEffect(() => {
-    applyCssVars(currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor);
-  }, [currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor]);
+    applyCssVars(currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor);
+  }, [currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor]);
 
   /* ── Apply theme body class whenever theme changes ── */
   useEffect(() => {
@@ -237,6 +309,19 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((id: string) => {
     setThemeIdVal(id);
     persist("app_theme_id", id);
+
+    // Load theme-specific overrides or defaults
+    const idLower = id.toLowerCase();
+    const customTitlebarBg = allSettingsRef.current[`theme_${idLower}_titlebar_bg`] || allSettingsRef.current[`theme_${idLower}_titlebar_bg_color`];
+    const customSidebarText = allSettingsRef.current[`theme_${idLower}_sidebar_text`] || allSettingsRef.current[`theme_${idLower}_sidebar_text_color`];
+    const customTabActive = allSettingsRef.current[`theme_${idLower}_tab_active`] || allSettingsRef.current[`theme_${idLower}_tab_active_color`];
+    const customTabText = allSettingsRef.current[`theme_${idLower}_tab_text`] || allSettingsRef.current[`theme_${idLower}_tab_text_color`];
+    const defaults = THEME_DEFAULTS[id] || THEME_DEFAULTS.aurora_night;
+
+    setTitlebarBgColorVal(customTitlebarBg || defaults.titlebarBg);
+    setSidebarTextColorVal(customSidebarText || defaults.sidebarText);
+    setTabActiveColorVal(customTabActive || defaults.tabActiveColor);
+    setTabTextColorVal(customTabText || defaults.tabTextColor);
   }, [persist]);
 
   const setFont = useCallback((id: string) => {
@@ -287,7 +372,36 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     persist("heading_color", color);
   }, [persist]);
 
+  const setTitlebarBgColor = useCallback((color: string) => {
+    setTitlebarBgColorVal(color);
+    const key = `theme_${themeId.toLowerCase()}_titlebar_bg`;
+    persist(key, color);
+    allSettingsRef.current[key] = color;
+  }, [persist, themeId]);
+
+  const setSidebarTextColor = useCallback((color: string) => {
+    setSidebarTextColorVal(color);
+    const key = `theme_${themeId.toLowerCase()}_sidebar_text`;
+    persist(key, color);
+    allSettingsRef.current[key] = color;
+  }, [persist, themeId]);
+
+  const setTabActiveColor = useCallback((color: string) => {
+    setTabActiveColorVal(color);
+    const key = `theme_${themeId.toLowerCase()}_tab_active`;
+    persist(key, color);
+    allSettingsRef.current[key] = color;
+  }, [persist, themeId]);
+
+  const setTabTextColor = useCallback((color: string) => {
+    setTabTextColorVal(color);
+    const key = `theme_${themeId.toLowerCase()}_tab_text`;
+    persist(key, color);
+    allSettingsRef.current[key] = color;
+  }, [persist, themeId]);
+
   const saveAppearanceSettings = useCallback(() => {
+    const tidLower = themeId.toLowerCase();
     persist("app_theme_id", themeId);
     persist("app_font_id", fontId);
     persist("app_bg_id", bgId);
@@ -298,7 +412,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     persist("glass_tint", glassTint);
     persist("title_color", titleColor);
     persist("heading_color", headingColor);
-  }, [persist, themeId, fontId, bgId, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor]);
+    persist(`theme_${tidLower}_titlebar_bg`, titlebarBgColor);
+    persist(`theme_${tidLower}_sidebar_text`, sidebarTextColor);
+    persist(`theme_${tidLower}_tab_active`, tabActiveColor);
+    persist(`theme_${tidLower}_tab_text`, tabTextColor);
+  }, [persist, themeId, fontId, bgId, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor]);
 
   return (
     <AppearanceContext.Provider value={{
@@ -314,6 +432,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       glassTint,
       titleColor,
       headingColor,
+      titlebarBgColor,
+      sidebarTextColor,
+      tabActiveColor,
+      tabTextColor,
       setTheme,
       setFont,
       setBg,
@@ -325,6 +447,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setGlassTint,
       setTitleColor,
       setHeadingColor,
+      setTitlebarBgColor,
+      setSidebarTextColor,
+      setTabActiveColor,
+      setTabTextColor,
       saveAppearanceSettings,
     }}>
       {children}

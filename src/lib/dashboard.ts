@@ -71,6 +71,7 @@ export interface DashboardSummary {
   recommendedResources: DashboardResourceItem[];
   upcomingSchedule: DashboardScheduleItem[];
   healthRestartLimitHours?: number;
+  extensionActive?: boolean;
 }
 
 export interface EnforcementLogItem {

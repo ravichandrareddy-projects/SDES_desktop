@@ -50,7 +50,7 @@
       </p>
 
       <!-- Action Button -->
-      <button class="back-button" onclick="window.history.back()">
+      <button id="back-btn" class="back-button">
         <span class="btn-glow"></span>
         <span class="btn-text">RETURN TO WORK</span>
       </button>
@@ -63,14 +63,6 @@
     </div>
   </div>
 
-  <script>
-    // Extract parameters from URL
-    const params = new URLSearchParams(window.location.search);
-    const blockedUrl = params.get('url') || 'Unknown URL';
-    const reason = params.get('reason') || 'Focus Schedule Restriction';
-
-    document.getElementById('target-url').textContent = blockedUrl;
-    document.getElementById('violation-reason').textContent = reason;
-  </script>
+  <script src="blocked.js"></script>
 </body>
 </html>

@@ -160,9 +160,12 @@ body {
 /* 2. Force every card to the clean glass style */
 .sdes-glass,
 .dashboard-card {
-  background: rgba(255, 255, 255, 0.05) !important;
+  background: rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30)) !important;
   background-image: none !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
   border: 1px solid rgba(120, 220, 255, 0.18) !important;
+  border-radius: var(--card-radius, 14px) !important;
   box-shadow: none !important;
 }
 
@@ -255,4 +258,81 @@ body {
   .application-row span {
     white-space: normal;
   }
+}
+
+/* =========================================================
+   Custom Transparent Top Bar and Sidebar Text Color
+   ========================================================= */
+
+/* Make the topbar full transparent and 0 blur (remove background completely) */
+body .sdes-topbar,
+body.theme-skinPlain .sdes-topbar,
+body.theme-galaxy .sdes-topbar,
+body.theme-seabath .sdes-topbar,
+body.theme-greenForest .sdes-topbar,
+body.theme-light .sdes-topbar {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+body .sdes-sidebar {
+  background: rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30)) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  border-right: 1px solid rgba(120, 220, 255, 0.18) !important;
+}
+
+body .sdes-titlebar {
+  background: #000000 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body .sdes-titlebar span {
+  color: #94a3b8 !important;
+}
+
+body .sdes-titlebar .win-caption-button {
+  color: #cbd5e1 !important;
+  background: transparent !important;
+}
+
+body .sdes-titlebar .win-caption-button:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+body .sdes-titlebar .win-caption-close:hover {
+  background: #e81123 !important;
+  color: #ffffff !important;
+}
+
+/* Force custom sidebar text color on inactive navigation items */
+body .sdes-sidebar .nav-item:not(.active),
+body.theme-skinPlain .sdes-sidebar .nav-item:not(.active),
+body.theme-galaxy .sdes-sidebar .nav-item:not(.active),
+body.theme-seabath .sdes-sidebar .nav-item:not(.active),
+body.theme-greenForest .sdes-sidebar .nav-item:not(.active),
+body.theme-light .sdes-sidebar .nav-item:not(.active) {
+  color: var(--sidebar-text, #64748b) !important;
+}
+
+/* Apply sidebar text color custom variables to muted labels and status indicators */
+.sidebar-muted-text {
+  color: var(--sidebar-text, #64748b) !important;
+}
+
+/* Force custom active tab (top slide pages) styling dynamically across all themes */
+body .sdes-tab.active,
+body.theme-skinPlain .sdes-tab.active,
+body.theme-galaxy .sdes-tab.active,
+body.theme-seabath .sdes-tab.active,
+body.theme-greenForest .sdes-tab.active,
+body.theme-light .sdes-tab.active {
+  color: var(--tab-active-color, #06b6d4) !important;
+  background: rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.1) !important;
+  border-color: rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.3) !important;
 }

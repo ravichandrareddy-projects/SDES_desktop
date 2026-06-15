@@ -14,6 +14,7 @@ import { useAnimations } from "../context/AnimationContext";
 import {
   openWorkspaceResources, getLatestWorkspaceSnapshot, resumeWorkspace,
   resumePreviousTask, startFocusSession, stopFocusSession, completeScheduleBlock,
+  launchResource,
   type DashboardResourceItem,
 } from "../lib/tauriApi";
 
@@ -88,10 +89,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
   const { prefs } = useAnimations();
   const {
     loading, summary, violations, health, focusSessionActive,
-    refreshingHealth, refresh, forceRefreshHealth,
+    refreshingHealth, refresh, forceRefreshHealth, appIconMap,
   } = useTelemetry();
 
   const [isPlaying, setIsPlaying] = useState(focusSessionActive);
+  useEffect(() => {
+    setIsPlaying(focusSessionActive);
+  }, [focusSessionActive]);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [resourceTab, setResourceTab] = useState<"apps" | "websites" | "videos">("apps");
   const [trendPeriod, setTrendPeriod] = useState("7 Days");
@@ -245,12 +249,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     if (!s?.recommendedResources) return [];
     return s.recommendedResources.filter(r => {
       const t = r.resourceType.toLowerCase();
-      if (resourceTab === "apps") return t.includes("ide") || t.includes("code") || t.includes("toolchain") || t.includes("browser");
-      if (resourceTab === "websites") return t.includes("website") || t.includes("url") || t.includes("doc") || t.includes("github") || t.includes("stackoverflow");
-      if (resourceTab === "videos") return t.includes("youtube") || t.includes("video") || t.includes("learn") || t.includes("course");
+      if (resourceTab === "apps") return t === "app" || t.includes("ide") || t.includes("code") || t.includes("toolchain") || t.includes("browser");
+      if (resourceTab === "websites") return t === "website" || t === "url" || t.includes("website") || t.includes("url") || t.includes("doc") || t.includes("github") || t.includes("stackoverflow");
+      if (resourceTab === "videos") return t === "youtube" || t.includes("video") || t.includes("learn") || t.includes("course");
       return true;
     });
   }, [s?.recommendedResources, resourceTab]);
+
 
   const zeroState = !isDemoMode && (!s || (s.focusScore === 0 && !s.sessionItems?.length && !s.upcomingSchedule?.length));
   const dAnim = prefs.globalMotion && prefs.dashboardMotion ? "show" : "static";
@@ -346,13 +351,20 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                 <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", paddingBottom: 6 }}>
                   {(zeroState ? [] : (s?.sessionItems ?? s?.recommendedResources ?? [])).slice(0, 8).map((item: DashboardResourceItem, i: number) => {
                     const { Icon, color } = resourceIcon(item.resourceType);
+                    const isApp = item.resourceType.toLowerCase().includes("app") || item.resourceType.toLowerCase().includes("software");
+                    const exeKey = item.resourceValue ? item.resourceValue.split(/[\\/]/).pop()?.toLowerCase() || "" : "";
+                    const appIcon = isApp && exeKey ? appIconMap[exeKey] : null;
                     return (
                       <div key={i} title={item.label} className="resource-card" onClick={handleResume} style={{
                         width: 38, height: 38, borderRadius: 10, background: `${color}15`,
                         border: `1px solid ${color}30`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
                         transition: "all 0.2s ease"
                       }}>
-                        <Icon size={20} color={color} />
+                        {appIcon ? (
+                          <img src={`data:image/png;base64,${appIcon}`} alt={item.label} style={{ width: 22, height: 22, objectFit: "contain" }} />
+                        ) : (
+                          <Icon size={20} color={color} />
+                        )}
                       </div>
                     );
                   })}
@@ -704,8 +716,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
                 {(!isDemoMode && !zeroState && filteredResources.length > 0) && filteredResources.slice(0, 4).map((res, i) => {
                   const { Icon, color } = resourceIcon(res.resourceType);
+                  const isApp = res.resourceType.toLowerCase().includes("app") || res.resourceType.toLowerCase().includes("software");
+                  const exeKey = res.resourceValue ? res.resourceValue.split(/[\\/]/).pop()?.toLowerCase() || "" : "";
+                  const appIcon = isApp && exeKey ? appIconMap[exeKey] : null;
                   return (
-                    <div key={i} className="resource-card" style={{
+                    <div key={i} className="resource-card" onClick={() => {
+                      try { launchResource(res.resourceType, res.resourceValue); } catch {}
+                    }} style={{
                       display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
                       padding: "14px 8px", borderRadius: 10,
                       background: "transparent", cursor: "pointer",
@@ -714,7 +731,11 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                         width: 42, height: 42, borderRadius: 10, background: `${color}18`,
                         display: "flex", alignItems: "center", justifyContent: "center",
                       }}>
-                        <Icon size={22} color={color} />
+                        {appIcon ? (
+                          <img src={`data:image/png;base64,${appIcon}`} alt={res.label} style={{ width: 24, height: 24, objectFit: "contain" }} />
+                        ) : (
+                          <Icon size={22} color={color} />
+                        )}
                       </div>
                       <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 10, fontWeight: 600, textAlign: "center" }}>{res.label}</span>
                     </div>

@@ -1,13 +1,19 @@
 use crate::db::DbPool;
 use rusqlite::params;
-use std::path::Path;
+use serde::Deserialize;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct DiscoveredApp {
+    #[serde(rename = "exeName")]
     pub exe_name: String,
+    #[serde(rename = "displayName")]
     pub display_name: String,
+    #[serde(rename = "installPath")]
     pub install_path: Option<String>,
     pub category: String,
+    #[serde(rename = "iconBase64")]
+    pub icon_base64: Option<String>,
+    #[serde(default)]
     pub is_whitelisted: bool,
 }
 
@@ -35,135 +41,41 @@ fn is_whitelisted_exe(exe_name: &str) -> bool {
         .any(|safe| exe_name.eq_ignore_ascii_case(safe))
 }
 
-fn file_name_from_path(path: &str) -> Option<String> {
-    let trimmed = path.trim().trim_matches('"');
-    let without_index = trimmed.split(',').next().unwrap_or(trimmed);
-    Path::new(without_index)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_string())
-}
-
-fn extract_exe_name(display_icon: Option<&str>, uninstall_string: Option<&str>) -> Option<String> {
-    if let Some(icon) = display_icon {
-        if let Some(name) = file_name_from_path(icon) {
-            if name.to_ascii_lowercase().ends_with(".exe") {
-                return Some(name);
-            }
-        }
-    }
-    if let Some(uninstall) = uninstall_string {
-        if let Some(name) = file_name_from_path(uninstall) {
-            if name.to_ascii_lowercase().ends_with(".exe") {
-                return Some(name);
-            }
-        }
-    }
-    None
-}
-
-fn infer_category(display_name: &str, publisher: Option<&str>) -> String {
-    let publisher_lower = publisher.unwrap_or("").to_ascii_lowercase();
-    let name_lower = display_name.to_ascii_lowercase();
-
-    if publisher_lower.contains("microsoft")
-        || name_lower.contains("windows")
-        || name_lower.contains("update")
-    {
-        "system".to_string()
-    } else if name_lower.contains("game") || publisher_lower.contains("steam") {
-        "game".to_string()
-    } else if name_lower.contains("driver") || name_lower.contains("redistributable") {
-        "utility".to_string()
-    } else {
-        "application".to_string()
-    }
-}
-
 #[cfg(windows)]
-fn scan_registry() -> Result<Vec<DiscoveredApp>, String> {
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-    use winreg::RegKey;
+fn scan_system_apps() -> Result<Vec<DiscoveredApp>, String> {
+    use std::process::Command;
 
-    let roots = [
-        (
-            HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            HKEY_CURRENT_USER,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-    ];
+    let script_content = include_str!("scan_all.ps1");
+    let temp_dir = std::env::temp_dir();
+    let temp_file_path = temp_dir.join("sdes_scanner_temp.ps1");
 
-    let mut apps = Vec::new();
+    std::fs::write(&temp_file_path, script_content)
+        .map_err(|e| format!("failed to write temp scanner script: {e}"))?;
 
-    for (hive, path) in roots {
-        let root = RegKey::predef(hive);
-        let uninstall = match root.open_subkey(path) {
-            Ok(key) => key,
-            Err(_) => continue,
-        };
+    let output = Command::new("powershell")
+        .arg("-NoProfile")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-File")
+        .arg(temp_file_path.to_str().ok_or("invalid temp file path")?)
+        .output();
 
-        for subkey_name in uninstall.enum_keys().filter_map(Result::ok) {
-            let subkey = match uninstall.open_subkey(&subkey_name) {
-                Ok(key) => key,
-                Err(_) => continue,
-            };
+    let _ = std::fs::remove_file(temp_file_path);
 
-            let display_name: String = match subkey.get_value("DisplayName") {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
+    let output = output.map_err(|e| format!("failed to run powershell: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("powershell scanner failed with code {:?}: {}", output.status.code(), stderr));
+    }
 
-            if display_name.trim().is_empty() {
-                continue;
-            }
+    let stdout_str = String::from_utf8(output.stdout)
+        .map_err(|e| format!("failed to parse powershell stdout as utf8: {e}"))?;
 
-            let system_component: u32 = subkey.get_value("SystemComponent").unwrap_or(0);
-            if system_component == 1 {
-                continue;
-            }
+    let mut apps: Vec<DiscoveredApp> = serde_json::from_str(&stdout_str)
+        .map_err(|e| format!("failed to parse powershell json: {e}"))?;
 
-            let install_path: Option<String> = subkey.get_value("InstallLocation").ok();
-            let display_icon: Option<String> = subkey.get_value("DisplayIcon").ok();
-            let uninstall_string: Option<String> = subkey.get_value("UninstallString").ok();
-            let publisher: Option<String> = subkey.get_value("Publisher").ok();
-
-            let exe_name = match extract_exe_name(
-                display_icon.as_deref(),
-                uninstall_string.as_deref(),
-            ) {
-                Some(name) => name,
-                None => {
-                    let slug = display_name
-                        .chars()
-                        .filter(|c| c.is_ascii_alphanumeric())
-                        .take(32)
-                        .collect::<String>()
-                        .to_ascii_lowercase();
-                    if slug.is_empty() {
-                        continue;
-                    }
-                    format!("{slug}.exe")
-                }
-            };
-
-            let category = infer_category(&display_name, publisher.as_deref());
-            let is_whitelisted = is_whitelisted_exe(&exe_name);
-
-            apps.push(DiscoveredApp {
-                exe_name,
-                display_name,
-                install_path,
-                category,
-                is_whitelisted,
-            });
-        }
+    for app in &mut apps {
+        app.is_whitelisted = is_whitelisted_exe(&app.exe_name);
     }
 
     apps.sort_by(|a, b| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()));
@@ -176,12 +88,12 @@ fn scan_registry() -> Result<Vec<DiscoveredApp>, String> {
 }
 
 #[cfg(not(windows))]
-fn scan_registry() -> Result<Vec<DiscoveredApp>, String> {
+fn scan_system_apps() -> Result<Vec<DiscoveredApp>, String> {
     Err("system discovery is only supported on Windows".to_string())
 }
 
 pub fn scan_and_persist(pool: &DbPool) -> Result<u32, String> {
-    let discovered = scan_registry()?;
+    let discovered = scan_system_apps()?;
     write_inventory_files(&discovered)?;
     let count = discovered.len() as u32;
 
@@ -201,18 +113,20 @@ pub fn scan_and_persist(pool: &DbPool) -> Result<u32, String> {
         };
 
         tx.execute(
-            "INSERT INTO installed_apps (exe_name, display_name, install_path, category, is_whitelisted)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO installed_apps (exe_name, display_name, install_path, category, is_whitelisted, icon_base64)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(exe_name, display_name) DO UPDATE SET
                 install_path = excluded.install_path,
                 category = excluded.category,
-                is_whitelisted = excluded.is_whitelisted",
+                is_whitelisted = excluded.is_whitelisted,
+                icon_base64 = excluded.icon_base64",
             params![
                 app.exe_name,
                 app.display_name,
                 app.install_path,
                 app.category,
                 whitelisted,
+                app.icon_base64,
             ],
         )
         .map_err(|e| format!("insert app '{}': {e}", app.display_name))?;

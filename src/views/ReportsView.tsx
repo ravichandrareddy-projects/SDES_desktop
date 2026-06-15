@@ -151,8 +151,14 @@ function NeonDonut({ segments, total, centerLabel, size = 140, stroke = 18 }: {
   const cx = size / 2, cy = size / 2;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
+  
+  const totalVal = segments.reduce((sum, seg) => sum + seg.value, 0);
+  const displaySegments = totalVal === 0
+    ? [{ label: "No Data", value: 100, color: "rgba(255, 255, 255, 0.08)" }]
+    : segments;
+
   let offset = 0;
-  const paths = segments.map((seg) => {
+  const paths = displaySegments.map((seg) => {
     const dash = (seg.value / 100) * circ;
     const o = offset;
     offset += dash;
@@ -179,7 +185,7 @@ function NeonDonut({ segments, total, centerLabel, size = 140, stroke = 18 }: {
           strokeDashoffset={-seg.offset}
           transform={`rotate(-90 ${cx} ${cy})`}
           strokeLinecap="butt"
-          filter="url(#donutGlow)"
+          filter={totalVal === 0 ? undefined : "url(#donutGlow)"}
           style={{ transition: "stroke-dasharray 1.2s ease" }}
         />
       ))}
@@ -233,9 +239,15 @@ function DistractionsRing({ segments, total, size = 130, stroke = 16 }: {
   const cx = size / 2, cy = size / 2;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
-  const totalPct = segments.reduce((s, seg) => s + seg.pct, 0);
+  
+  const sumPct = segments.reduce((sum, seg) => sum + seg.pct, 0);
+  const displaySegments = sumPct === 0
+    ? [{ label: "No Distractions", count: 0, pct: 100, color: "rgba(255, 255, 255, 0.08)" }]
+    : segments;
+    
+  const totalPct = displaySegments.reduce((s, seg) => s + seg.pct, 0) || 1;
   let offset = 0;
-  const paths = segments.map((seg) => {
+  const paths = displaySegments.map((seg) => {
     const dash = (seg.pct / totalPct) * circ;
     const o = offset;
     offset += dash;
@@ -327,7 +339,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
       };
     }
 
-    const hasData = stats && (Number(stats.avgFocusScore) > 0 || stats.totalFocusTime !== "0m" || stats.tasksCompleted > 0);
+    const hasData = !!stats;
     const fmtTime = (minutes: number) => {
       const h = Math.floor(minutes / 60);
       const m = minutes % 60;
@@ -343,6 +355,140 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
         }))
         : DEMO_FOCUS_TREND.map(() => ({ day: "", hours: 0, label: "0h 0m" }));
 
+      const getSessionDuration = (s: any) => {
+        if (!s.startTime || !s.endTime) return 45;
+        const [sh, sm] = s.startTime.split(":").map(Number);
+        const [eh, em] = s.endTime.split(":").map(Number);
+        if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return 45;
+        const diff = (eh * 60 + em) - (sh * 60 + sm);
+        return diff > 0 ? diff : 45;
+      };
+
+      // 1. Focus Time Donut (timeDist)
+      let deep = 0;
+      let light = 0;
+      let learn = 0;
+      let brk = 0;
+      const sessions = analytics?.sessions ?? [];
+      for (const s of sessions) {
+        const task = (s.task || "").toLowerCase();
+        const status = (s.status || "").toLowerCase();
+        const dur = getSessionDuration(s);
+        if (status === "break" || task.includes("break") || task.includes("lunch") || task.includes("rest") || task.includes("coffee")) {
+          brk += dur;
+        } else if (task.includes("code") || task.includes("dev") || task.includes("program") || task.includes("focus") || task.includes("ai") || task.includes("architecture") || task.includes("database")) {
+          deep += dur;
+        } else if (task.includes("study") || task.includes("read") || task.includes("learn") || task.includes("course") || task.includes("book") || task.includes("math")) {
+          learn += dur;
+        } else {
+          light += dur;
+        }
+      }
+      const totalDur = deep + light + learn + brk;
+      const timeDist = totalDur > 0 ? [
+        { label: "Deep Focus", value: Math.round((deep / totalDur) * 100), color: "#06b6d4" },
+        { label: "Light Focus", value: Math.round((light / totalDur) * 100), color: "#a855f7" },
+        { label: "Learning", value: Math.round((learn / totalDur) * 100), color: "#22c55e" },
+        { label: "Breaks", value: Math.round((brk / totalDur) * 100), color: "#f59e0b" },
+      ] : DEMO_TIME_DIST.map(d => ({ ...d, value: 0 }));
+
+      // 2. Distractions Overview Ring (distractions)
+      let webCount = 0;
+      let appCount = 0;
+      let socialCount = 0;
+      let otherCount = 0;
+      const socialDomains = ["youtube.com", "instagram.com", "x.com", "reddit.com", "facebook.com", "twitter.com", "tiktok.com"];
+      for (const item of analytics?.distractionSites ?? []) {
+        const target = item.site.toLowerCase();
+        if (target.endsWith(".exe")) {
+          appCount += item.count;
+        } else if (socialDomains.some(d => target.includes(d))) {
+          socialCount += item.count;
+        } else if (target.includes(".") || target.startsWith("http")) {
+          webCount += item.count;
+        } else {
+          otherCount += item.count;
+        }
+      }
+      const totalDist = webCount + appCount + socialCount + otherCount;
+      const distractions = totalDist > 0 ? [
+        { label: "Websites", count: webCount, pct: Math.round((webCount / totalDist) * 100), color: "#06b6d4" },
+        { label: "Applications", count: appCount, pct: Math.round((appCount / totalDist) * 100), color: "#a855f7" },
+        { label: "Social Media", count: socialCount, pct: Math.round((socialCount / totalDist) * 100), color: "#f59e0b" },
+        { label: "Other", count: otherCount, pct: Math.round((otherCount / totalDist) * 100), color: "var(--text-muted, #64748b)" },
+      ] : DEMO_DISTRACTIONS.map(d => ({ ...d, count: 0, pct: 0 }));
+
+      // 3. Top Distracting Websites
+      const websitesList = (analytics?.distractionSites ?? [])
+        .filter(item => !item.site.toLowerCase().endsWith(".exe"))
+        .map(item => ({
+          name: item.site,
+          count: item.count,
+          pct: 0
+        }));
+      const totalWeb = websitesList.reduce((acc, w) => acc + w.count, 0);
+      const websites = websitesList.map(w => ({
+        ...w,
+        pct: totalWeb > 0 ? Math.round((w.count / totalWeb) * 100) : 0
+      })).slice(0, 5);
+
+      // 4. Completed Tasks List (tasks)
+      const taskMap: Record<string, number> = {};
+      for (const s of sessions) {
+        if (s.task && s.status === "completed") {
+          const dur = getSessionDuration(s);
+          taskMap[s.task] = (taskMap[s.task] || 0) + dur;
+        }
+      }
+      const totalTaskMins = Object.values(taskMap).reduce((acc, v) => acc + v, 0);
+      const tasks = Object.entries(taskMap)
+        .map(([name, mins]) => ({
+          name,
+          time: fmtTime(mins),
+          pct: totalTaskMins > 0 ? Math.round((mins / totalTaskMins) * 100) : 0
+        }))
+        .sort((a, b) => b.pct - a.pct)
+        .slice(0, 5);
+
+      // 5. AI Insights List (insights)
+      const insights = [] as { type: string; text: string }[];
+      if (stats && stats.avgFocusScore >= 80) {
+        insights.push({ type: "success", text: `Your average focus score is a high ${stats.avgFocusScore}%. Excellent system discipline!` });
+      } else if (stats && stats.avgFocusScore < 60) {
+        insights.push({ type: "warning", text: `Your focus score is currently ${stats.avgFocusScore}%. Avoid launching restricted applications during focus blocks.` });
+      } else {
+        insights.push({ type: "success", text: "You are maintaining a steady focus score. Keep consistency to build strong focus habits." });
+      }
+      const topWeb = websites.length > 0 ? websites[0].name : null;
+      if (topWeb) {
+        insights.push({ type: "warning", text: `"${topWeb}" is your top tracked web distraction. Consider placing it under Whitelisted URLs or scheduling rules.` });
+      }
+      if (stats && stats.tasksCompleted >= 5) {
+        insights.push({ type: "success", text: `Great job completing ${stats.tasksCompleted} focus blocks! Consistent deep work builds focus stamina.` });
+      }
+
+      // 6. Contribution Heatmap (heatmap)
+      const heatmap = (() => {
+        const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+        for (const s of sessions) {
+          if (s.status !== "completed") continue;
+          if (!s.dateStamp || !s.startTime || !s.endTime) continue;
+          // Parse date stamp in local timezone to avoid UTC timezone-shifting bugs
+          const parts = s.dateStamp.split("-").map(Number);
+          if (parts.length !== 3 || parts.some(isNaN)) continue;
+          const date = new Date(parts[0], parts[1] - 1, parts[2]);
+          if (isNaN(date.getTime())) continue;
+          const dayIdx = (date.getDay() + 6) % 7;
+          const startHour = parseInt(s.startTime.split(":")[0], 10);
+          const endHour = parseInt(s.endTime.split(":")[0], 10);
+          if (isNaN(startHour) || isNaN(endHour)) continue;
+          for (let h = startHour; h <= endHour && h < 24; h++) {
+            grid[dayIdx][h] += 1;
+          }
+        }
+        return grid.map(row => row.map(v => Math.min(v, 4)));
+      })();
+
       return {
         kpis: [
           { icon: Clock, title: "Total Focus Time", value: stats?.totalFocusTime || "0h 0m", trend: "--", up: true, color: "#06b6d4", sparkline: [] as number[] },
@@ -351,7 +497,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
           { icon: CheckCircle2, title: "Distractions Blocked", value: String(analytics?.totalDistractions ?? 0), trend: "--", up: true, color: "#f59e0b", sparkline: [] as number[] },
         ],
         focusTrend,
-        timeDist: DEMO_TIME_DIST.map(d => ({ ...d, value: 0 })),
+        timeDist,
         scoreTrend: (stats?.trend?.scores ?? []).map((s: number, i: number) => ({ day: stats?.trend?.labels?.[i] ?? `Day ${i + 1}`, score: s })),
         productivity: [
           { label: "Focused Time", value: stats?.totalFocusTime || "0h 0m" },
@@ -359,11 +505,11 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
           { label: "Distractions", value: `${analytics?.totalDistractions ?? 0} blocked` },
           { label: "Break Time", value: "0h 0m" },
         ],
-        tasks: [] as typeof DEMO_TASKS,
-        websites: [] as typeof DEMO_WEBSITES,
-        distractions: DEMO_DISTRACTIONS.map(d => ({ ...d, count: 0, pct: 25 })),
-        insights: [] as typeof DEMO_INSIGHTS,
-        heatmap: DEMO_HEATMAP.map(r => r.map(() => 0)),
+        tasks,
+        websites,
+        distractions,
+        insights,
+        heatmap,
       };
     }
 
@@ -404,18 +550,20 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
             </div>
           </div>
         </FadeIn>
-        <div className="flex items-center gap-4 overflow-x-auto whitespace-nowrap pb-1 mb-6 scrollbar-thin" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <div 
+          className="sdes-glass flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin" 
+          style={{ 
+            padding: "6px 12px", 
+            marginBottom: 24,
+            width: "100%",
+            boxSizing: "border-box",
+          }}
+        >
           {TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className="px-3 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
-              style={{
-                color: activeTab === tab ? "#06b6d4" : "#64748b",
-                borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
-                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                letterSpacing: "0.06em",
-              }}
+              className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
             >
               {tab}
             </button>
@@ -485,18 +633,19 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
       {/* ═══ TABS ═══ */}
       <motion.div variants={rDropDown}>
       <FadeIn delay={30}>
-        <div className="flex items-center gap-4 overflow-x-auto whitespace-nowrap pb-1 scrollbar-thin" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <div 
+          className="sdes-glass flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin" 
+          style={{ 
+            padding: "6px 12px", 
+            width: "100%",
+            boxSizing: "border-box",
+          }}
+        >
           {TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className="px-3 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
-              style={{
-                color: activeTab === tab ? "#06b6d4" : "#64748b",
-                borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
-                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                letterSpacing: "0.06em",
-              }}
+              className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
             >
               {tab}
             </button>
@@ -509,7 +658,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
       {/* ═══ TIER 1: 6 KPI CARDS ═══ */}
       <motion.div variants={rDropDown} initial="hidden" animate="show">
       <FadeIn delay={60}>
-        <div className="grid grid-cols-6 gap-4 w-full">
+        <div className="grid grid-cols-4 gap-4 w-full">
           {(data?.kpis ?? DEMO_KPIS).map((kpi, i) => (
             <div
               key={i}
@@ -711,7 +860,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
             </div>
             <div className="flex gap-1">
               <div className="flex flex-col gap-[3px] pt-1 pr-1">
-                {["", "Mon", "", "Wed", "", "Fri", ""].map((d, i) => (
+                {["Mon", "", "Wed", "", "Fri", "", ""].map((d, i) => (
                   <span key={i} style={{ color: "var(--text-muted, #94a3b8)", fontSize: 9, fontWeight: 500, height: 11, display: "flex", alignItems: "center" }}>{d}</span>
                 ))}
               </div>

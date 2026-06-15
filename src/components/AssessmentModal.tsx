@@ -274,6 +274,14 @@ export default function AssessmentModal({ scheduleId, taskName, onClose, onSaved
                             ? <CheckSquare size={16} color="#8b5cf6" fill="#8b5cf6" />
                             : <Square size={16} color="#475569" />}
                         </div>
+                        {app.iconBase64 ? (
+                          <img src={`data:image/png;base64,${app.iconBase64}`} alt={app.displayName}
+                            style={{ width: 20, height: 20, objectFit: "contain", flexShrink: 0 }} />
+                        ) : (
+                          <div style={{ width: 20, height: 20, borderRadius: 4, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            <Laptop size={11} color="#64748b" />
+                          </div>
+                        )}
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {app.displayName}

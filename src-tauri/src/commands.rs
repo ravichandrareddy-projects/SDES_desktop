@@ -355,13 +355,13 @@ Rules:
         let tx = conn.transaction().map_err(|e| format!("begin transaction: {e}"))?;
 
         tx.execute(
-            "DELETE FROM assigned_resources WHERE schedule_id IN (SELECT id FROM schedules WHERE date_stamp = ?1)",
-            [date_stamp.clone()],
+            "DELETE FROM assigned_resources",
+            [],
         ).map_err(|e| format!("clear resources: {e}"))?;
 
         tx.execute(
-            "DELETE FROM schedules WHERE date_stamp = ?1",
-            [date_stamp.clone()],
+            "DELETE FROM schedules",
+            [],
         ).map_err(|e| format!("clear schedules: {e}"))?;
 
         let mut saved = Vec::new();
@@ -914,8 +914,8 @@ pub async fn save_schedule_bulk(
         conn.execute("BEGIN TRANSACTION", [])
             .map_err(|e| format!("begin transaction: {e}"))?;
         conn.execute(
-            "DELETE FROM schedules WHERE date_stamp = ?1 AND status != 'in_progress'",
-            [&today],
+            "DELETE FROM schedules WHERE status != 'in_progress'",
+            [],
         )
         .map_err(|e| format!("delete schedule blocks: {e}"))?;
         for block in &blocks {
@@ -963,6 +963,43 @@ pub async fn save_manual_assessment(
     tauri::async_runtime::spawn_blocking(move || {
         db::save_schedule_permitted_apps(&pool, schedule_id, &apps)?;
         db::save_schedule_permitted_urls(&pool, schedule_id, &urls)?;
+
+        // ── Sync whitelist into assigned_resources so Dashboard "Recommended Resources" card populates ──
+        let conn = pool.get().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM assigned_resources WHERE schedule_id = ?1",
+            [schedule_id],
+        )
+        .map_err(|e| format!("clear assigned resources: {e}"))?;
+
+        for app_exe in &apps {
+            let trimmed = app_exe.trim();
+            if trimmed.is_empty() { continue; }
+            // Try to get the install path from installed_apps for nicer labels
+            let resource_val: String = conn
+                .query_row(
+                    "SELECT COALESCE(install_path, exe_name) FROM installed_apps WHERE LOWER(exe_name) = LOWER(?1) LIMIT 1",
+                    [trimmed],
+                    |row| row.get(0),
+                )
+                .unwrap_or_else(|_| trimmed.to_string());
+            conn.execute(
+                "INSERT INTO assigned_resources (schedule_id, resource_type, resource_value) VALUES (?1, 'app', ?2)",
+                rusqlite::params![schedule_id, resource_val],
+            )
+            .map_err(|e| format!("insert assigned app resource: {e}"))?;
+        }
+
+        for url in &urls {
+            let trimmed = url.trim();
+            if trimmed.is_empty() { continue; }
+            conn.execute(
+                "INSERT INTO assigned_resources (schedule_id, resource_type, resource_value) VALUES (?1, 'website', ?2)",
+                rusqlite::params![schedule_id, trimmed],
+            )
+            .map_err(|e| format!("insert assigned url resource: {e}"))?;
+        }
+
         Ok(())
     })
     .await
@@ -1104,4 +1141,64 @@ pub async fn cmd_cache_and_restart(
     
     Ok(())
 }
+/// Launch a resource: open a URL in the default browser or spawn an application executable.
+#[tauri::command]
+pub async fn launch_resource(
+    resource_type: String,
+    resource_value: String,
+) -> Result<(), String> {
+    let rtype = resource_type.to_lowercase();
+    let val = resource_value.trim().to_string();
+    if val.is_empty() {
+        return Err("resource_value is empty".to_string());
+    }
 
+    tauri::async_runtime::spawn_blocking(move || {
+        if rtype == "website" || val.starts_with("http://") || val.starts_with("https://") {
+            // Ensure the value is a proper URL
+            let url = if val.starts_with("http") {
+                val.clone()
+            } else {
+                format!("https://{}", val)
+            };
+            #[cfg(windows)]
+            {
+                std::process::Command::new("cmd")
+                    .args(["/c", "start", "", &url])
+                    .spawn()
+                    .map_err(|e| format!("failed to open URL: {e}"))?;
+            }
+            #[cfg(not(windows))]
+            {
+                std::process::Command::new("xdg-open")
+                    .arg(&url)
+                    .spawn()
+                    .map_err(|e| format!("failed to open URL: {e}"))?;
+            }
+        } else {
+            // Treat as an executable path or name
+            std::process::Command::new(&val)
+                .spawn()
+                .map_err(|e| format!("failed to launch '{}': {e}", val))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("launch resource task failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn check_extension_active() -> bool {
+    let last = crate::web_enforcer::LAST_EXTENSION_PING.load(std::sync::atomic::Ordering::SeqCst);
+    if last == 0 {
+        return false;
+    }
+    if !crate::web_enforcer::EXTENSION_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    now.saturating_sub(last) < 8
+}

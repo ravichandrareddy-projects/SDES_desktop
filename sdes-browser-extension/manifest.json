@@ -5,7 +5,8 @@
   "description": "Companion browser extension for the SDES V3 Focus Engine.",
   "permissions": [
     "webNavigation",
-    "tabs"
+    "tabs",
+    "storage"
   ],
   "host_permissions": [
     "http://127.0.0.1:4721/*",
@@ -14,8 +15,23 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
   "action": {
-    "default_title": "SDES Focus Guardian"
+    "default_title": "SDES Focus Guardian",
+    "default_popup": "popup.html",
+    "default_icon": "extension_image.png"
+  },
+  "icons": {
+    "16": "extension_image.png",
+    "32": "extension_image.png",
+    "48": "extension_image.png",
+    "128": "extension_image.png"
   },
   "web_accessible_resources": [
     {

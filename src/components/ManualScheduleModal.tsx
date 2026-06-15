@@ -22,18 +22,13 @@ const format12h = (hhmm: string) => {
 export default function ManualScheduleModal({ onClose, onSaved, initialEditBlockId }: ManualScheduleModalProps) {
   const [blocks, setBlocks] = useState<DayScheduleBlock[]>([]);
   const [taskName, setTaskName] = useState("");
-  const [startHour, setStartHour] = useState("");
-  const [startMin, setStartMin] = useState("");
-  const [endHour, setEndHour] = useState("");
-  const [endMin, setEndMin] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [editingId, setEditingId] = useState<number | null>(initialEditBlockId || null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [deletingBlock, setDeletingBlock] = useState<DayScheduleBlock | null>(null);
-
-  const hoursOptions = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-  const minutesOptions = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
   const flash = (m: string) => {
     setMsg(m);
@@ -49,12 +44,10 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
         if (found) {
           setEditingId(found.id);
           setTaskName(found.task_name);
-          const [sh, sm] = (found.start_time || "").split(":");
-          setStartHour(sh || "");
-          setStartMin(sm || "");
-          const [eh, em] = (found.end_time || "").split(":");
-          setEndHour(eh || "");
-          setEndMin(em || "");
+          // Normalize to HH:MM for the input[type="time"]
+          const normTime = (t: string) => t ? t.substring(0, 5) : "";
+          setStartTime(normTime(found.start_time || ""));
+          setEndTime(normTime(found.end_time || ""));
         }
       }
     } catch { /* empty */ }
@@ -71,7 +64,7 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
       flash("Please enter a task name");
       return;
     }
-    if (!startHour || !startMin || !endHour || !endMin) {
+    if (!startTime || !endTime) {
       flash("Please select start and end times");
       return;
     }
@@ -82,9 +75,6 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     const today = `${year}-${month}-${day}`;
-
-    const startTime = `${startHour}:${startMin}`;
-    const endTime = `${endHour}:${endMin}`;
 
     try {
       await saveScheduleBlock({
@@ -97,10 +87,8 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
       });
       flash(editingId ? "Schedule block updated" : "Schedule block added");
       setTaskName("");
-      setStartHour("");
-      setStartMin("");
-      setEndHour("");
-      setEndMin("");
+      setStartTime("");
+      setEndTime("");
       setEditingId(null);
       await loadBlocks();
       onSaved();
@@ -113,12 +101,9 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
   const handleEditClick = (block: DayScheduleBlock) => {
     setEditingId(block.id);
     setTaskName(block.task_name);
-    const [sh, sm] = (block.start_time || "").split(":");
-    setStartHour(sh || "");
-    setStartMin(sm || "");
-    const [eh, em] = (block.end_time || "").split(":");
-    setEndHour(eh || "");
-    setEndMin(em || "");
+    const normTime = (t: string) => t ? t.substring(0, 5) : "";
+    setStartTime(normTime(block.start_time || ""));
+    setEndTime(normTime(block.end_time || ""));
   };
 
   const handleDeleteClick = (block: DayScheduleBlock) => {
@@ -128,10 +113,8 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
   const handleCancelEdit = () => {
     setEditingId(null);
     setTaskName("");
-    setStartHour("");
-    setStartMin("");
-    setEndHour("");
-    setEndMin("");
+    setStartTime("");
+    setEndTime("");
   };
 
   return (
@@ -210,59 +193,23 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
               </div>
               <div>
                 <label style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>START TIME</label>
-                <div style={{ display: "flex", gap: 4 }}>
-                  <select
-                    className="sdes-input"
-                    value={startHour}
-                    onChange={e => setStartHour(e.target.value)}
-                    style={{ flex: 1, padding: "8px 4px", fontSize: 11, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", cursor: "pointer" }}
-                  >
-                    <option value="" disabled style={{ background: "#080f23" }}>HH</option>
-                    {hoursOptions.map(h => (
-                      <option key={h} value={h} style={{ background: "#080f23" }}>{h}</option>
-                    ))}
-                  </select>
-                  <span style={{ color: "var(--text-muted, #475569)", alignSelf: "center" }}>:</span>
-                  <select
-                    className="sdes-input"
-                    value={startMin}
-                    onChange={e => setStartMin(e.target.value)}
-                    style={{ flex: 1, padding: "8px 4px", fontSize: 11, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", cursor: "pointer" }}
-                  >
-                    <option value="" disabled style={{ background: "#080f23" }}>MM</option>
-                    {minutesOptions.map(m => (
-                      <option key={m} value={m} style={{ background: "#080f23" }}>{m}</option>
-                    ))}
-                  </select>
-                </div>
+                <input
+                  type="time"
+                  className="sdes-input"
+                  value={startTime}
+                  onChange={e => setStartTime(e.target.value)}
+                  style={{ width: "100%", padding: "8px 10px", fontSize: 13, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", colorScheme: "dark" }}
+                />
               </div>
               <div>
                 <label style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>END TIME</label>
-                <div style={{ display: "flex", gap: 4 }}>
-                  <select
-                    className="sdes-input"
-                    value={endHour}
-                    onChange={e => setEndHour(e.target.value)}
-                    style={{ flex: 1, padding: "8px 4px", fontSize: 11, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", cursor: "pointer" }}
-                  >
-                    <option value="" disabled style={{ background: "#080f23" }}>HH</option>
-                    {hoursOptions.map(h => (
-                      <option key={h} value={h} style={{ background: "#080f23" }}>{h}</option>
-                    ))}
-                  </select>
-                  <span style={{ color: "var(--text-muted, #475569)", alignSelf: "center" }}>:</span>
-                  <select
-                    className="sdes-input"
-                    value={endMin}
-                    onChange={e => setEndMin(e.target.value)}
-                    style={{ flex: 1, padding: "8px 4px", fontSize: 11, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", cursor: "pointer" }}
-                  >
-                    <option value="" disabled style={{ background: "#080f23" }}>MM</option>
-                    {minutesOptions.map(m => (
-                      <option key={m} value={m} style={{ background: "#080f23" }}>{m}</option>
-                    ))}
-                  </select>
-                </div>
+                <input
+                  type="time"
+                  className="sdes-input"
+                  value={endTime}
+                  onChange={e => setEndTime(e.target.value)}
+                  style={{ width: "100%", padding: "8px 10px", fontSize: 13, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", colorScheme: "dark" }}
+                />
               </div>
             </div>
 

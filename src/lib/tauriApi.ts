@@ -27,6 +27,7 @@ export interface InstalledAppRow {
   isWhitelisted: boolean;
   status: string;
   productivity: string;
+  iconBase64?: string | null;
 }
 
 export interface ScheduleBlockPayload {
@@ -329,7 +330,7 @@ export async function saveManualAssessment(
   urls: string[],
 ): Promise<void> {
   return invoke("save_manual_assessment", {
-    schedule_id: scheduleId,
+    scheduleId,
     apps,
     urls,
   });
@@ -339,7 +340,7 @@ export async function loadManualAssessment(
   scheduleId: number,
 ): Promise<ManualAssessmentData> {
   return invoke<ManualAssessmentData>("load_manual_assessment", {
-    schedule_id: scheduleId,
+    scheduleId,
   });
 }
 
@@ -359,17 +360,19 @@ export async function triggerEnforcementTest(): Promise<EnforcementTestResult> {
 /* ── Browser Extension Integration ── */
 
 export async function checkBrowserExtensionConnection(): Promise<boolean> {
-  // MOCK: This simulates checking if the browser extension is connected.
-  // In reality, you'd check a WebSocket status or send an IPC ping.
-  // Currently mocked to randomly succeed after 1.5 seconds, or you can force return true/false.
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      // For now, randomly succeed or fail so the user can test both states
-      // Or we can just default to false to force the UI error state, 
-      // but let's make it pass if the user sets a localStorage override
-      const forcePass = localStorage.getItem("MOCK_EXT_CONNECTED") === "true";
-      resolve(forcePass);
-    }, 1500);
-  });
+  if (typeof window !== "undefined" && window.localStorage?.getItem("MOCK_EXT_CONNECTED") === "true") {
+    return true;
+  }
+  return invoke<boolean>("check_extension_active");
 }
+
+/* ── Resource Launcher ── */
+
+export async function launchResource(
+  resourceType: string,
+  resourceValue: string,
+): Promise<void> {
+  return invoke("launch_resource", { resourceType, resourceValue });
+}
+
 

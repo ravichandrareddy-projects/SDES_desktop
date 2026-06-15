@@ -14,6 +14,7 @@ use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    GetClassNameW, EnumChildWindows,
 };
 
 /// Serializable workspace state captured from the live desktop environment.
@@ -329,6 +330,51 @@ struct WindowCollector {
 }
 
 #[cfg(windows)]
+unsafe fn get_class_name(hwnd: HWND) -> String {
+    let mut class_name = [0u16; 256];
+    let len = GetClassNameW(hwnd, &mut class_name);
+    if len > 0 {
+        String::from_utf16_lossy(&class_name[..len as usize])
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(windows)]
+unsafe fn get_uwp_real_pid(hwnd: HWND, parent_pid: u32) -> u32 {
+    struct ChildCollector {
+        parent_pid: u32,
+        child_pid: u32,
+    }
+
+    unsafe extern "system" fn enum_child_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        unsafe {
+            let collector = &mut *(lparam.0 as *mut ChildCollector);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0 && pid != collector.parent_pid {
+                collector.child_pid = pid;
+                return BOOL(0); // Stop enumerating
+            }
+            BOOL(1)
+        }
+    }
+
+    let mut collector = ChildCollector {
+        parent_pid,
+        child_pid: parent_pid,
+    };
+
+    let _ = EnumChildWindows(
+        hwnd,
+        Some(enum_child_proc),
+        LPARAM(&mut collector as *mut _ as isize),
+    );
+
+    collector.child_pid
+}
+
+#[cfg(windows)]
 unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     unsafe {
         let collector = &mut *(lparam.0 as *mut WindowCollector);
@@ -349,6 +395,12 @@ unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL 
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 {
+            let class_name = get_class_name(hwnd);
+            if class_name == "ApplicationFrameWindow" {
+                pid = get_uwp_real_pid(hwnd, pid);
+            }
+        }
 
         collector.entries.push(WindowEntry { title, pid });
         BOOL(1)

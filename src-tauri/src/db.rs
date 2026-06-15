@@ -70,6 +70,7 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
             install_path TEXT,
             category TEXT NOT NULL DEFAULT 'unknown',
             is_whitelisted INTEGER NOT NULL DEFAULT 0,
+            icon_base64 TEXT,
             UNIQUE(exe_name, display_name)
         );
 
@@ -173,6 +174,10 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
 
     let _ = conn.execute(
         "ALTER TABLE focus_logs ADD COLUMN score_delta INTEGER DEFAULT -5",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE installed_apps ADD COLUMN icon_base64 TEXT",
         [],
     );
     let _ = conn.execute(
@@ -298,7 +303,29 @@ pub fn update_system_setting(pool: &DbPool, key: &str, value: &str) -> Result<()
     if normalized_key.is_empty() {
         return Err("setting key must not be empty".to_string());
     }
-    if !ALLOWED_SYSTEM_SETTING_KEYS.contains(&normalized_key.as_str()) {
+    let is_allowed = ALLOWED_SYSTEM_SETTING_KEYS.contains(&normalized_key.as_str())
+        || normalized_key.starts_with("theme_")
+        || [
+            "quiet_start",
+            "quiet_end",
+            "distraction_alerts",
+            "compact_mode",
+            "break_reminders",
+            "animation_prefs",
+            "app_theme",
+            "accent_color",
+            "app_theme_id",
+            "app_font_id",
+            "app_bg_id",
+            "card_radius",
+            "subtext_color",
+            "glass_blur",
+            "glass_opacity",
+            "glass_tint",
+            "title_color",
+            "heading_color",
+        ].contains(&normalized_key.as_str());
+    if !is_allowed {
         return Err(format!("unsupported system setting key '{normalized_key}'"));
     }
 

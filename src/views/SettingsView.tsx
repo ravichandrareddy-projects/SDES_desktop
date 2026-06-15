@@ -5,7 +5,7 @@ import {
   Lock, Key, Timer, ShieldCheck, Trash2, Download,
   CheckCircle, MessageCircle, Globe2,
   ChevronDown, ChevronRight, AlertTriangle, Info,
-  Target, Clock, Check, X, Type, User, Briefcase,
+  Target, Clock, Check, X, Type, User, Briefcase, Sliders
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { ToggleSwitch } from "../components/shared";
@@ -209,6 +209,213 @@ function SectionCard({ title, children, accentColor = "#06b6d4", style }: {
       </div>
       {children}
     </div>
+  );
+}
+
+/* ─── Text & Interface Colors Component ─── */
+function TextAndInterfaceColorsCard() {
+  const appearance = useAppearance();
+  return (
+    <SectionCard title="Text & Interface Colours" accentColor="#8b5cf6" style={{ marginTop: 16 }}>
+      {/* Main Text Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Type size={15} style={{ color: '#3b82f6' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Main Text Colour</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.titleColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.titleColor}
+              onChange={(e) => appearance.setTitleColor(e.target.value)}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.titleColor}</span>
+        </div>
+      </div>
+
+      {/* Heading Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Type size={15} style={{ color: '#ef4444' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Heading Colour</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.headingColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.headingColor}
+              onChange={(e) => appearance.setHeadingColor(e.target.value)}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.headingColor}</span>
+        </div>
+      </div>
+
+      {/* Subtext Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Type size={15} style={{ color: '#8b5cf6' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Subtext Color</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Colour for secondary descriptions and minor text globally</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.subtextColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.subtextColor}
+              onChange={(e) => appearance.setSubtextColor(e.target.value)}
+              onBlur={() => appearance.saveSubtextColor()}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.subtextColor}</span>
+        </div>
+      </div>
+
+      {/* Sidebar Text Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Type size={15} style={{ color: '#8b5cf6' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sidebar Text Colour</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.sidebarTextColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.sidebarTextColor}
+              onChange={(e) => appearance.setSidebarTextColor(e.target.value)}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.sidebarTextColor}</span>
+        </div>
+      </div>
+
+      {/* Top Slide Pages Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Sliders size={15} style={{ color: '#06b6d4' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Colour</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.tabActiveColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.tabActiveColor}
+              onChange={(e) => appearance.setTabActiveColor(e.target.value)}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.tabActiveColor}</span>
+        </div>
+      </div>
+
+      {/* Top Slide Pages Text Color */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Sliders size={15} style={{ color: '#06b6d4' }} />
+          </div>
+          <div>
+            <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Text Colour</div>
+            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: "50%",
+            background: appearance.tabTextColor,
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+            position: 'relative', overflow: 'hidden'
+          }}>
+            <input
+              type="color"
+              value={appearance.tabTextColor}
+              onChange={(e) => appearance.setTabTextColor(e.target.value)}
+              style={{
+                position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                opacity: 0, cursor: 'pointer'
+              }}
+            />
+          </div>
+          <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.tabTextColor}</span>
+        </div>
+      </div>
+    </SectionCard>
   );
 }
 
@@ -577,42 +784,46 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             />
               <div style={{ height: 6 }} />
             </SectionCard>
+            <TextAndInterfaceColorsCard />
           </>
         );
 
       /* ══ FOCUS ENGINE ══ */
       case "Focus Engine":
         return (
-          <SectionCard title="Focus Engine Settings" accentColor="#a855f7">
-            <SettingRow icon={Target} label="Default Focus Mode" sub="What mode activates when you start a session" accent="#06b6d4"
-              right={<SelectDropdown value={focusMode} options={FOCUS_MODES} label="Focus Mode"
-                onChange={v => handleSelectChange(setFocusMode, "focus_mode", v, "Focus Mode")} />}
-            />
-            <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="How strictly distractions are blocked" accent="#ef4444"
-              right={<SelectDropdown value={blockLevel} options={BLOCK_LEVELS} label="Block Level"
-                onChange={v => handleSelectChange(setBlockLevel, "block_level", v, "Block Level")} />}
-            />
-            <SettingRow icon={Timer} label="Grace Period" sub="Time before blocking new distracting sites" accent="#f59e0b"
-              right={<SelectDropdown value={gracePeriod} options={GRACE_PERIODS} label="Grace Period"
-                onChange={v => handleSelectChange(setGracePeriod, "grace_period", v, "Grace Period")} />}
-            />
-            <SettingRow icon={Star} label="Daily Focus Goal" sub="Target focus time per day" accent="#22c55e"
-              right={<SelectDropdown value={dailyGoal} options={DAILY_GOALS} label="Daily Goal"
-                onChange={v => handleSelectChange(setDailyGoal, "daily_goal", v, "Daily Goal")} />}
-            />
-            <SettingRow icon={Bell} label="Break Reminders" sub="Get notified when it's time to take a break" accent="#a855f7"
-              right={<ToggleSwitch enabled={toggles.reminder} onChange={v => setToggle("reminder", v, "notification_profile", v ? "Break reminders on" : "Break reminders off")} />}
-            />
-            <SettingRow icon={Clock} label="Break Interval" sub="Time between breaks during a session" accent="#06b6d4"
-              right={<SelectDropdown value={breakInterval} options={BREAK_INTERVALS} label="Break Interval"
-                onChange={v => handleSelectChange(setBreakInterval, "break_interval", v, "Break Interval")} />}
-            />
-            <SettingRow icon={Timer} label="Break Duration" sub="How long each break should last" accent="#06b6d4"
-              right={<SelectDropdown value={breakDuration} options={BREAK_DURATIONS} label="Break Duration"
-                onChange={v => handleSelectChange(setBreakDuration, "break_duration", v, "Break Duration")} />}
-            />
-            <div style={{ height: 6 }} />
-          </SectionCard>
+          <>
+            <SectionCard title="Focus Engine Settings" accentColor="#a855f7">
+              <SettingRow icon={Target} label="Default Focus Mode" sub="What mode activates when you start a session" accent="#06b6d4"
+                right={<SelectDropdown value={focusMode} options={FOCUS_MODES} label="Focus Mode"
+                  onChange={v => handleSelectChange(setFocusMode, "focus_mode", v, "Focus Mode")} />}
+              />
+              <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="How strictly distractions are blocked" accent="#ef4444"
+                right={<SelectDropdown value={blockLevel} options={BLOCK_LEVELS} label="Block Level"
+                  onChange={v => handleSelectChange(setBlockLevel, "block_level", v, "Block Level")} />}
+              />
+              <SettingRow icon={Timer} label="Grace Period" sub="Time before blocking new distracting sites" accent="#f59e0b"
+                right={<SelectDropdown value={gracePeriod} options={GRACE_PERIODS} label="Grace Period"
+                  onChange={v => handleSelectChange(setGracePeriod, "grace_period", v, "Grace Period")} />}
+              />
+              <SettingRow icon={Star} label="Daily Focus Goal" sub="Target focus time per day" accent="#22c55e"
+                right={<SelectDropdown value={dailyGoal} options={DAILY_GOALS} label="Daily Goal"
+                  onChange={v => handleSelectChange(setDailyGoal, "daily_goal", v, "Daily Goal")} />}
+              />
+              <SettingRow icon={Bell} label="Break Reminders" sub="Get notified when it's time to take a break" accent="#a855f7"
+                right={<ToggleSwitch enabled={toggles.reminder} onChange={v => setToggle("reminder", v, "notification_profile", v ? "Break reminders on" : "Break reminders off")} />}
+              />
+              <SettingRow icon={Clock} label="Break Interval" sub="Time between breaks during a session" accent="#06b6d4"
+                right={<SelectDropdown value={breakInterval} options={BREAK_INTERVALS} label="Break Interval"
+                  onChange={v => handleSelectChange(setBreakInterval, "break_interval", v, "Break Interval")} />}
+              />
+              <SettingRow icon={Timer} label="Break Duration" sub="How long each break should last" accent="#06b6d4"
+                right={<SelectDropdown value={breakDuration} options={BREAK_DURATIONS} label="Break Duration"
+                  onChange={v => handleSelectChange(setBreakDuration, "break_duration", v, "Break Duration")} />}
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+            <TextAndInterfaceColorsCard />
+          </>
         );
 
       /* ══ SCHEDULE & BREAKS ══ */
@@ -752,7 +963,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(168,85,247,0.12)', border: '1px solid rgba(168,85,247,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Image size={15} style={{ color: '#a855f7' }} />
+                    <Monitor size={15} style={{ color: '#a855f7' }} />
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Background Blur</div>
@@ -768,7 +979,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(236,72,153,0.12)', border: '1px solid rgba(236,72,153,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Eye size={15} style={{ color: '#ec4899' }} />
+                    <Target size={15} style={{ color: '#ec4899' }} />
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Opacity</div>
@@ -876,6 +1087,107 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     />
                   </div>
                   <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.headingColor}</span>
+                </div>
+              </div>
+
+
+
+              {/* Sidebar Text Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Type size={15} style={{ color: '#8b5cf6' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sidebar Text Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.sidebarTextColor,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.sidebarTextColor}
+                      onChange={(e) => appearance.setSidebarTextColor(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.sidebarTextColor}</span>
+                </div>
+              </div>
+
+              {/* Top Slide Pages Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Sliders size={15} style={{ color: '#06b6d4' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.tabActiveColor,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.tabActiveColor}
+                      onChange={(e) => appearance.setTabActiveColor(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.tabActiveColor}</span>
+                </div>
+              </div>
+
+              {/* Top Slide Pages Text Color */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Sliders size={15} style={{ color: '#06b6d4' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Text Colour</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: appearance.tabTextColor,
+                    border: '2px solid rgba(255,255,255,0.2)',
+                    boxShadow: '0 0 10px rgba(0,0,0,0.3)',
+                    position: 'relative', overflow: 'hidden'
+                  }}>
+                    <input
+                      type="color"
+                      value={appearance.tabTextColor}
+                      onChange={(e) => appearance.setTabTextColor(e.target.value)}
+                      style={{
+                        position: 'absolute', top: -10, left: -10, width: 60, height: 60,
+                        opacity: 0, cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <span style={{ color: "#94a3b8", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 60, textTransform: "uppercase" }}>{appearance.tabTextColor}</span>
                 </div>
               </div>
               {/* Existing rows */}
@@ -1067,23 +1379,25 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Customise your experience and system preferences</p>
       </div>
 
-      {/* ── Sub-nav Tabs — exact Reports style ── */}
-      <div style={{ display: "flex", alignItems: "center", gap: 0, borderBottom: "1px solid rgba(255,255,255,0.06)", marginBottom: 14, overflowX: "auto" }}>
+      {/* ── Sub-nav Tabs — wrapped in a single horizontal glass card ── */}
+      <div 
+        className="sdes-glass" 
+        style={{ 
+          display: "flex", 
+          alignItems: "center", 
+          gap: 4, 
+          padding: "6px 12px", 
+          marginBottom: 14, 
+          overflowX: "auto",
+          width: "100%",
+          boxSizing: "border-box",
+        }}
+      >
         {TABS.map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            style={{
-              padding: "8px 16px", background: "none", border: "none", cursor: "pointer",
-              borderBottom: activeTab === tab ? "2px solid #06b6d4" : "2px solid transparent",
-              color: activeTab === tab ? "#06b6d4" : "#64748b",
-              fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-              letterSpacing: "0.06em", whiteSpace: "nowrap",
-              transition: "all 0.2s ease",
-              marginBottom: -1,
-            }}
-            onMouseEnter={e => { if (activeTab !== tab) (e.currentTarget as HTMLElement).style.color = "#94a3b8"; }}
-            onMouseLeave={e => { if (activeTab !== tab) (e.currentTarget as HTMLElement).style.color = "#64748b"; }}
+            className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
           >
             {tab}
           </button>

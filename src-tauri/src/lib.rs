@@ -98,9 +98,12 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            if let Err(err) = startup::ensure_windows_startup_on_launch(&startup_pool) {
-                eprintln!("[SDES] startup registration: {err}");
-            }
+            let startup_pool_clone = startup_pool.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = startup::ensure_windows_startup_on_launch(&startup_pool_clone) {
+                    eprintln!("[SDES] startup registration: {err}");
+                }
+            });
 
             analytics::spawn_health_monitor(handle.clone(), health_pool);
 
@@ -193,6 +196,8 @@ pub fn run() {
             commands::save_manual_assessment,
             commands::load_manual_assessment,
             commands::cmd_cache_and_restart,
+            commands::launch_resource,
+            commands::check_extension_active,
         ])
 
         .run(tauri::generate_context!())

@@ -18,13 +18,24 @@ import {
   forceSystemRefresh,
   inTauriShell,
   saveHealthPollInterval,
+  checkBrowserExtensionConnection,
+  fetchInstalledApps,
 } from "../lib/tauriApi";
+
+export interface ViolatingApp {
+  name: string;
+  exe_name: string;
+  icon_base64?: string;
+  seconds_remaining: number;
+}
 
 export interface WarningOverlayState {
   active: boolean;
+  violatingApps: ViolatingApp[];
   processName: string;
   graceSeconds: number;
   timeRemaining: number;
+  message?: string;
 }
 
 export interface AppTelemetryState {
@@ -41,6 +52,7 @@ export interface AppTelemetryState {
   warningOverlay: WarningOverlayState;
   focusSessionActive: boolean;
   refreshingHealth: boolean;
+  appIconMap: Record<string, string>;
   refresh: () => Promise<void>;
   refreshHealth: () => Promise<void>;
   forceRefreshHealth: () => Promise<void>;
@@ -88,6 +100,7 @@ const emptySummary = (): DashboardSummary => ({
   sessionItems: [],
   recommendedResources: [],
   upcomingSchedule: [],
+  extensionActive: false,
 });
 
 type PcHealthEventPayload = {
@@ -112,12 +125,30 @@ export function useAppTelemetry(): AppTelemetryState {
   const [healthPollMinMinutes, setHealthPollMinMinutes] = useState(5);
   const [healthPollMaxMinutes, setHealthPollMaxMinutes] = useState(90);
   const [warningOverlay, setWarningOverlay] = useState<WarningOverlayState>({
-    active: false, processName: "", graceSeconds: 15, timeRemaining: 15,
+    active: false, violatingApps: [], processName: "", graceSeconds: 15, timeRemaining: 15,
   });
   const [focusSessionActive, setFocusSessionActive] = useState(false);
   const [refreshingHealth, setRefreshingHealth] = useState(false);
   const mounted = useRef(true);
   const warningIntervalRef = useRef<number | null>(null);
+
+  const [appIconMap, setAppIconMap] = useState<Record<string, string>>({});
+
+  const refreshAppIconMap = useCallback(async () => {
+    if (!inTauriShell()) return;
+    try {
+      const apps = await fetchInstalledApps();
+      const map: Record<string, string> = {};
+      for (const app of apps) {
+        if (app.iconBase64) {
+          map[app.exeName.toLowerCase()] = app.iconBase64;
+        }
+      }
+      setAppIconMap(map);
+    } catch (err) {
+      console.error("Failed to fetch app icons mapping:", err);
+    }
+  }, []);
 
   const refreshHealth = useCallback(async () => {
     if (!inTauriShell()) return;
@@ -184,20 +215,22 @@ export function useAppTelemetry(): AppTelemetryState {
       setHealthPollMaxMinutes(pollSettings.maxMinutes);
       setFocusSessionActive(nextSummary.currentTask?.isActive ?? false);
       setError(null);
+      void refreshAppIconMap();
     } catch (err) {
       if (!mounted.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (mounted.current) setLoading(false);
     }
-  }, []);
+  }, [refreshAppIconMap]);
 
   const runDiscovery = useCallback(async () => {
     const { runSystemDiscovery } = await import("../lib/tauriApi");
     const result = await runSystemDiscovery();
     await refresh();
+    await refreshAppIconMap();
     return result.message;
-  }, [refresh]);
+  }, [refresh, refreshAppIconMap]);
 
   useEffect(() => {
     mounted.current = true;
@@ -211,6 +244,7 @@ export function useAppTelemetry(): AppTelemetryState {
 
     let unlistenHealth: (() => void) | undefined;
     let unlistenWarning: (() => void) | undefined;
+    let unlistenWarningClear: (() => void) | undefined;
     let unlistenViolation: (() => void) | undefined;
     let unlistenViolationSilent: (() => void) | undefined;
     let unlistenSessionStart: (() => void) | undefined;
@@ -233,30 +267,46 @@ export function useAppTelemetry(): AppTelemetryState {
       unlistenHealth = fn;
     });
 
-    void listen<{ message?: string; process_name?: string; grace_seconds?: number }>(
+    void listen<{ message?: string; violating_apps?: any[]; grace_seconds?: number }>(
       "warning-animation",
       (event) => {
         if (!mounted.current) return;
         const p = event.payload;
-        const name = p.process_name ?? "Unknown process";
+        const apps = p.violating_apps ?? [];
         const secs = p.grace_seconds ?? 15;
+        const msg = p.message;
+
+        const maxTimeRemaining = apps.reduce((max, app) => Math.max(max, app.seconds_remaining ?? 0), 0) || secs;
+
         if (warningIntervalRef.current) {
           window.clearInterval(warningIntervalRef.current);
           warningIntervalRef.current = null;
         }
-        setWarningOverlay({ active: true, processName: name, graceSeconds: secs, timeRemaining: secs });
+        setWarningOverlay({
+          active: true,
+          violatingApps: apps,
+          processName: apps.length > 0 ? apps[0].name : "Unknown Process",
+          graceSeconds: secs,
+          timeRemaining: maxTimeRemaining,
+          message: msg,
+        });
         warningIntervalRef.current = window.setInterval(() => {
           if (!mounted.current) return;
           setWarningOverlay((prev) => {
-            const next = prev.timeRemaining - 1;
-            if (next <= 0) {
+            const nextRemaining = prev.timeRemaining - 1;
+            const nextApps = prev.violatingApps.map((app) => ({
+              ...app,
+              seconds_remaining: Math.max(0, app.seconds_remaining - 1),
+            }));
+
+            if (nextRemaining <= 0) {
               if (warningIntervalRef.current) {
                 window.clearInterval(warningIntervalRef.current);
                 warningIntervalRef.current = null;
               }
-              return { ...prev, timeRemaining: 0 };
+              return { ...prev, violatingApps: nextApps, timeRemaining: 0 };
             }
-            return { ...prev, timeRemaining: next };
+            return { ...prev, violatingApps: nextApps, timeRemaining: nextRemaining };
           });
         }, 1000);
       },
@@ -269,7 +319,7 @@ export function useAppTelemetry(): AppTelemetryState {
         window.clearInterval(warningIntervalRef.current);
         warningIntervalRef.current = null;
       }
-      setWarningOverlay({ active: false, processName: "", graceSeconds: 15, timeRemaining: 15 });
+      setWarningOverlay({ active: false, violatingApps: [], processName: "", graceSeconds: 15, timeRemaining: 15, message: undefined });
     };
 
     void listen("enforcement-violation", () => {
@@ -306,14 +356,28 @@ export function useAppTelemetry(): AppTelemetryState {
       unlistenViolationSilent = fn;
     });
 
+    void listen("warning-clear", () => {
+      if (mounted.current) {
+        clearOverlay();
+      }
+    }).then((fn) => {
+      unlistenWarningClear = fn;
+    });
+
     void listen("focus-session-started", () => {
-      if (mounted.current) setFocusSessionActive(true);
+      if (mounted.current) {
+        setFocusSessionActive(true);
+        void refresh();
+      }
     }).then((fn) => {
       unlistenSessionStart = fn;
     });
 
     void listen("focus-session-stopped", () => {
-      if (mounted.current) setFocusSessionActive(false);
+      if (mounted.current) {
+        setFocusSessionActive(false);
+        void refresh();
+      }
     }).then((fn) => {
       unlistenSessionStop = fn;
     });
@@ -322,11 +386,28 @@ export function useAppTelemetry(): AppTelemetryState {
       void Promise.all([fetchDashboardSummary(), fetchAnalyticsSummary()])
         .then(([s, a]) => {
           if (!mounted.current) return;
-          setSummary(s);
+          // Merge current extension active status if already retrieved recently
+          setSummary((prev) => {
+            if (!prev) return s;
+            return { ...s, extensionActive: prev.extensionActive };
+          });
           setAnalytics(a);
         })
         .catch(() => undefined);
     }, TELEMETRY_POLL_MS);
+
+    const extensionTimer = window.setInterval(() => {
+      void checkBrowserExtensionConnection()
+        .then((active) => {
+          if (!mounted.current) return;
+          setSummary((prev) => {
+            if (!prev) return prev;
+            if (prev.extensionActive === active) return prev;
+            return { ...prev, extensionActive: active };
+          });
+        })
+        .catch(() => undefined);
+    }, 2500);
 
     const violationsTimer = window.setInterval(() => {
       void fetchRecentViolations(12)
@@ -340,11 +421,13 @@ export function useAppTelemetry(): AppTelemetryState {
       mounted.current = false;
       unlistenHealth?.();
       unlistenWarning?.();
+      unlistenWarningClear?.();
       unlistenViolation?.();
       unlistenViolationSilent?.();
       unlistenSessionStart?.();
       unlistenSessionStop?.();
       window.clearInterval(summaryTimer);
+      window.clearInterval(extensionTimer);
       window.clearInterval(violationsTimer);
       if (warningIntervalRef.current) {
         window.clearInterval(warningIntervalRef.current);
@@ -378,6 +461,7 @@ export function useAppTelemetry(): AppTelemetryState {
     warningOverlay,
     focusSessionActive,
     refreshingHealth,
+    appIconMap,
     refresh,
     refreshHealth,
     forceRefreshHealth,

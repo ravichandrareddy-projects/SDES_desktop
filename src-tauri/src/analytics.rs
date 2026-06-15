@@ -261,7 +261,7 @@ pub fn fetch_installed_apps(pool: &DbPool, search: Option<&str>) -> Result<Vec<s
         .map(|s| format!("%{}%", s.trim()));
 
     let mut query = String::from(
-        "SELECT id, exe_name, display_name, install_path, category, is_whitelisted
+        "SELECT id, exe_name, display_name, install_path, category, is_whitelisted, icon_base64
          FROM installed_apps",
     );
     if pattern.is_some() {
@@ -287,6 +287,7 @@ pub fn fetch_installed_apps(pool: &DbPool, search: Option<&str>) -> Result<Vec<s
             "isWhitelisted": is_whitelisted != 0,
             "status": if is_whitelisted != 0 { "Allowed" } else { "Indexed" },
             "productivity": category_productivity(&category),
+            "iconBase64": row.get::<_, Option<String>>(6)?,
         }))
     };
 
@@ -355,7 +356,7 @@ pub fn build_analytics_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
              FROM schedules
              WHERE status != 'break'
              ORDER BY date_stamp DESC, start_time DESC
-             LIMIT 25",
+             LIMIT 500",
         )
         .map_err(|e| format!("prepare sessions: {e}"))?;
     let session_rows = stmt

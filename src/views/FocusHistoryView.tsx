@@ -253,22 +253,22 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 variants={histDropDown}
                 initial="hidden"
                 animate="show"
+                className="dashboard-card"
                 style={{
-                  ...glassStyle,
                   padding: 14,
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
                   position: "relative",
                   overflow: "hidden",
+                  cursor: "pointer",
+                  transition: "all 0.2s ease",
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = "scale(1.02)";
-                  e.currentTarget.style.boxShadow = `0 12px 40px rgba(0,0,0,0.35), 0 0 24px ${card.color}15, inset 0 1px 0 rgba(255,255,255,0.1)`;
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = "scale(1)";
-                  e.currentTarget.style.boxShadow = glassStyle.boxShadow as string;
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
@@ -745,57 +745,44 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                   letterSpacing: "0.08em",
                   margin: 0,
-                  lineHeight: 1.2,
+                  lineHeight: 1,
                 }}
               >
                 FOCUS HISTORY
               </h1>
-              <p style={{ color: "var(--text-muted, #64748b)", fontSize: 11, margin: 0, fontWeight: 500 }}>
+              <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", margin: 0 }}>
                 Track your focus sessions, productivity and deep work progress
               </p>
             </div>
           </div>
         </div>
 
-        {/* Tabs */}
+        {/* Tabs - wrapped in a single horizontal glass card */}
         <div
+          className="sdes-glass"
           style={{
             display: "flex",
-            gap: 0,
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
+            alignItems: "center",
+            gap: 4,
+            padding: "6px 12px",
+            marginBottom: 14,
+            overflowX: "auto",
+            width: "100%",
+            boxSizing: "border-box",
           }}
         >
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab;
-            return (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: "10px 20px",
-                  color: isActive ? "#06b6d4" : "#64748b",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  letterSpacing: "0.06em",
-                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                  cursor: "pointer",
-                  borderBottom: isActive ? "2px solid #06b6d4" : "2px solid transparent",
-                  transition: "all 0.2s ease",
-                  textTransform: "uppercase",
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.color = "#94a3b8";
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.color = "#64748b";
-                }}
-              >
-                {tab}
-              </button>
-            );
-          })}
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`sdes-tab ${activeTab === tab ? "active" : ""}`}
+              style={{
+                textTransform: "uppercase"
+              }}
+            >
+              {tab}
+            </button>
+          ))}
         </div>
 
         {/* Tab Content */}

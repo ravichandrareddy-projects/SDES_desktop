@@ -1,9 +1,10 @@
 use crate::db::{self, DbPool};
 use crate::guardian;
 use axum::{
-    extract::State,
+    extract::{State, ws::{Message, WebSocket, WebSocketUpgrade}},
     http::StatusCode,
     routing::{get, post},
+    response::IntoResponse,
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,11 @@ use tower_http::cors::CorsLayer;
 
 const WEB_ENFORCER_PORT: u16 = 4721;
 const WEB_VIOLATION_DELTA: i32 = 0;
+
+use std::sync::atomic::{AtomicU64, AtomicBool, AtomicUsize, Ordering};
+pub static LAST_EXTENSION_PING: AtomicU64 = AtomicU64::new(0);
+pub static EXTENSION_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static ACTIVE_WEBSOCKETS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone)]
 struct WebEnforcerState {
@@ -55,14 +61,16 @@ const _BLOCKED_DOMAINS: &[&str] = &[
 
 /// Localhost web enforcement — browser extensions / hooks POST URLs here.
 pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
-    tauri::async_runtime::spawn(async move {
-        let state = Arc::new(WebEnforcerState { app, pool });
-        let router = Router::new()
-            .route("/health", get(health))
-            .route("/api/check-url", post(check_url))
-            .layer(CorsLayer::permissive())
-            .with_state(state);
+    let state = Arc::new(WebEnforcerState { app, pool });
+    let router = Router::new()
+        .route("/health", get(health))
+        .route("/api/check-url", post(check_url))
+        .route("/api/extension-heartbeat", post(extension_heartbeat))
+        .route("/api/ws", get(ws_handler))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
 
+    tauri::async_runtime::spawn(async move {
         let addr = format!("127.0.0.1:{WEB_ENFORCER_PORT}");
         let listener = match tokio::net::TcpListener::bind(&addr).await {
             Ok(l) => l,
@@ -81,6 +89,94 @@ pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+#[derive(Debug, Deserialize)]
+struct HeartbeatRequest {
+    active: bool,
+}
+
+async fn extension_heartbeat(
+    Json(body): Json<HeartbeatRequest>,
+) -> &'static str {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    LAST_EXTENSION_PING.store(now, Ordering::SeqCst);
+    EXTENSION_ACTIVE.store(body.active, Ordering::SeqCst);
+    "ok"
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<WebEnforcerState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(socket, state))
+}
+
+struct WebSocketGuard;
+impl WebSocketGuard {
+    fn new() -> Self {
+        ACTIVE_WEBSOCKETS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+impl Drop for WebSocketGuard {
+    fn drop(&mut self) {
+        let prev = ACTIVE_WEBSOCKETS.fetch_sub(1, Ordering::SeqCst);
+        if prev <= 1 {
+            EXTENSION_ACTIVE.store(false, Ordering::SeqCst);
+            LAST_EXTENSION_PING.store(0, Ordering::SeqCst);
+        }
+    }
+}
+
+async fn handle_socket(mut socket: WebSocket, _state: Arc<WebEnforcerState>) {
+    let _guard = WebSocketGuard::new();
+    eprintln!("[SDES Web Enforcer] Browser extension WebSocket connected.");
+    
+    // Initial ping
+    let ping_msg = serde_json::json!({ "type": "ping" }).to_string();
+    if socket.send(Message::Text(ping_msg.into())).await.is_err() {
+        return;
+    }
+    
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    // We tick once immediately, so skip the first tick
+    interval.tick().await;
+
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                let msg = serde_json::json!({ "type": "ping" }).to_string();
+                if socket.send(Message::Text(msg.into())).await.is_err() {
+                    break;
+                }
+            }
+            msg = socket.recv() => {
+                match msg {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                            if val["type"] == "pong" {
+                                let now = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                LAST_EXTENSION_PING.store(now, Ordering::SeqCst);
+                                let active = val["active"].as_bool().unwrap_or(false);
+                                EXTENSION_ACTIVE.store(active, Ordering::SeqCst);
+                            }
+                        }
+                    }
+                    Some(Ok(_)) => {}
+                    _ => break,
+                }
+            }
+        }
+    }
+    
+    eprintln!("[SDES Web Enforcer] Browser extension WebSocket disconnected.");
 }
 
 async fn check_url(
@@ -124,6 +220,13 @@ async fn check_url(
 }
 
 fn evaluate_url(pool: &DbPool, url: &str, title: Option<&str>) -> Result<CheckUrlResponse, String> {
+    // Update heartbeat since the extension is active checking a URL!
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    LAST_EXTENSION_PING.store(now, Ordering::SeqCst);
+
     let conn = pool.get().map_err(|e| e.to_string())?;
     let session = guardian::read_session_public(&conn)?;
 
@@ -189,9 +292,25 @@ fn is_url_permitted(
 ) -> Result<bool, String> {
     let lower = url.to_ascii_lowercase();
 
+    // System-level hardwhitelists (localhost, extensions, standard search homepages / new tabs)
     if lower.starts_with("http://localhost")
         || lower.starts_with("https://localhost")
         || lower.contains("127.0.0.1")
+        || lower == "about:blank"
+        || lower.starts_with("chrome://")
+        || lower.starts_with("edge://")
+        || lower.starts_with("chrome-search://")
+        || lower.starts_with("chrome-extension://")
+        || lower == "https://www.google.com/"
+        || lower == "http://www.google.com/"
+        || lower == "https://google.com/"
+        || lower == "http://google.com/"
+        || lower == "https://www.bing.com/"
+        || lower == "http://www.bing.com/"
+        || lower == "https://bing.com/"
+        || lower == "http://bing.com/"
+        || lower.starts_with("https://ntp.msn.com/")
+        || lower.starts_with("https://www.bing.com/spartan/ntp")
     {
         return Ok(true);
     }
@@ -225,9 +344,9 @@ fn is_url_permitted(
         }
     }
 
-    // If database check encounters an error or is empty, fallback gracefully to true
+    // If database check is empty, block everything else (strict discipline mode)
     if patterns.is_empty() {
-        return Ok(true);
+        return Ok(false);
     }
 
     let host = extract_host(&lower);

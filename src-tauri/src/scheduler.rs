@@ -1,5 +1,5 @@
 use crate::db::DbPool;
-use chrono::Local;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -31,9 +31,7 @@ enum TaskKind {
     General,
 }
 
-fn today_stamp() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
-}
+
 
 
 
@@ -355,20 +353,18 @@ fn delete_block(pool: &DbPool, id: i64) -> Result<(), String> {
 }
 
 pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value>, String> {
-    let date_stamp = today_stamp();
     let conn = pool.get().map_err(|e| e.to_string())?;
 
     let mut stmt = conn
         .prepare(
             "SELECT id, task_name, start_time, end_time, date_stamp, status
              FROM schedules
-             WHERE date_stamp = ?1
              ORDER BY start_time ASC",
         )
         .map_err(|e| format!("prepare schedule query: {e}"))?;
 
     let block_rows = stmt
-        .query_map([date_stamp.clone()], |row| {
+        .query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,

@@ -437,21 +437,23 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
   const dynamicKpiCards = useMemo(() => {
     if (isDemoMode) {
       return [
-        { value: "142", label: "Total Applications", sub: "Installed", trend: "↑ 8 new this week", icon: Grid3X3, color: "#3b82f6" },
-        { value: "18", label: "Active Applications", sub: "Running now", trend: "↑ 3 more than yesterday", icon: Activity, color: "#2dd4bf" },
-        { value: "7h 33m", label: "Focus Time (Today)", sub: "In productive apps", trend: "↑ 18% from yesterday", icon: Clock, color: "#38bdf8" },
-        { value: "24", label: "Distractions Blocked", sub: "Applications", trend: "↑ 25% from yesterday", icon: Shield, color: "#a855f7" },
-        { value: "86%", label: "Productivity Score", sub: "Excellent", trend: "↑ 11% from yesterday", icon: Star, color: "#22c55e" },
+        { value: "256", label: "Total Software", sub: "Installed", trend: "Registry & Store", icon: Grid3X3, color: "#3b82f6" },
+        { value: "198", label: "Win32 Executables", sub: "Standard .exe files", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" },
+        { value: "58", label: "Windows UWP Apps", sub: "Windows Store packages", trend: "Modern platform", icon: Globe, color: "#a855f7" },
+        { value: "18", label: "Active Applications", sub: "Running now", trend: "Currently monitored", icon: Activity, color: "#2dd4bf" },
+        { value: "24", label: "Distractions Blocked", sub: "Focus session violations", trend: "Enforced", icon: Shield, color: "#ef4444" },
       ];
     }
     const totalApps = apps.length;
-    const activeCount = apps.filter(a => a.status === "active").length;
+    const uwpCount = apps.filter(a => (a.category || "").toLowerCase() === "uwp").length;
+    const win32Count = totalApps - uwpCount;
+    const activeCount = apps.filter(a => a.status === "active" || a.status === "Allowed").length;
     return [
-      { value: String(totalApps), label: "Total Applications", sub: "Installed", trend: "", icon: Grid3X3, color: "#3b82f6" },
-      { value: String(activeCount), label: "Active Applications", sub: "Running now", trend: "", icon: Activity, color: "#2dd4bf" },
-      { value: "0h 0m", label: "Focus Time (Today)", sub: "In productive apps", trend: "", icon: Clock, color: "#38bdf8" },
-      { value: "0", label: "Distractions Blocked", sub: "Applications", trend: "", icon: Shield, color: "#a855f7" },
-      { value: "0%", label: "Productivity Score", sub: "Calculating...", trend: "", icon: Star, color: "#22c55e" },
+      { value: String(totalApps), label: "Total Software", sub: "Installed", trend: "Registry & Store", icon: Grid3X3, color: "#3b82f6" },
+      { value: String(win32Count), label: "Win32 Executables", sub: "Standard .exe files", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" },
+      { value: String(uwpCount), label: "Windows UWP Apps", sub: "Windows Store packages", trend: "Modern platform", icon: Globe, color: "#a855f7" },
+      { value: String(activeCount), label: "Active Applications", sub: "Running now", trend: "Currently monitored", icon: Activity, color: "#2dd4bf" },
+      { value: "0", label: "Distractions Blocked", sub: "Focus session violations", trend: "Enforced", icon: Shield, color: "#ef4444" },
     ];
   }, [apps, isDemoMode]);
 
@@ -531,7 +533,12 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       </div>
 
       {/* ── Tabs (System design styling) ── */}
-      <div className="flex gap-2 p-1 bg-white/5 border border-white/5 rounded-xl self-start">
+      <div 
+        className="sdes-glass flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin self-start" 
+        style={{ 
+          padding: "6px 12px", 
+        }}
+      >
         {tabs.map((tab) => (
           <button
             key={tab}
@@ -774,8 +781,8 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                       const AppIcon = app.icon as any;
                       return (
                         <div key={idx} className="flex items-center gap-3">
-                          {app.iconUrl ? (
-                            <img src={app.iconUrl} alt={app.name} className="w-4 h-4 object-contain shrink-0" />
+                          {(app as any).iconUrl ? (
+                            <img src={(app as any).iconUrl} alt={app.name} className="w-4 h-4 object-contain shrink-0" />
                           ) : (
                             <div className="w-4 h-4 flex items-center justify-center shrink-0">
                               <AppIcon size={14} className="text-cyan-400" />
@@ -917,9 +924,13 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                             {/* App details */}
                             <td style={{ padding: "8px 12px" }}>
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="w-8 h-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-                                  <AppIcon size={14} className="text-slate-400" />
-                                </div>
+                                {app.iconUrl ? (
+                                  <img src={app.iconUrl} alt={app.name} className="w-8 h-8 object-contain shrink-0" />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+                                    <AppIcon size={14} className="text-slate-400" />
+                                  </div>
+                                )}
                                 <div className="min-w-0">
                                   <div className="text-slate-200 text-sm font-semibold truncate">{app.name}</div>
                                   <div className="text-[10px] text-slate-500 truncate">{app.exeName}</div>
