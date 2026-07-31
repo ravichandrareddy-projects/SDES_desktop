@@ -393,11 +393,33 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
 
         let resources: Vec<serde_json::Value> = resource_stmt
             .query_map([id], |row| {
+                let resource_type: String = row.get(2)?;
+                let resource_value: String = row.get(3)?;
+                
+                let path_label = std::path::Path::new(&resource_value)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&resource_value);
+
+                let label = match resource_type.as_str() {
+                    "ide" | "pdf_viewer" | "toolchain" => path_label.to_string(),
+                    "documentation" => "Documentation".to_string(),
+                    "learning_domain" => resource_value.replace('-', " "),
+                    "book_folder" | "documentation_folder" => std::path::Path::new(&resource_value)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Study Materials")
+                        .to_string(),
+                    _ => path_label.to_string(),
+                };
+
                 Ok(serde_json::json!({
                     "id": row.get::<_, i64>(0)?,
                     "scheduleId": row.get::<_, i64>(1)?,
-                    "resourceType": row.get::<_, String>(2)?,
-                    "resourceValue": row.get::<_, String>(3)?,
+                    "resourceType": resource_type,
+                    "resourceValue": resource_value,
+                    "label": label,
+                    "sub": resource_value,
                 }))
             })
             .map_err(|e| format!("query resources: {e}"))?

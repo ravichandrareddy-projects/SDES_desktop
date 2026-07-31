@@ -129,7 +129,12 @@ fn check_browser_extension() -> bool {
 }
 
 fn get_system_monitor() -> &'static Mutex<System> {
-    SYSTEM_MONITOR.get_or_init(|| Mutex::new(System::new()))
+    SYSTEM_MONITOR.get_or_init(|| {
+        Mutex::new(System::new_with_specifics(
+            sysinfo::RefreshKind::nothing()
+                .with_processes(sysinfo::ProcessRefreshKind::everything())
+        ))
+    })
 }
 
 fn enforcement_lock() -> &'static Mutex<()> {
@@ -151,9 +156,11 @@ pub fn spawn_guardian_loop(app: AppHandle, _db_path: PathBuf, pool: DbPool) {
         tokio::time::sleep(Duration::from_secs(2)).await;
         loop {
             if !GUARDIAN_LOOP_ACTIVE.load(Ordering::Relaxed) {
+                // If explicitly told to stop entirely, break.
                 break;
             }
             if GUARDIAN_GENERATION.load(Ordering::SeqCst) != next_gen {
+                // If a new generation was spawned, this old loop should die.
                 break;
             }
             touch_guardian_heartbeat();
@@ -204,8 +211,9 @@ pub fn restart_guardian_if_stale(app: AppHandle, _db_path: PathBuf, pool: DbPool
         return false;
     }
     println!("[SDES Guardian] Stale heartbeat detected. Restarting guardian loop...");
-    let _ = GUARDIAN_GENERATION.fetch_add(1, Ordering::SeqCst);
-    GUARDIAN_LOOP_ACTIVE.store(false, Ordering::SeqCst);
+    // We do NOT set GUARDIAN_LOOP_ACTIVE to false here, because it would create a race
+    // with the immediate call to spawn_guardian_loop which sets it to true.
+    // The generation counter alone will kill the old thread.
     spawn_guardian_loop(app, _db_path, pool);
     true
 }

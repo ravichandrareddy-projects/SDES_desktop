@@ -14,7 +14,7 @@ import { useAnimations } from "../context/AnimationContext";
 import {
   openWorkspaceResources, getLatestWorkspaceSnapshot, resumeWorkspace,
   resumePreviousTask, startFocusSession, stopFocusSession, completeScheduleBlock,
-  launchResource,
+  launchResource, checkMobileConnection,
   type DashboardResourceItem,
 } from "../lib/tauriApi";
 
@@ -182,13 +182,24 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         await stopFocusSession();
         flash("Focus session paused");
       } else {
+        // ── Strict Mobile Gate ─────────────────────────────────────────
+        const mobileOk = await checkMobileConnection();
+        if (!mobileOk) {
+          flash("⚠️ Mobile app not connected — open the SDES app on your phone and pair it first.");
+          return;
+        }
         await startFocusSession(current?.scheduleId ?? undefined);
         flash("Focus session started — enforcement active");
       }
       setIsPlaying(!isPlaying);
       await refresh();
     } catch (e) {
-      flash(`Error: ${e}`);
+      const msg = String(e);
+      if (msg.includes("STRICT_MOBILE_REQUIRED")) {
+        flash("⚠️ Mobile app not connected — open the SDES app on your phone and pair it first.");
+      } else {
+        flash(`Error: ${e}`);
+      }
     }
   };
 
@@ -285,9 +296,11 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", overflow: "hidden", justifyContent: "space-between" }}>
       {actionMsg && (
         <div style={{
+          position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 100,
           padding: "8px 16px", borderRadius: 10,
           background: "rgba(6,182,212,0.1)", border: "1px solid rgba(6,182,212,0.3)",
           color: "#06b6d4", fontSize: 12, fontWeight: 600,
+          backdropFilter: "blur(4px)",
           animation: "fade-in-up 0.3s ease",
         }}>
           {actionMsg}

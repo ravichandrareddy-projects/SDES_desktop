@@ -126,5 +126,5 @@ export async function fetchHealthPollSettings(): Promise<HealthPollSettings> {
 }
 
 export async function saveHealthPollInterval(intervalMinutes: number): Promise<HealthPollSettings> {
-  return invoke<HealthPollSettings>("set_health_poll_interval", { interval_minutes: intervalMinutes });
+  return invoke<HealthPollSettings>("set_health_poll_interval", { intervalMinutes });
 }

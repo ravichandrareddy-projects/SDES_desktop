@@ -35,7 +35,7 @@ function TextSection({ badge, badgeColor, title, accentWord, accentColor, paragr
 
   return (
     <section id={id} style={{
-      position: 'relative', minHeight: '100vh', width: '100%',
+      position: 'relative', minHeight: '100svh', width: '100%',
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       padding: '120px 6vw', background: 'transparent',
     }}>
@@ -152,8 +152,8 @@ function Home() {
           gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
           gap: '24px', maxWidth: '1280px', width: '100%', marginBottom: '80px',
         }}>
-          <DownloadCard title="Windows 10 / 11" subtitle="Full desktop enforcement agent for maximum focus and system-level lockdown." status="AVAILABLE" icon={Monitor} accentColor={CYAN} buttonText="Download Desktop App" />
-          <DownloadCard title="Browser Extension" subtitle="Cross-browser web enforcer. Blocks procrastination sites with zero lag." status="AVAILABLE" icon={Globe} accentColor={PINK} buttonText="Get Web Enforcer" />
+          <DownloadCard title="Windows 10 / 11" subtitle="Full desktop enforcement agent for maximum focus and system-level lockdown." status="AVAILABLE" icon={Monitor} accentColor={CYAN} buttonText="Download Desktop App" downloadUrl="/SDES_V3_Setup.exe" />
+          <DownloadCard title="Browser Extension" subtitle="Cross-browser web enforcer. Blocks procrastination sites with zero lag." status="AVAILABLE" icon={Globe} accentColor={PINK} buttonText="Get Web Enforcer" downloadUrl="/sdes-browser-extension.zip" />
           <DownloadCard title="macOS" subtitle="Mac enforcement agent with kernel-level web traffic monitoring." status="COMING SOON" icon={Apple} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
           <DownloadCard title="Linux" subtitle="Linux enforcement agent built for productivity and development environments." status="COMING SOON" icon={Terminal} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
           <DownloadCard title="Mobile Companion" subtitle="Android & iOS mission sync. Never lose your focus stack on the go." status="COMING SOON" icon={Smartphone} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
@@ -177,7 +177,7 @@ function AppContent() {
   return (
     <main style={{
       background: 'transparent',
-      minHeight: '100vh', position: 'relative', overflowX: 'hidden',
+      minHeight: '100svh', position: 'relative', overflowX: 'hidden',
     }}>
       <Navbar />
       <GlobalBackground />

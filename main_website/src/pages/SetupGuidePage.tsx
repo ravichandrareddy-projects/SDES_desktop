@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useTheme } from '../context/ThemeContext';
 import GlobalBackground from '../components/GlobalBackground';
 import Navbar from '../components/Navbar';
+import { Download } from 'lucide-react';
 
 interface Step {
   num: string;
@@ -11,48 +12,56 @@ interface Step {
   detail: string;
   badge: string;
   color: string;
+  extraList?: string[];
 }
 
 const steps: Step[] = [
   {
     num: '01',
-    title: 'Download SDES',
+    title: 'Download SDES Packages',
     badge: 'Acquisition',
     color: '#00f0ff',
-    desc: 'Get the SDES enforcement agent for your platform.',
-    detail: 'Visit the download section and choose your platform — Windows 10/11 desktop agent or the Browser Extension for web enforcement. Both are standalone and install without dependencies.',
+    desc: 'Get the desktop app installer and web enforcer extension ZIP.',
+    detail: 'Visit the download section on our homepage. Download SDES_V3_Setup.exe for system-level lockdown and sdes-browser-extension.zip for web blocking across Chrome, Edge, and Brave.',
   },
   {
     num: '02',
-    title: 'Run the Installer',
+    title: 'Run Desktop Installer',
     badge: 'Installation',
     color: '#a5b4fc',
-    desc: 'Run as Administrator for full system-level access.',
-    detail: 'Double-click the installer executable. When prompted, click "Run as Administrator" — this is required for SDES to access system-level enforcement capabilities including process management and network filtering.',
+    desc: 'Run as Administrator for full kernel & process level access.',
+    detail: 'Double-click SDES_V3_Setup.exe. When Windows UAC prompts, select "Run as Administrator". This allows the Rust core backend to monitor forbidden process trees and enforce host file/DNS filtering.',
   },
   {
     num: '03',
-    title: 'Configure Your Mission',
-    badge: 'Configuration',
-    color: '#00f0ff',
-    desc: 'Set your study schedule, blocked apps, and focus goals.',
-    detail: 'Open SDES Dashboard. Create your first Study Session — set the duration, select apps and websites to block, and define your goal for this session. You can save session templates for reuse.',
+    title: 'Install & Retain Chrome Extension',
+    badge: 'Web Enforcement',
+    color: '#ff0055',
+    desc: 'Load the extension unpacked into Chrome/Edge and keep it active.',
+    detail: 'Follow these exact steps to load and keep your browser extension active without Chrome removing it:',
+    extraList: [
+      '1. Extract sdes-browser-extension.zip into a permanent folder (e.g., C:\\SDES_Extension or C:\\Program Files\\SDES\\Extension). Do NOT leave it in temporary Download folders.',
+      '2. Open Google Chrome (or Edge/Brave/Opera) and type chrome://extensions/ in the URL bar.',
+      '3. Toggle Developer Mode ON in the top-right corner.',
+      '4. Click Load Unpacked at the top-left and pick your extracted sdes-browser-extension folder.',
+      '5. Pin the extension to your toolbar. Keep the extracted folder intact so Chrome retains the extension across reboots.',
+    ],
   },
   {
     num: '04',
-    title: 'Activate Strict Mode',
-    badge: 'Activation',
-    color: '#ff0055',
-    desc: 'Press Enforce. The system takes over.',
-    detail: 'Click "Start Enforcement". SDES immediately activates all configured rules. Blocked apps are terminated. Restricted websites return access-denied. Your focus session has begun. The timer runs until you complete it.',
+    title: 'Mobile Companion Strict Pairing',
+    badge: 'Hardware Sync',
+    color: '#00FF41',
+    desc: 'Pair your Android app via live QR Code for strict heartbeat checks.',
+    detail: 'Click the "Mobile Link" indicator in the Desktop Guardian sidebar to display your local pairing QR code. Scan it with the SDES Android app. Focus sessions will strictly enforce that your mobile phone stays connected and alive.',
   },
   {
     num: '05',
-    title: 'Install Browser Extension',
-    badge: 'Web Enforcement',
-    color: '#00FF41',
-    desc: 'Add the Browser Enforcer for full web coverage.',
-    detail: 'Install the SDES Browser Extension from the extension store (Chrome/Edge/Firefox). Link it to your desktop agent using the pairing code shown in the dashboard. All web blocking rules sync automatically.',
+    title: 'Activate EGO & Focus Engine',
+    badge: 'Lockdown',
+    color: '#ff0055',
+    desc: 'Press Enforce. The system takes over.',
+    detail: 'Click "Start Enforcement". SDES immediately activates all configured rules. Blocked apps are killed in under 50ms, restricted sites are redirected to the Cyberpunk warning canvas, and mobile heartbeats monitor total focus.',
   },
 ];
 
@@ -68,13 +77,13 @@ export default function SetupGuidePage() {
     <div style={{
       background: 'transparent',
       color: isDark ? '#ffffff' : '#1e293b',
-      minHeight: '100vh',
+      minHeight: '100svh',
       fontFamily: "'Inter', system-ui, sans-serif",
     }}>
       <Navbar />
       <GlobalBackground />
 
-      <main style={{ paddingTop: '120px', paddingBottom: '120px', maxWidth: '900px', margin: '0 auto', padding: '120px 40px' }}>
+      <main style={{ paddingTop: '120px', paddingBottom: '120px', maxWidth: '960px', margin: '0 auto', padding: '120px 40px' }}>
 
         {/* Header */}
         <motion.div
@@ -91,7 +100,7 @@ export default function SetupGuidePage() {
             fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase' as const,
           }}>
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: accent, boxShadow: `0 0 8px ${accent}` }} />
-            Setup Guide
+            Integration & Setup Guide
           </div>
 
           <h1 style={{
@@ -99,16 +108,73 @@ export default function SetupGuidePage() {
             fontSize: 'clamp(2.5rem, 5vw, 4rem)', letterSpacing: '-0.02em',
             lineHeight: 1.1, color: headingColor, marginBottom: '20px',
           }}>
-            Get SDES Running{' '}
-            <span style={{ color: accent }}>In 5 Steps</span>
+            Complete SDES Setup &{' '}
+            <span style={{ color: accent }}>Chrome Rules</span>
           </h1>
 
           <p style={{
             color: textColor, fontSize: '1.1rem', lineHeight: 1.7,
-            maxWidth: '580px', margin: '0 auto',
+            maxWidth: '640px', margin: '0 auto',
           }}>
-            From download to full enforcement mode — this guide walks you through every step of setting up SDES on your device.
+            Step-by-step instructions to install the Windows Desktop Agent, load & keep the Chrome Web Enforcer, and sync your Mobile Companion.
           </p>
+        </motion.div>
+
+        {/* Quick Links Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.1 }}
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: '20px',
+            marginBottom: '60px',
+          }}
+        >
+          <a
+            href="/SDES_V3_Setup.exe"
+            download
+            style={{
+              padding: '24px', borderRadius: '16px',
+              background: isDark ? 'rgba(0, 240, 255, 0.05)' : 'rgba(99, 102, 241, 0.05)',
+              border: isDark ? '1px solid rgba(0, 240, 255, 0.2)' : '1px solid rgba(99, 102, 241, 0.2)',
+              textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '16px',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            <Download color="#00f0ff" size={28} />
+            <div>
+              <div style={{ fontWeight: 800, color: headingColor, fontSize: '16px', fontFamily: "'Outfit', sans-serif" }}>
+                Download Desktop Agent (.exe)
+              </div>
+              <div style={{ fontSize: '13px', color: textColor, marginTop: '2px' }}>
+                Windows 10 / 11 Installer
+              </div>
+            </div>
+          </a>
+
+          <a
+            href="/sdes-browser-extension.zip"
+            download
+            style={{
+              padding: '24px', borderRadius: '16px',
+              background: isDark ? 'rgba(255, 0, 85, 0.05)' : 'rgba(236, 72, 153, 0.05)',
+              border: isDark ? '1px solid rgba(255, 0, 85, 0.2)' : '1px solid rgba(236, 72, 153, 0.2)',
+              textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '16px',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            <Download color="#ff0055" size={28} />
+            <div>
+              <div style={{ fontWeight: 800, color: headingColor, fontSize: '16px', fontFamily: "'Outfit', sans-serif" }}>
+                Download Extension (.zip)
+              </div>
+              <div style={{ fontSize: '13px', color: textColor, marginTop: '2px' }}>
+                Chromium Unpacked Package
+              </div>
+            </div>
+          </a>
         </motion.div>
 
         {/* Steps Timeline */}
@@ -196,9 +262,28 @@ export default function SetupGuidePage() {
                   <p style={{
                     color: textColor, lineHeight: '1.75',
                     fontSize: '15px', fontFamily: "'Inter', sans-serif",
+                    marginBottom: step.extraList ? '16px' : '0',
                   }}>
                     {step.detail}
                   </p>
+
+                  {step.extraList && (
+                    <div style={{
+                      display: 'flex', flexDirection: 'column', gap: '10px',
+                      padding: '16px 20px', borderRadius: '12px',
+                      background: isDark ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.03)',
+                      border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.06)',
+                    }}>
+                      {step.extraList.map((item, i) => (
+                        <div key={i} style={{
+                          fontSize: '13px', fontFamily: "'JetBrains Mono', monospace",
+                          color: isDark ? '#e2e8f0' : '#1e293b', lineHeight: '1.6'
+                        }}>
+                          {item}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </motion.div>
             ))}
@@ -217,27 +302,48 @@ export default function SetupGuidePage() {
             color: textColor, fontSize: '16px', marginBottom: '28px',
             fontFamily: "'Inter', sans-serif",
           }}>
-            Ready to enforce your goals?
+            Ready to enforce your goals with SDES V3?
           </p>
-          <a
-            href="#"
-            onClick={e => e.preventDefault()}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '10px',
-              padding: '16px 40px', borderRadius: '14px',
-              background: isDark
-                ? 'linear-gradient(135deg, rgba(0,240,255,0.2), rgba(0,240,255,0.06))'
-                : 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(99,102,241,0.07))',
-              border: isDark ? '1px solid rgba(0,240,255,0.4)' : '1px solid rgba(99,102,241,0.4)',
-              color: isDark ? '#ffffff' : '#1e1b4b',
-              fontFamily: "'Inter', sans-serif",
-              fontWeight: 700, fontSize: '16px',
-              textDecoration: 'none',
-              transition: 'all 0.3s',
-            }}
-          >
-            ⬇ Download SDES Now
-          </a>
+          <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <a
+              href="/SDES_V3_Setup.exe"
+              download
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '10px',
+                padding: '16px 32px', borderRadius: '14px',
+                background: isDark
+                  ? 'linear-gradient(135deg, rgba(0,240,255,0.2), rgba(0,240,255,0.06))'
+                  : 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(99,102,241,0.07))',
+                border: isDark ? '1px solid rgba(0,240,255,0.4)' : '1px solid rgba(99,102,241,0.4)',
+                color: isDark ? '#ffffff' : '#1e1b4b',
+                fontFamily: "'Inter', sans-serif",
+                fontWeight: 700, fontSize: '15px',
+                textDecoration: 'none',
+                transition: 'all 0.3s',
+              }}
+            >
+              ⬇ Download Desktop App
+            </a>
+            <a
+              href="/sdes-browser-extension.zip"
+              download
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '10px',
+                padding: '16px 32px', borderRadius: '14px',
+                background: isDark
+                  ? 'linear-gradient(135deg, rgba(255,0,85,0.2), rgba(255,0,85,0.06))'
+                  : 'linear-gradient(135deg, rgba(236,72,153,0.2), rgba(236,72,153,0.07))',
+                border: isDark ? '1px solid rgba(255,0,85,0.4)' : '1px solid rgba(236,72,153,0.4)',
+                color: isDark ? '#ffffff' : '#831843',
+                fontFamily: "'Inter', sans-serif",
+                fontWeight: 700, fontSize: '15px',
+                textDecoration: 'none',
+                transition: 'all 0.3s',
+              }}
+            >
+              ⬇ Download Web Extension ZIP
+            </a>
+          </div>
         </motion.div>
       </main>
     </div>

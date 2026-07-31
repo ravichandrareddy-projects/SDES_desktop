@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Settings,
   ChevronDown,
@@ -15,9 +15,11 @@ import {
   X,
   Coffee,
   UserCheck,
-  RotateCcw
+  RotateCcw,
+  Smartphone,
 } from "lucide-react";
-import { getSystemSettings } from "../lib/tauriApi";
+import { getSystemSettings, checkMobileConnection } from "../lib/tauriApi";
+import MobilePairingModal from "../components/MobilePairingModal";
 
 /* ─────────────────────────────────────────
    GLASS PANEL
@@ -89,6 +91,8 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
   const [timeStr, setTimeStr] = useState("08:00:00");
   const [dateStr, setDateStr] = useState("26 May 2026");
   const [username, setUsername] = useState("");
+  const [mobileConnected, setMobileConnected] = useState(false);
+  const [showPairingModal, setShowPairingModal] = useState(false);
 
   useEffect(() => {
     const loadUser = async () => {
@@ -118,6 +122,22 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // ── Poll mobile connection every 5 seconds ──────────────────────────────
+  const pollMobile = useCallback(async () => {
+    try {
+      const connected = await checkMobileConnection();
+      setMobileConnected(connected);
+    } catch {
+      setMobileConnected(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    pollMobile();
+    const id = setInterval(pollMobile, 5000);
+    return () => clearInterval(id);
+  }, [pollMobile]);
 
   const navItems = [
     { icon: LayoutDashboard, label: "Dashboard" },
@@ -456,7 +476,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
 
             {/* Bottom Guardian widget */}
             <div className="px-2 mt-4 pt-3 border-t border-white/5">
-              <Glass className="p-3 bg-cyan-950/10 hover:border-cyan-500/20 transition-all duration-300">
+              <div className="p-3 bg-cyan-950/10 hover:border-cyan-500/20 transition-all duration-300 rounded-lg border border-white/5">
                 <div className="flex items-center gap-2">
                   <Shield size={14} className="text-cyan-400" />
                   <div>
@@ -464,14 +484,68 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
                       GUARDIAN SHELL
                     </h4>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <PulseDot color="#22c55e" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       <span className="text-[9px] text-emerald-400 font-bold tracking-wider font-mono">
                         ACTIVE & SHIELDED
                       </span>
                     </div>
                   </div>
                 </div>
-              </Glass>
+              </div>
+
+              {/* Mobile Companion Status */}
+              <button
+                onClick={() => setShowPairingModal(true)}
+                title={mobileConnected ? "Mobile app connected — click to view QR" : "Mobile app disconnected — click to pair"}
+                className="w-full mt-2 transition-all duration-300"
+                style={{
+                  padding: "8px 10px", borderRadius: 10,
+                  background: mobileConnected
+                    ? "rgba(34,197,94,0.06)"
+                    : "rgba(239,68,68,0.06)",
+                  border: `1px solid ${mobileConnected ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"}`,
+                  display: "flex", alignItems: "center", gap: 8,
+                  cursor: "pointer",
+                }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.boxShadow = mobileConnected
+                    ? "0 0 16px rgba(34,197,94,0.15)"
+                    : "0 0 16px rgba(239,68,68,0.15)";
+                }}
+                onMouseLeave={e => { e.currentTarget.style.boxShadow = "none"; }}
+              >
+                <Smartphone
+                  size={13}
+                  color={mobileConnected ? "#22c55e" : "#ef4444"}
+                />
+                <div style={{ flex: 1, textAlign: "left" }}>
+                  <div style={{
+                    fontSize: 9, fontWeight: 800, letterSpacing: "0.1em",
+                    color: mobileConnected ? "#22c55e" : "#ef4444",
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  }}>
+                    MOBILE LINK
+                  </div>
+                  <div style={{ fontSize: 8, color: mobileConnected ? "#86efac" : "#fca5a5", marginTop: 1 }}>
+                    {mobileConnected ? "Connected — Protected" : "Tap to Pair"}
+                  </div>
+                </div>
+                {/* Live status dot */}
+                <span style={{ position: "relative", display: "inline-flex", width: 8, height: 8 }}>
+                  {mobileConnected && (
+                    <span style={{
+                      position: "absolute", inset: 0, borderRadius: "50%",
+                      background: "#22c55e", opacity: 0.5,
+                      animation: "ping 1.4s cubic-bezier(0,0,0.2,1) infinite",
+                    }} />
+                  )}
+                  <span style={{
+                    display: "inline-flex", width: 8, height: 8, borderRadius: "50%",
+                    background: mobileConnected ? "#22c55e" : "#ef4444",
+                    boxShadow: `0 0 6px ${mobileConnected ? "#22c55e" : "#ef4444"}`,
+                  }} />
+                </span>
+              </button>
 
               <button
                 onClick={() => {
@@ -514,6 +588,11 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
         </div>
 
       </div>
+
+      {/* Mobile Pairing Modal */}
+      {showPairingModal && (
+        <MobilePairingModal onClose={() => setShowPairingModal(false)} />
+      )}
     </>
   );
 }

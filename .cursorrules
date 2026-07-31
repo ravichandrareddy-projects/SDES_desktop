@@ -4,6 +4,7 @@ This is SDES V3 (Strict Discipline Enforcement System), an AI-driven productivit
 - **Backend Stack:** Tauri v2, Rust.
 - **Database:** Local SQLite via `rusqlite` crate.
 - **Target OS:** Windows 10/11 native APIs.
+- **Web Extension Stack:** Chrome Manifest V3 (Unpacked / Zipped distribution).
 
 # RUST & TAURI BACKEND RULES
 1. **Architecture:** All backend logic lives in `src-tauri/src/`. Never write Node.js or Python backend code; this is strictly a Rust application.
@@ -11,14 +12,32 @@ This is SDES V3 (Strict Discipline Enforcement System), an AI-driven productivit
 3. **OS Interaction (Phase 2):** Use the `winreg` crate to read Windows Registries and the `sysinfo` crate for process monitoring. Do not use generic cross-platform fallbacks if a native Windows API exists.
 4. **IPC Commands:** Every backend action must be wrapped in a `#[tauri::command]` so the React frontend can call it asynchronously. Always return `Result<T, String>` for error handling across the bridge.
 5. **No Placeholders:** Write complete, production-ready Rust code. Do not leave "TODO" comments for critical system discovery logic.
+6. **Local Web Enforcement Server:** Embedded HTTP server running at `http://127.0.0.1:4721` to handle real-time URL check queries from the Browser Extension.
+
+# STRICT MOBILE PAIRING & ENFORCEMENT RULES
+1. **Heartbeat Requirement:** A focus session on the PC CANNOT be initiated unless the Mobile Companion App is actively pinging the desktop backend (heartbeat timestamp within 15s).
+2. **Dynamic Pairing:** The desktop app generates a local IP QR Code (`getLocalIp`) in the sidebar pairing modal for instant pairing with the Android app.
+
+# BROWSER EXTENSION & CHROME/EXTENSIONS RULES
+1. **Extension Package & Hosting:** 
+   - Pre-packaged ZIP exists at `sdes-browser-extension.zip` and is hosted directly at `main_website/public/sdes-browser-extension.zip`.
+2. **Chrome/Extensions Installation & Persistence:**
+   - **Step 1:** Download `sdes-browser-extension.zip`.
+   - **Step 2:** Extract the ZIP into a **permanent directory** (e.g. `C:\SDES_Extension` or `C:\Program Files\SDES\Extension`). Never extract into temporary download folders that get cleared.
+   - **Step 3:** Open `chrome://extensions/` in Chrome/Edge/Brave.
+   - **Step 4:** Enable **Developer mode** (toggle in top-right).
+   - **Step 5:** Click **Load unpacked** (top-left) and select the extracted folder.
+   - **Step 6:** Pin the extension to the browser toolbar.
+3. **Keeping Extension Active in Chrome:**
+   - Chrome requires the extracted source folder to remain intact on disk. Deleting or moving the extracted folder breaks the loaded extension.
+   - Do NOT disable Developer Mode in `chrome://extensions/` as unpacked extensions require Developer Mode to remain active.
 
 # FRONTEND RULES
-1. The UI is already built. Focus purely on connecting the frontend `invoke()` calls to the Rust backend.
+1. The UI is built using React + TypeScript. Connect frontend `invoke()` calls to the Rust backend.
 2. **No dummy data:** All cards, stats, and lists must load from Tauri `invoke()` commands. Use empty states when the database has no rows — never hardcode fake metrics.
-3. **All buttons must be active:** Every visible button, tab, and control must have a working `onClick` handler wired to a real backend action or navigation. Do not leave decorative-only buttons or `disabled` states unless the action is genuinely unavailable (e.g. no active session).
-4. **Polling intervals (canonical — do not change without explicit user request):**
+3. **All buttons must be active:** Every visible button, tab, and control must have a working `onClick` handler wired to a real backend action or navigation.
+4. **Polling intervals (canonical):**
    - Dashboard summary / schedule telemetry: **5 minutes** (`TELEMETRY_POLL_MS` in `src/lib/constants.ts`)
    - PC health (`cmd_get_current_system_health`): **20 minutes** (`HEALTH_POLL_MS`)
    - Enforcement log violations: **1 minute** (`VIOLATIONS_POLL_MS`)
-5. **Shared API layer:** Put all `invoke()` wrappers in `src/lib/tauriApi.ts` (or `dashboard.ts`). Reuse hooks from `src/hooks/` across screens — do not duplicate fetch logic per view.
-6. **Run target:** Real data requires `npm run tauri dev`. Browser-only `npm run dev` shows a Tauri-required notice, not mock data.
+5. **Shared API layer:** Put all `invoke()` wrappers in `src/lib/tauriApi.ts`.

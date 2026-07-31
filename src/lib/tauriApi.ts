@@ -111,7 +111,7 @@ export async function getLatestWorkspaceSnapshot(): Promise<{
 }
 
 export async function resumeWorkspace(snapshotId: string): Promise<void> {
-  return invoke("cmd_resume_workspace", { snapshot_id: snapshotId });
+  return invoke("cmd_resume_workspace", { snapshotId });
 }
 
 export async function captureWorkspace(): Promise<string> {
@@ -128,7 +128,7 @@ export async function generateSchedule(
     goals,
     hours,
     subjects: subjects ?? null,
-    break_minutes: breakMinutes ?? null,
+    breakMinutes: breakMinutes ?? null,
   });
 }
 
@@ -137,7 +137,7 @@ export async function saveScheduleBlock(block: ScheduleBlockPayload) {
 }
 
 export async function toggleAppWhitelist(appId: number, whitelisted: boolean) {
-  return invoke("set_app_whitelist", { app_id: appId, whitelisted });
+  return invoke("set_app_whitelist", { appId, whitelisted });
 }
 
 export async function openResourcePath(path: string) {
@@ -173,7 +173,7 @@ export async function updateAppCategory(
   category: string,
   isWhitelisted: boolean,
 ): Promise<void> {
-  return invoke("update_app_category", { exe_name: exeName, category, is_whitelisted: isWhitelisted });
+  return invoke("update_app_category", { exeName, category, isWhitelisted });
 }
 
 export async function updateSystemSetting(key: string, value: string): Promise<void> {
@@ -375,4 +375,23 @@ export async function launchResource(
   return invoke("launch_resource", { resourceType, resourceValue });
 }
 
+/* ── Mobile Companion Connection ── */
 
+/**
+ * Returns true if the Android companion app has pinged this PC
+ * within the last 15 seconds.
+ */
+export async function checkMobileConnection(): Promise<boolean> {
+  if (typeof window !== "undefined" && window.localStorage?.getItem("MOCK_MOBILE_CONNECTED") === "true") {
+    return true;
+  }
+  return invoke<boolean>("is_mobile_connected");
+}
+
+/**
+ * Returns the PC's local network IP address (e.g. "192.168.1.42").
+ * Used to generate the QR code for mobile pairing.
+ */
+export async function getLocalIp(): Promise<string> {
+  return invoke<string>("get_local_ip");
+}

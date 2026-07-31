@@ -10,6 +10,7 @@ interface DownloadCardProps {
   accentColor: string;
   buttonText: string;
   disabled?: boolean;
+  downloadUrl?: string;
 }
 
 export default function DownloadCard({
@@ -20,10 +21,49 @@ export default function DownloadCard({
   accentColor,
   buttonText,
   disabled = false,
+  downloadUrl,
 }: DownloadCardProps) {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const isAvailable = status === 'AVAILABLE';
+  const isAvailable = status === 'AVAILABLE' && !disabled;
+
+  const renderButton = () => (
+    <button
+      style={{
+        width: '100%',
+        padding: '13px 20px',
+        borderRadius: '10px',
+        fontFamily: "'Inter', sans-serif",
+        fontWeight: 700,
+        fontSize: '14px',
+        letterSpacing: '0.02em',
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        background: isDark ? '#ffffff' : '#0f172a',
+        color: isDark ? '#000000' : '#ffffff',
+        border: 'none',
+        boxShadow: isDark
+          ? '0 0 20px rgba(255,255,255,0.1)'
+          : '0 0 20px rgba(0,0,0,0.1)',
+      }}
+      onMouseEnter={e => {
+        const el = e.currentTarget;
+        el.style.transform = 'scale(1.02)';
+        el.style.boxShadow = isDark
+          ? `0 0 30px ${accentColor}40`
+          : `0 0 30px rgba(0,0,0,0.18)`;
+      }}
+      onMouseLeave={e => {
+        const el = e.currentTarget;
+        el.style.transform = 'scale(1)';
+        el.style.boxShadow = isDark
+          ? '0 0 20px rgba(255,255,255,0.1)'
+          : '0 0 20px rgba(0,0,0,0.1)';
+      }}
+    >
+      {buttonText}
+    </button>
+  );
 
   return (
     <div
@@ -176,41 +216,13 @@ export default function DownloadCard({
 
         {/* Button */}
         {isAvailable ? (
-          <button
-            style={{
-              width: '100%',
-              padding: '13px 20px',
-              borderRadius: '10px',
-              fontFamily: "'Inter', sans-serif",
-              fontWeight: 700,
-              fontSize: '14px',
-              letterSpacing: '0.02em',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-              background: isDark ? '#ffffff' : '#0f172a',
-              color: isDark ? '#000000' : '#ffffff',
-              border: 'none',
-              boxShadow: isDark
-                ? '0 0 20px rgba(255,255,255,0.1)'
-                : '0 0 20px rgba(0,0,0,0.1)',
-            }}
-            onMouseEnter={e => {
-              const el = e.currentTarget;
-              el.style.transform = 'scale(1.02)';
-              el.style.boxShadow = isDark
-                ? `0 0 30px ${accentColor}40`
-                : `0 0 30px rgba(0,0,0,0.18)`;
-            }}
-            onMouseLeave={e => {
-              const el = e.currentTarget;
-              el.style.transform = 'scale(1)';
-              el.style.boxShadow = isDark
-                ? '0 0 20px rgba(255,255,255,0.1)'
-                : '0 0 20px rgba(0,0,0,0.1)';
-            }}
-          >
-            {buttonText}
-          </button>
+          downloadUrl ? (
+            <a href={downloadUrl} download style={{ width: '100%', textDecoration: 'none', display: 'block' }}>
+              {renderButton()}
+            </a>
+          ) : (
+            renderButton()
+          )
         ) : (
           <button
             disabled

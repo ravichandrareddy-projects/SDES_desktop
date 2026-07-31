@@ -198,6 +198,8 @@ pub fn run() {
             commands::cmd_cache_and_restart,
             commands::launch_resource,
             commands::check_extension_active,
+            commands::get_local_ip,
+            commands::is_mobile_connected,
         ])
 
         .run(tauri::generate_context!())

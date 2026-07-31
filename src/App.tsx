@@ -39,6 +39,7 @@ import OnboardingView from "./views/OnboardingView";
 import AiAssignmentView from "./views/AiAssignmentView";
 import EnforcementView from "./views/EnforcementView";
 import RulesView from "./views/RulesView";
+import MobilePairingModal from "./views/MobilePairingModal";
 import { checkInitStatus } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
 import "./App.css";
@@ -110,6 +111,7 @@ function AppShell() {
   const { bgUrl } = useAppearance();
   const [warningDismissed, setWarningDismissed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [showMobilePairing, setShowMobilePairing] = useState(false);
 
   const handleDrag = async (e: React.MouseEvent) => {
     if (e.button === 0) {
@@ -814,6 +816,26 @@ function AppShell() {
                   <ChevronRight size={13} />
                 </button>
 
+                {/* Mobile Pairing Button */}
+                <button
+                  onClick={() => setShowMobilePairing(true)}
+                  className="glass-btn"
+                  style={{
+                    width: "100%", padding: "9px 12px",
+                    background: "linear-gradient(135deg, rgba(34,197,94,0.15), rgba(6,182,212,0.15))",
+                    border: "1px solid rgba(34,197,94,0.3)", borderRadius: 10,
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    color: "#22c55e", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.06em", cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Shield size={13} />
+                    Pair Mobile
+                  </div>
+                  <ChevronRight size={13} />
+                </button>
+
                 {/* Browser Extension Status */}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderBottom: "1px solid rgba(255,255,255,0.03)", paddingBottom: 6, marginBottom: 4 }}>
                   <Shield size={12} color={summary?.extensionActive ? "#22c55e" : "#ef4444"} />
@@ -889,6 +911,9 @@ function AppShell() {
             </div>
           </div>
         </div>
+
+        {/* Modals */}
+        {showMobilePairing && <MobilePairingModal onClose={() => setShowMobilePairing(false)} />}
 
       </div>
     </div>

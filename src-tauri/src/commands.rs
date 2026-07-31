@@ -171,6 +171,17 @@ pub async fn start_focus_session(
     state: State<'_, AppState>,
     schedule_id: Option<i64>,
 ) -> Result<FocusSessionStatus, String> {
+    // ── Strict Mobile Enforcement ──────────────────────────────────────────
+    // A focus session cannot begin unless the Android companion app is live.
+    if !crate::web_enforcer::is_mobile_connected() {
+        return Err(
+            "STRICT_MOBILE_REQUIRED: Mobile companion app is not connected. \
+             Please open the SDES app on your phone and pair it to your PC \
+             before starting a focus session."
+                .to_string(),
+        );
+    }
+
     let pool = state.db.clone();
     let session = tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
@@ -1201,4 +1212,16 @@ pub fn check_extension_active() -> bool {
         .unwrap_or_default()
         .as_secs();
     now.saturating_sub(last) < 8
+}
+
+#[tauri::command]
+pub fn is_mobile_connected() -> bool {
+    crate::web_enforcer::is_mobile_connected()
+}
+
+#[tauri::command]
+pub fn get_local_ip() -> Result<String, String> {
+    local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .map_err(|e| e.to_string())
 }

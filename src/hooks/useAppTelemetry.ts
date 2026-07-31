@@ -242,15 +242,9 @@ export function useAppTelemetry(): AppTelemetryState {
       };
     }
 
-    let unlistenHealth: (() => void) | undefined;
-    let unlistenWarning: (() => void) | undefined;
-    let unlistenWarningClear: (() => void) | undefined;
-    let unlistenViolation: (() => void) | undefined;
-    let unlistenViolationSilent: (() => void) | undefined;
-    let unlistenSessionStart: (() => void) | undefined;
-    let unlistenSessionStop: (() => void) | undefined;
+    const unlisteners: Array<Promise<() => void>> = [];
 
-    void listen<PcHealthEventPayload>("pc-health-update", (event) => {
+    unlisteners.push(listen<PcHealthEventPayload>("pc-health-update", (event) => {
       if (!mounted.current) return;
       const payload = event.payload;
       setHealth((prev) => ({
@@ -263,11 +257,9 @@ export function useAppTelemetry(): AppTelemetryState {
         uptimeLabel: prev?.uptimeLabel ?? "—",
         lastCheckedAt: payload.lastCheckedAt,
       }));
-    }).then((fn) => {
-      unlistenHealth = fn;
-    });
+    }));
 
-    void listen<{ message?: string; violating_apps?: any[]; grace_seconds?: number }>(
+    unlisteners.push(listen<{ message?: string; violating_apps?: any[]; grace_seconds?: number }>(
       "warning-animation",
       (event) => {
         if (!mounted.current) return;
@@ -310,9 +302,7 @@ export function useAppTelemetry(): AppTelemetryState {
           });
         }, 1000);
       },
-    ).then((fn) => {
-      unlistenWarning = fn;
-    });
+    ));
 
     const clearOverlay = () => {
       if (warningIntervalRef.current) {
@@ -322,7 +312,7 @@ export function useAppTelemetry(): AppTelemetryState {
       setWarningOverlay({ active: false, violatingApps: [], processName: "", graceSeconds: 15, timeRemaining: 15, message: undefined });
     };
 
-    void listen("enforcement-violation", () => {
+    unlisteners.push(listen("enforcement-violation", () => {
       if (!mounted.current) return;
       clearOverlay();
       void fetchRecentViolations(12)
@@ -335,11 +325,9 @@ export function useAppTelemetry(): AppTelemetryState {
           if (mounted.current) setSummary(s);
         })
         .catch(() => undefined);
-    }).then((fn) => {
-      unlistenViolation = fn;
-    });
+    }));
 
-    void listen("enforcement-violation-silent", () => {
+    unlisteners.push(listen("enforcement-violation-silent", () => {
       if (!mounted.current) return;
       clearOverlay();
       void fetchRecentViolations(12)
@@ -352,35 +340,27 @@ export function useAppTelemetry(): AppTelemetryState {
           if (mounted.current) setSummary(s);
         })
         .catch(() => undefined);
-    }).then((fn) => {
-      unlistenViolationSilent = fn;
-    });
+    }));
 
-    void listen("warning-clear", () => {
+    unlisteners.push(listen("warning-clear", () => {
       if (mounted.current) {
         clearOverlay();
       }
-    }).then((fn) => {
-      unlistenWarningClear = fn;
-    });
+    }));
 
-    void listen("focus-session-started", () => {
+    unlisteners.push(listen("focus-session-started", () => {
       if (mounted.current) {
         setFocusSessionActive(true);
         void refresh();
       }
-    }).then((fn) => {
-      unlistenSessionStart = fn;
-    });
+    }));
 
-    void listen("focus-session-stopped", () => {
+    unlisteners.push(listen("focus-session-stopped", () => {
       if (mounted.current) {
         setFocusSessionActive(false);
         void refresh();
       }
-    }).then((fn) => {
-      unlistenSessionStop = fn;
-    });
+    }));
 
     const summaryTimer = window.setInterval(() => {
       void Promise.all([fetchDashboardSummary(), fetchAnalyticsSummary()])
@@ -419,13 +399,7 @@ export function useAppTelemetry(): AppTelemetryState {
 
     return () => {
       mounted.current = false;
-      unlistenHealth?.();
-      unlistenWarning?.();
-      unlistenWarningClear?.();
-      unlistenViolation?.();
-      unlistenViolationSilent?.();
-      unlistenSessionStart?.();
-      unlistenSessionStop?.();
+      unlisteners.forEach((p) => p.then((unlisten) => unlisten()));
       window.clearInterval(summaryTimer);
       window.clearInterval(extensionTimer);
       window.clearInterval(violationsTimer);

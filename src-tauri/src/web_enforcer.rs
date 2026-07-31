@@ -19,6 +19,21 @@ use std::sync::atomic::{AtomicU64, AtomicBool, AtomicUsize, Ordering};
 pub static LAST_EXTENSION_PING: AtomicU64 = AtomicU64::new(0);
 pub static EXTENSION_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static ACTIVE_WEBSOCKETS: AtomicUsize = AtomicUsize::new(0);
+/// Unix-epoch milliseconds of the last successful mobile-sync ping.
+pub static LAST_MOBILE_SYNC_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Returns true if the Android companion app pinged within the last 15 seconds.
+pub fn is_mobile_connected() -> bool {
+    let last = LAST_MOBILE_SYNC_MS.load(Ordering::SeqCst);
+    if last == 0 {
+        return false;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    now_ms.saturating_sub(last) < 15_000
+}
 
 #[derive(Clone)]
 struct WebEnforcerState {
@@ -66,12 +81,13 @@ pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
         .route("/health", get(health))
         .route("/api/check-url", post(check_url))
         .route("/api/extension-heartbeat", post(extension_heartbeat))
+        .route("/api/mobile-sync", get(mobile_sync))
         .route("/api/ws", get(ws_handler))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
     tauri::async_runtime::spawn(async move {
-        let addr = format!("127.0.0.1:{WEB_ENFORCER_PORT}");
+        let addr = format!("0.0.0.0:{WEB_ENFORCER_PORT}");
         let listener = match tokio::net::TcpListener::bind(&addr).await {
             Ok(l) => l,
             Err(err) => {
@@ -106,6 +122,40 @@ async fn extension_heartbeat(
     LAST_EXTENSION_PING.store(now, Ordering::SeqCst);
     EXTENSION_ACTIVE.store(body.active, Ordering::SeqCst);
     "ok"
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileSyncResponse {
+    is_active: bool,
+    task_name: Option<String>,
+}
+
+async fn mobile_sync(
+    State(state): State<Arc<WebEnforcerState>>,
+) -> Result<Json<MobileSyncResponse>, StatusCode> {
+    // ── Track mobile heartbeat ──────────────────────────────────────────────
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    LAST_MOBILE_SYNC_MS.store(now_ms, Ordering::SeqCst);
+
+    let result = tauri::async_runtime::spawn_blocking({
+        let pool = state.pool.clone();
+        move || {
+            let conn = pool.get().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let session = guardian::read_session_public(&conn).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            Ok::<_, StatusCode>(MobileSyncResponse {
+                is_active: session.is_active,
+                task_name: session.task_name,
+            })
+        }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+
+    Ok(Json(result))
 }
 
 async fn ws_handler(
