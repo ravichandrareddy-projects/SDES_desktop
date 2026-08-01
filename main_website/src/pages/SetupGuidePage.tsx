@@ -49,11 +49,11 @@ const steps: Step[] = [
   },
   {
     num: '04',
-    title: 'Mobile Companion Strict Pairing',
-    badge: 'Hardware Sync',
+    title: 'Mobile Companion Sync (Optional)',
+    badge: 'Optional Hardware Sync',
     color: '#00FF41',
-    desc: 'Pair your Android app via live QR Code for strict heartbeat checks.',
-    detail: 'Click the "Mobile Link" indicator in the Desktop Guardian sidebar to display your local pairing QR code. Scan it with the SDES Android app. Focus sessions will strictly enforce that your mobile phone stays connected and alive.',
+    desc: 'Optionally pair your Android app or run standalone on PC.',
+    detail: 'Mobile pairing is entirely optional. SDES V3 Desktop Enforcer runs 100% independently on your PC. If desired, click "Pair Mobile (Optional)" in the desktop sidebar to sync focus sessions.',
   },
   {
     num: '05',

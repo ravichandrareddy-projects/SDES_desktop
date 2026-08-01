@@ -852,7 +852,7 @@ function AppShell() {
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <Shield size={13} />
-                    Pair Mobile
+                    Pair Mobile (Optional)
                   </div>
                   <ChevronRight size={13} />
                 </button>
