@@ -41,6 +41,7 @@ import EnforcementView from "./views/EnforcementView";
 import RulesView from "./views/RulesView";
 import MobilePairingModal from "./views/MobilePairingModal";
 import UpdateModal from "./components/shared/UpdateModal";
+import WhatsNewModal from "./components/shared/WhatsNewModal";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
@@ -940,6 +941,7 @@ function AppShell() {
           updateInfo={autoUpdateObj ? { version: autoUpdateObj.version, body: autoUpdateObj.body, date: autoUpdateObj.date } : null}
           rawUpdateObj={autoUpdateObj}
         />
+        <WhatsNewModal currentVersion="3.0.0" />
 
       </div>
     </div>
