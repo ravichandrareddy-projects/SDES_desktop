@@ -40,6 +40,8 @@ import AiAssignmentView from "./views/AiAssignmentView";
 import EnforcementView from "./views/EnforcementView";
 import RulesView from "./views/RulesView";
 import MobilePairingModal from "./views/MobilePairingModal";
+import UpdateModal from "./components/shared/UpdateModal";
+import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
 import "./App.css";
@@ -112,6 +114,24 @@ function AppShell() {
   const [warningDismissed, setWarningDismissed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [showMobilePairing, setShowMobilePairing] = useState(false);
+  const [autoUpdateObj, setAutoUpdateObj] = useState<any>(null);
+  const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
+
+  useEffect(() => {
+    if (inTauriShell()) {
+      const runAutoUpdateCheck = async () => {
+        try {
+          const update = await checkTauriUpdate();
+          if (update?.available) {
+            setAutoUpdateObj(update);
+            setShowAutoUpdateModal(true);
+          }
+        } catch {}
+      };
+      const timer = setTimeout(runAutoUpdateCheck, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   const handleDrag = async (e: React.MouseEvent) => {
     if (e.button === 0) {
@@ -914,6 +934,12 @@ function AppShell() {
 
         {/* Modals */}
         {showMobilePairing && <MobilePairingModal onClose={() => setShowMobilePairing(false)} />}
+        <UpdateModal
+          isOpen={showAutoUpdateModal}
+          onClose={() => setShowAutoUpdateModal(false)}
+          updateInfo={autoUpdateObj ? { version: autoUpdateObj.version, body: autoUpdateObj.body, date: autoUpdateObj.date } : null}
+          rawUpdateObj={autoUpdateObj}
+        />
 
       </div>
     </div>

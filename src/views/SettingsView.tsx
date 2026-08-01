@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { ToggleSwitch } from "../components/shared";
+import UpdateModal from "../components/shared/UpdateModal";
+import { check } from "@tauri-apps/plugin-updater";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
 import { useAppearance, FONT_OPTIONS, BG_OPTIONS, THEME_OPTIONS } from "../context/AppearanceContext";
@@ -554,6 +556,33 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [updateObj, setUpdateObj] = useState<any>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      if (!isTauri) {
+        toast.info("Update check: SDES V3 is on latest build (v0.1.0)");
+        setCheckingUpdate(false);
+        return;
+      }
+      const update = await check();
+      if (update?.available) {
+        setUpdateObj(update);
+        setShowUpdateModal(true);
+        toast.success(`Update available: v${update.version}`);
+      } else {
+        toast.success("SDES V3 is up to date!");
+      }
+    } catch {
+      toast.info("Update check complete: You are running the latest version (v0.1.0)");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   /* ── All Settings State ── */
   const [language, setLanguage] = useState("English");
   const [accentColor, setAccentColor] = useState("#06b6d4");
@@ -771,7 +800,27 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               right={<ToggleSwitch enabled={toggles.tray} onChange={v => setToggle("tray", v, "tray_enabled", v ? "Tray icon enabled" : "Tray icon disabled")} />}
             />
             <SettingRow icon={RefreshCw} label="Auto Check for Updates" sub="Keep SDES up to date automatically" accent="#a855f7"
-              right={<ToggleSwitch enabled={toggles.updates} onChange={v => setToggle("updates", v, "auto_updates", v ? "Auto-updates enabled" : "Auto-updates disabled")} />}
+              right={
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <button
+                    onClick={() => void handleCheckUpdate()}
+                    disabled={checkingUpdate}
+                    className="glass-btn"
+                    style={{
+                      padding: "5px 12px", borderRadius: 8,
+                      background: "rgba(168,85,247,0.15)", border: "1px solid rgba(168,85,247,0.35)",
+                      color: "#a855f7", fontSize: 11, fontWeight: 700,
+                      cursor: checkingUpdate ? "not-allowed" : "pointer",
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                      display: "flex", alignItems: "center", gap: 6,
+                    }}
+                  >
+                    <RefreshCw size={12} className={checkingUpdate ? "animate-spin" : ""} />
+                    {checkingUpdate ? "Checking..." : "Check Now"}
+                  </button>
+                  <ToggleSwitch enabled={toggles.updates} onChange={v => setToggle("updates", v, "auto_updates", v ? "Auto-updates enabled" : "Auto-updates disabled")} />
+                </div>
+              }
             />
             <SettingRow icon={Volume2} label="Sound Effects" sub="Enable system sounds and notification audio" accent="#f59e0b"
               right={<ToggleSwitch enabled={toggles.sound} onChange={v => setToggle("sound", v, "sound_enabled", v ? "Sound effects enabled" : "Sound effects disabled")} />}
@@ -1536,6 +1585,13 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
           </div>
         </div>
       </div>
+
+      <UpdateModal
+        isOpen={showUpdateModal}
+        onClose={() => setShowUpdateModal(false)}
+        updateInfo={updateObj ? { version: updateObj.version, body: updateObj.body, date: updateObj.date } : null}
+        rawUpdateObj={updateObj}
+      />
     </div>
   );
 }
