@@ -484,15 +484,24 @@ function AppShell() {
 
       <Toaster
         position="top-right"
+        style={{
+          top: 48,
+          right: 20,
+          zIndex: 999999,
+        }}
         toastOptions={{
           style: {
             background: "rgba(8,13,28,0.95)",
-            border: "1px solid rgba(6,182,212,0.25)",
+            border: "1.5px solid rgba(6,182,212,0.45)",
             color: "#e2e8f0",
-            borderRadius: 10,
+            borderRadius: 12,
             fontSize: 13,
+            fontWeight: 600,
             fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
             backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 20px rgba(6,182,212,0.3)",
+            padding: "12px 16px",
           },
         }}
       />

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import {
   Play, Pause, Zap, Calendar, ArrowRight, AlertTriangle,
   XCircle, Ban, CheckCircle, Circle, Star, Code2, Chrome,
@@ -172,8 +173,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     : 0;
 
   const flash = (msg: string) => {
+    if (msg.includes("⚠️") || msg.toLowerCase().includes("error") || msg.toLowerCase().includes("failed")) {
+      toast.warning(msg, { duration: 4500 });
+    } else {
+      toast.success(msg, { duration: 3500 });
+    }
     setActionMsg(msg);
-    setTimeout(() => setActionMsg(null), 3000);
+    setTimeout(() => setActionMsg(null), 4500);
   };
 
   const handlePlayPause = async () => {
@@ -296,12 +302,20 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", overflow: "hidden", justifyContent: "space-between" }}>
       {actionMsg && (
         <div style={{
-          position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 100,
-          padding: "8px 16px", borderRadius: 10,
-          background: "rgba(6,182,212,0.1)", border: "1px solid rgba(6,182,212,0.3)",
-          color: "#06b6d4", fontSize: 12, fontWeight: 600,
-          backdropFilter: "blur(4px)",
-          animation: "fade-in-up 0.3s ease",
+          position: "fixed", top: 48, right: 24, zIndex: 99999,
+          padding: "12px 20px", borderRadius: 14,
+          background: "rgba(8,13,28,0.95)",
+          border: actionMsg.includes("⚠️") ? "1.5px solid rgba(234,179,8,0.6)" : "1.5px solid rgba(6,182,212,0.5)",
+          boxShadow: actionMsg.includes("⚠️") ? "0 8px 32px rgba(0,0,0,0.6), 0 0 20px rgba(234,179,8,0.25)" : "0 8px 32px rgba(0,0,0,0.6), 0 0 20px rgba(6,182,212,0.3)",
+          color: actionMsg.includes("⚠️") ? "#fde047" : "#06b6d4",
+          fontSize: 13, fontWeight: 700,
+          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+          letterSpacing: "0.03em",
+          backdropFilter: "blur(20px)",
+          WebkitBackdropFilter: "blur(20px)",
+          maxWidth: 440,
+          display: "flex", alignItems: "center", gap: 10,
+          animation: "sdes-slide-in-br 0.35s cubic-bezier(0.34,1.56,0.64,1) both",
         }}>
           {actionMsg}
         </div>
