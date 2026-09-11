@@ -37,7 +37,10 @@ export interface ScheduleBlockPayload {
   end_time: string;
   date_stamp: string;
   status: string;
+  template_id?: string | null;
 }
+
+export type TickStatus = "pending" | "done" | "missed";
 
 export interface DayScheduleBlock {
   id: number;
@@ -46,7 +49,67 @@ export interface DayScheduleBlock {
   end_time: string;
   date_stamp: string;
   status: string;
+  tick_status: TickStatus;
+  focus_seconds: number;
+  template_id?: string | null;
   resources: Array<{ resourceType: string; resourceValue: string; label?: string }>;
+  permitted_apps: string[];
+  permitted_urls: string[];
+}
+
+/* ── Focus Templates ── */
+
+export interface FocusTemplate {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  apps: string[];
+  websites: string[];
+  suggested_blocks: Array<{ task_name: string; start_time: string; end_time: string }>;
+}
+
+export async function listFocusTemplates(): Promise<FocusTemplate[]> {
+  return invoke<FocusTemplate[]>("list_focus_templates");
+}
+
+export async function applyTemplateToBlock(scheduleId: number, templateId: string): Promise<void> {
+  return invoke("apply_template_to_block", { scheduleId, templateId });
+}
+
+export async function setBlockAllowlist(
+  scheduleId: number,
+  apps: string[],
+  urls: string[],
+): Promise<void> {
+  return invoke("set_block_allowlist", { scheduleId, apps, urls });
+}
+
+/* ── Schedule History (system ticks) ── */
+
+export interface HistoryBlock {
+  id: number;
+  task_name: string;
+  start_time: string;
+  end_time: string;
+  status: string;
+  tick_status: TickStatus;
+  focus_seconds: number;
+  template_id?: string | null;
+}
+
+export interface HistoryDay {
+  date: string;
+  blocks: HistoryBlock[];
+  blocks_done: number;
+  blocks_missed: number;
+  blocks_total: number;
+  focus_minutes: number;
+}
+
+export async function fetchScheduleHistory(fromDate: string, toDate: string): Promise<HistoryDay[]> {
+  return invoke<HistoryDay[]>("get_schedule_history", { fromDate, toDate });
 }
 
 export interface AnalyticsSummary {
@@ -76,8 +139,10 @@ export async function fetchAnalyticsSummary(): Promise<AnalyticsSummary> {
   return invoke<AnalyticsSummary>("get_analytics_summary");
 }
 
-export async function fetchDaySchedule(): Promise<DayScheduleBlock[]> {
-  const blocks = await invoke<DayScheduleBlock[]>("get_current_day_schedule");
+export async function fetchDaySchedule(date?: string): Promise<DayScheduleBlock[]> {
+  const blocks = await invoke<DayScheduleBlock[]>("get_current_day_schedule", {
+    date: date ?? null,
+  });
   return (blocks || []).filter(b => b.status !== "deleted");
 }
 
@@ -182,6 +247,10 @@ export async function updateSystemSetting(key: string, value: string): Promise<v
 
 export async function changePassword(newPassword: string): Promise<void> {
   return invoke("change_password", { newPassword });
+}
+
+export async function verifyPassword(password: string): Promise<boolean> {
+  return invoke<boolean>("verify_password", { password });
 }
 
 export async function factoryReset(): Promise<void> {
@@ -394,4 +463,46 @@ export async function checkMobileConnection(): Promise<boolean> {
  */
 export async function getLocalIp(): Promise<string> {
   return invoke<string>("get_local_ip");
+}
+
+/* ── File Scanner ── */
+
+export interface FileScanCategory {
+  category: string;
+  count: number;
+  bytes: number;
+}
+
+export interface FileEntryLite {
+  path: string;
+  name: string;
+  size_bytes?: number;
+  sizeBytes?: number;
+  category: string;
+  modified_ts?: number;
+  modifiedTs?: number;
+}
+
+export interface FileScanReport {
+  roots: string[];
+  totalFiles: number;
+  totalBytes: number;
+  categories: FileScanCategory[];
+  largest: FileEntryLite[];
+  junk: FileEntryLite[];
+  durationMs: number;
+  cancelled?: boolean;
+  scannedAt?: string;
+}
+
+export async function startFileScan(roots?: string[]): Promise<FileScanReport> {
+  return invoke<FileScanReport>("start_file_scan", { roots: roots ?? null });
+}
+
+export async function getLatestFileScanReport(): Promise<FileScanReport | null> {
+  return invoke<FileScanReport | null>("get_latest_file_scan_report");
+}
+
+export async function cancelFileScan(): Promise<void> {
+  return invoke("cancel_file_scan");
 }

@@ -1,3 +1,4 @@
+use chrono::Timelike;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
@@ -9,10 +10,37 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 const DB_FILE_NAME: &str = "sdes_v3.db";
 pub const APP_DIR_NAME: &str = "SDES_V3";
 
-/// `%APPDATA%/SDES_V3/sdes_v3.db` (APPDATA already resolves to Roaming on Windows).
-pub fn app_data_dir() -> Result<PathBuf, String> {
+fn app_data_dir_windows() -> Result<PathBuf, String> {
     let app_data = std::env::var("APPDATA").map_err(|e| format!("APPDATA not set: {e}"))?;
     Ok(PathBuf::from(app_data).join(APP_DIR_NAME))
+}
+
+fn app_data_dir_macos() -> Result<PathBuf, String> {
+    dirs::home_dir()
+        .ok_or_else(|| "home directory not found".to_string())
+        .map(|home| home.join("Library/Application Support").join(APP_DIR_NAME))
+}
+
+fn app_data_dir_linux() -> Result<PathBuf, String> {
+    dirs::home_dir()
+        .ok_or_else(|| "home directory not found".to_string())
+        .map(|home| home.join(".local/share").join(APP_DIR_NAME))
+}
+
+pub fn app_data_dir() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        app_data_dir_windows()
+    }
+    #[cfg(not(windows))]
+    {
+        // Try HOME first, fall back to dirs crate
+        #[allow(unused_imports)]
+        use dirs::home_dir;
+        dirs::home_dir()
+            .map(|home| home.join(APP_DIR_NAME))
+            .ok_or_else(|| "home directory not found".to_string())
+    }
 }
 
 pub fn database_path() -> Result<PathBuf, String> {
@@ -168,6 +196,18 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
 
         CREATE INDEX IF NOT EXISTS idx_schedule_permitted_urls_schedule_id
             ON schedule_permitted_urls(schedule_id);
+
+        CREATE TABLE IF NOT EXISTS file_scan_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scanned_at TEXT NOT NULL DEFAULT (datetime('now')),
+            roots_json TEXT NOT NULL,
+            categories_json TEXT NOT NULL,
+            largest_json TEXT NOT NULL,
+            total_files INTEGER NOT NULL DEFAULT 0,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            junk_json TEXT NOT NULL DEFAULT '[]',
+            duration_ms INTEGER NOT NULL DEFAULT 0
+        );
         ",
     )
     .map_err(|e| format!("run migrations: {e}"))?;
@@ -194,6 +234,19 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
     );
     let _ = conn.execute(
         "ALTER TABLE system_status ADD COLUMN last_score_reset_date TEXT",
+        [],
+    );
+    // Schedule tick tracking (system-managed done/missed marks)
+    let _ = conn.execute(
+        "ALTER TABLE schedules ADD COLUMN tick_status TEXT NOT NULL DEFAULT 'pending'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE schedules ADD COLUMN focus_seconds INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE schedules ADD COLUMN template_id TEXT",
         [],
     );
 
@@ -361,6 +414,60 @@ pub fn read_system_setting(pool: &DbPool, key: &str) -> Result<Option<String>, S
     )
     .optional()
     .map_err(|e| format!("read system setting: {e}"))
+}
+
+/* ── Live settings helpers (tolerant parsing: "1"/"true"/"on" all count) ── */
+
+pub fn parse_flag(raw: Option<&str>, default: bool) -> bool {
+    match raw.map(|v| v.trim().to_ascii_lowercase()) {
+        Some(v) if matches!(v.as_str(), "1" | "true" | "yes" | "on") => true,
+        Some(v) if matches!(v.as_str(), "0" | "false" | "no" | "off") => false,
+        _ => default,
+    }
+}
+
+pub fn read_setting_flag(pool: &DbPool, key: &str, default: bool) -> bool {
+    read_system_setting(pool, key)
+        .ok()
+        .flatten()
+        .map(|v| parse_flag(Some(&v), default))
+        .unwrap_or(default)
+}
+
+pub fn read_setting_u64(pool: &DbPool, key: &str, default: u64, min: u64, max: u64) -> u64 {
+    read_system_setting(pool, key)
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|v| v.clamp(min, max))
+        .unwrap_or(default)
+}
+
+/// Quiet hours check — true when the current local time is inside the configured window.
+pub fn within_quiet_hours(pool: &DbPool) -> bool {
+    let enabled = read_setting_flag(pool, "quiet_hours", false);
+    if !enabled {
+        return false;
+    }
+    let start = read_system_setting(pool, "quiet_start").ok().flatten();
+    let end = read_system_setting(pool, "quiet_end").ok().flatten();
+    let (Some(start), Some(end)) = (start, end) else { return false };
+
+    let to_min = |s: String| -> Option<i64> {
+        let parts: Vec<&str> = s.trim().split(':').collect();
+        if parts.len() != 2 { return None; }
+        let h: i64 = parts[0].trim().parse().ok()?;
+        let m: i64 = parts[1].trim().parse().ok()?;
+        Some(h * 60 + m)
+    };
+    let (Some(s), Some(e)) = (to_min(start), to_min(end)) else { return false };
+    let now_local = chrono::Local::now();
+    let now = now_local.hour() as i64 * 60 + now_local.minute() as i64;
+    if s <= e {
+        now >= s && now < e
+    } else {
+        now >= s || now < e // window crosses midnight
+    }
 }
 
 pub fn verify_database_integrity(pool: &DbPool) -> Result<(), String> {

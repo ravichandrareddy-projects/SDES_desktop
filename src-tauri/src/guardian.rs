@@ -18,11 +18,145 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, EnumChildWindows,
 };
 
+#[cfg(target_os = "macos")]
+use std::ffi::c_void;
+
+#[cfg(target_os = "macos")]
+use std::os::raw::c_ulong;
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn CGWindowListCopyWindowInfo(
+        options: u32,
+        place: u64,
+    ) -> *mut c_void;
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn CFDictionaryGetValue(
+        dictionary: *const c_void,
+        key: *const c_void,
+    ) -> *const c_void;
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn CFStringGetCString(
+        string: *const c_void,
+        buffer: *mut u8,
+        buffer_size: usize,
+        encoding: u32,
+    ) -> bool;
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn CFRelease(_: *const c_void);
+}
+
+#[cfg(target_os = "macos")]
+const kCGWindowListOptionOnScreenOnly: u32 = 1 << 0;
+
+#[cfg(target_os = "macos")]
+const kCGWindowListOptionDefault: u32 = 0;
+
+#[cfg(target_os = "macos")]
+const kCGNullWindowID: u64 = 0;
+
+
+
+#[cfg(target_os = "linux")]
+fn proc_based_pids(pids: &mut HashSet<u32>) -> () {
+    // Read /proc directory to find PIDs
+    if let Ok(entries) = std::fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = match name.to_str() {
+                Some(s) => s,
+                None => continue,
+            };
+
+            // Skip non-numeric directories
+            if !name_str.parse::<u64>().is_ok() {
+                continue;
+            }
+
+            let pid = name_str.parse::<u32>().unwrap_or(0);
+            if pid == 0 || pid <= 4 {
+                continue;
+            }
+
+            // Check /proc/[pid]/cmdline for the process name
+            let cmdline_path = format!("/proc/{}/cmdline", name_str);
+            if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
+                // Check if process has an X11 display (indicator of visible window)
+                let has_display = cmdline.contains("DISPLAY=") || 
+                    std::env::var("DISPLAY").is_ok();
+                
+                if has_display {
+                    pids.insert(pid);
+                }
+            }
+        }
+    }
+}
+
 const GUARDIAN_TICK_SECS: u64 = 5;
 const SCHEDULE_SYNC_TICKS: u64 = 12; // 12 × 5s = 60s
-const GRACE_PERIOD_SECS: u64 = 15;
+const DEFAULT_GRACE_PERIOD_SECS: u64 = 15;
 const VIOLATION_SCORE_DELTA: i32 = 0;
 const BLOCK_COMPLETION_BONUS: i32 = 5;
+
+/* ── Live enforcement settings (re-read from DB every tick — real-time ON/OFF) ── */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockLevel {
+    Off,
+    Light,   // warn only, never kill
+    Moderate, // grace period then kill
+    Strict,  // near-instant kill
+}
+
+impl BlockLevel {
+    fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "disabled" => BlockLevel::Off,
+            "light" | "low" => BlockLevel::Light,
+            "strict" | "hardcore" => BlockLevel::Strict,
+            _ => BlockLevel::Moderate,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EnforcementSettings {
+    pub block_level: BlockLevel,
+    pub grace_secs: u64,
+    pub distraction_alerts: bool,
+}
+
+impl EnforcementSettings {
+    pub fn load(pool: &DbPool) -> Self {
+        let level_raw = db::read_system_setting(pool, "distraction_block_level")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "moderate".to_string());
+        let block_level = BlockLevel::parse(&level_raw);
+        let grace_secs = db::read_setting_u64(pool, "grace_period", DEFAULT_GRACE_PERIOD_SECS, 3, 300);
+        let distraction_alerts = db::read_setting_flag(pool, "distraction_alerts", true);
+        EnforcementSettings { block_level, grace_secs, distraction_alerts }
+    }
+
+    pub fn effective_grace(&self) -> u64 {
+        match self.block_level {
+            BlockLevel::Off => self.grace_secs,
+            BlockLevel::Light => self.grace_secs,
+            BlockLevel::Moderate => self.grace_secs,
+            BlockLevel::Strict => self.grace_secs.min(2),
+        }
+    }
+}
 
 /// Hardcoded, unbreakable system infrastructure — always permitted during enforcement.
 const SYSTEM_INFRASTRUCTURE_WHITELIST: &[&str] = &[
@@ -170,6 +304,12 @@ pub fn spawn_guardian_loop(app: AppHandle, _db_path: PathBuf, pool: DbPool) {
             let run_schedule_sync = tick % SCHEDULE_SYNC_TICKS == 0;
 
             let _ = tauri::async_runtime::spawn_blocking(move || {
+                if let Err(err) = schedule_tick_maintenance(&app_handle, &pool_clone) {
+                    eprintln!("[SDES Guardian] schedule tick maintenance error: {err}");
+                }
+                if let Err(err) = break_reminder_tick(&app_handle, &pool_clone) {
+                    eprintln!("[SDES Guardian] break reminder error: {err}");
+                }
                 if run_schedule_sync {
                     if let Err(err) = schedule_sync_tick(&app_handle, &pool_clone) {
                         eprintln!("[SDES Guardian] schedule sync error: {err}");
@@ -244,17 +384,19 @@ pub fn resolve_schedule_id(conn: &Connection, schedule_id: Option<i64>) -> Resul
     }
 
     let now_minutes = (Local::now().hour() as i64) * 60 + (Local::now().minute() as i64);
+    let today = Local::now().format("%Y-%m-%d").to_string();
 
     let mut stmt = conn
         .prepare(
             "SELECT id, start_time, end_time, task_name, status
              FROM schedules
+             WHERE date_stamp = ?1
              ORDER BY start_time ASC",
         )
         .map_err(|e| format!("prepare schedule lookup: {e}"))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map([&today], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
@@ -279,6 +421,85 @@ pub fn resolve_schedule_id(conn: &Connection, schedule_id: Option<i64>) -> Resul
     }
 
     Err("no active schedule block found for the current time".to_string())
+}
+
+/// Every guardian tick (5s):
+/// 1. Accumulate focus time on the active schedule block.
+/// 2. Sweep today's ended blocks and set system ticks (done/missed).
+fn schedule_tick_maintenance(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let session = read_session(&conn)?;
+
+    // 1) Accumulate focus seconds while a session is bound to a block
+    if session.is_active {
+        if let Some(schedule_id) = session.schedule_id {
+            let _ = conn.execute(
+                "UPDATE schedules SET focus_seconds = focus_seconds + ?1 WHERE id = ?2",
+                rusqlite::params![GUARDIAN_TICK_SECS as i64, schedule_id],
+            );
+        }
+    }
+
+    // 2) Auto-tick blocks whose end time has passed
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    let now_minutes = (Local::now().hour() as i64) * 60 + (Local::now().minute() as i64);
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, task_name, status, start_time, end_time, COALESCE(focus_seconds,0), COALESCE(tick_status,'pending')
+             FROM schedules
+             WHERE date_stamp = ?1",
+        )
+        .map_err(|e| format!("prepare tick sweep: {e}"))?;
+    let rows = stmt
+        .query_map([&today], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        })
+        .map_err(|e| format!("query tick sweep: {e}"))?;
+
+    for row in rows.flatten() {
+        let (id, task, status, start, end, focus_secs, tick_status) = row;
+        if tick_status != "pending" || status == "deleted" {
+            continue;
+        }
+        let Some(end_min) = parse_hhmm(&end) else { continue };
+        if now_minutes < end_min {
+            continue; // still running or in the future
+        }
+
+        // System decides the tick — the user never marks these by hand.
+        let new_tick = if is_break_block(&task, &status) {
+            "done"
+        } else {
+            let start_min = parse_hhmm(&start).unwrap_or(end_min.saturating_sub(60));
+            let duration_secs = (end_min - start_min).max(1) * 60;
+            if focus_secs * 10 >= duration_secs * 8 {
+                "done"
+            } else {
+                "missed"
+            }
+        };
+
+        crate::scheduler::set_block_tick(&conn, id, new_tick)?;
+        let _ = app.emit(
+            "schedule-tick-updated",
+            json!({
+                "id": id,
+                "tick_status": new_tick,
+                "focus_seconds": focus_secs,
+            }),
+        );
+    }
+
+    Ok(())
 }
 
 /// Every minute: auto start/stop focus sessions based on the live schedule.
@@ -397,6 +618,7 @@ pub fn read_session_public(conn: &Connection) -> Result<FocusSessionState, Strin
 fn get_visible_window_pids() -> HashSet<u32> {
     #[cfg(windows)]
     {
+        // Existing Windows implementation (unchanged from previous)
         struct WindowCollector {
             pids: HashSet<u32>,
         }
@@ -487,9 +709,118 @@ fn get_visible_window_pids() -> HashSet<u32> {
         collector.pids
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        HashSet::new()
+        let mut pids = HashSet::new();
+        
+        // Call CGWindowListCopyWindowInfo to get all on-screen windows
+        let options = kCGWindowListOptionOnScreenOnly;
+        let windows: *mut c_void = unsafe {
+            CGWindowListCopyWindowInfo(options, kCGNullWindowID)
+        };
+        
+        if !windows.is_null() {
+            // The result is a CFArray of CFDictionary entries
+            let count = unsafe { objc_msg_send::<id>(windows, "count") };
+            
+            for i in 0..count {
+                let window_dict: *mut c_void = unsafe {
+                    objc_msg_send::<id>(windows, "objectAtIndex:", i)
+                };
+                
+                if window_dict.is_null() {
+                    continue;
+                }
+                
+                // Get the owner PID from the dictionary
+                let pid: u32 = unsafe {
+                    let key = "kCGWindowOwnerPID\0" as *const u8 as *const c_void;
+                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
+                    if !value.is_null() {
+                        // The value is an NSNumber, extract the integer value
+                        let number: id = unsafe { *(value as *const id) };
+                        let pid_val: i64 = unsafe { objc_msg_send(number, "integerValue") };
+                        pid_val as u32
+                    } else {
+                        0
+                    }
+                };
+                
+                if pid > 0 && pid < 65536 {
+                    pids.insert(pid);
+                }
+            }
+        }
+        
+        // Release the CGWindowList copy
+        unsafe { CFRelease(windows) };
+        
+        pids
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // Linux: try xlsclients first, fall back to /proc scanning
+        let mut pids = HashSet::new();
+        
+        let output = std::process::Command::new("xlsclients")
+            .args(["-tree"])
+            .output();
+        
+        match &output {
+            Ok(output) => {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if stdout.trim().is_empty() {
+                    eprintln!("[SDES Guardian] xlsclients returned empty (likely Wayland). Falling back to /proc.");
+                    proc_based_pids(&mut pids);
+                } else {
+                    for line in stdout.lines() {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() >= 2 {
+                        if let Some(pid_str) = parts.get(1) {
+                            if let Ok(pid) = pid_str.parse::<u32>() {
+                                if pid > 4 {
+                                    pids.insert(pid);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+            Err(e) => {
+                eprintln!("[SDES Guardian] xlsclients failed: {}. Falling back to /proc.", e);
+                // xlsclients not available, use /proc-based approach
+                if let Ok(entries) = std::fs::read_dir("/proc") {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name();
+                        let name_str = match name.to_str() {
+                            Some(s) => s,
+                            None => continue,
+                        };
+                        
+                        if !name_str.parse::<u64>().is_ok() {
+                            continue;
+                        }
+                        
+                        let pid = name_str.parse::<u32>().unwrap_or(0);
+                        if pid == 0 || pid <= 4 {
+                            continue;
+                        }
+                        
+                        // Check /proc/[pid]/cmdline for DISPLAY env var indicator
+                        let cmdline_path = format!("/proc/{}/cmdline", name_str);
+                        if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
+                            // A process with DISPLAY set likely has a visible window
+                            if cmdline.contains("DISPLAY") || std::env::var("DISPLAY").is_ok() {
+                                pids.insert(pid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pids
     }
 }
 
@@ -529,6 +860,19 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
         }
         return Ok(());
     }
+
+    // LIVE settings — flipped OFF in Settings takes effect on this very tick
+    let settings = EnforcementSettings::load(pool);
+    if settings.block_level == BlockLevel::Off {
+        let had_pending = !pending_grace_map().lock().map(|m| m.is_empty()).unwrap_or(true);
+        clear_pending_grace();
+        if had_pending {
+            let _ = app.emit("warning-clear", json!({}));
+        }
+        return Ok(());
+    }
+
+    let grace_secs = settings.effective_grace();
 
     let schedule_id = session
         .schedule_id
@@ -599,6 +943,8 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
             &process_name,
             schedule_id,
             &session.task_name,
+            settings.block_level,
+            grace_secs,
         )?;
     }
 
@@ -615,12 +961,12 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     if !is_empty {
         let mut violating_apps = Vec::new();
         let now = Instant::now();
-        
+
         if let Ok(pending) = pending_grace_map().lock() {
             for entry in pending.values() {
                 let (display_name, icon_base64) = get_app_display_info(&conn, &entry.process_name);
                 let elapsed = now.duration_since(entry.warned_at).as_secs();
-                let seconds_remaining = GRACE_PERIOD_SECS.saturating_sub(elapsed);
+                let seconds_remaining = grace_secs.saturating_sub(elapsed);
                 violating_apps.push(json!({
                     "name": display_name,
                     "exe_name": entry.process_name,
@@ -630,12 +976,24 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
             }
         }
 
-        let payload = json!({
-            "violating_apps": violating_apps,
-            "grace_seconds": GRACE_PERIOD_SECS,
-            "message": "We are killing these applications in 15 seconds. Please focus on your allowed applications and softwares. Please be focused.",
-        });
-        let _ = app.emit("warning-animation", payload);
+        if settings.distraction_alerts {
+            let message = match settings.block_level {
+                BlockLevel::Light => format!(
+                    "Distraction detected — SDES is watching. Close these to stay focused: {}.",
+                    violating_apps.iter().filter_map(|v| v["name"].as_str()).collect::<Vec<_>>().join(", ")
+                ),
+                _ => format!(
+                    "We are killing these applications in {} seconds. Please focus on your allowed applications and softwares. Please be focused.",
+                    grace_secs
+                ),
+            };
+            let payload = json!({
+                "violating_apps": violating_apps,
+                "grace_seconds": grace_secs,
+                "message": message,
+            });
+            let _ = app.emit("warning-animation", payload);
+        }
     } else {
         if !was_empty {
             let _ = app.emit("warning-clear", json!({}));
@@ -653,6 +1011,8 @@ fn handle_violating_process(
     process_name: &str,
     schedule_id: i64,
     task_name: &Option<String>,
+    block_level: BlockLevel,
+    grace_secs: u64,
 ) -> Result<(), String> {
     let now = Instant::now();
     let mut pending = pending_grace_map()
@@ -660,8 +1020,18 @@ fn handle_violating_process(
         .map_err(|e| format!("grace map lock: {e}"))?;
 
     if let Some(entry) = pending.get(&pid_u32) {
-        if now.duration_since(entry.warned_at) >= Duration::from_secs(GRACE_PERIOD_SECS) {
+        if now.duration_since(entry.warned_at) >= Duration::from_secs(grace_secs.max(1)) {
             drop(pending);
+            // LIGHT mode: warn forever, never kill.
+            if block_level == BlockLevel::Light {
+                let mut pending = pending_grace_map()
+                    .lock()
+                    .map_err(|e| format!("grace map lock: {e}"))?;
+                if let Some(entry) = pending.get_mut(&pid_u32) {
+                    entry.warned_at = now; // re-arm the warning window
+                }
+                return Ok(());
+            }
             if recently_logged(conn, process_name)? {
                 return Ok(());
             }
@@ -820,4 +1190,99 @@ fn is_break_block(task_name: &str, status: &str) -> bool {
     status.eq_ignore_ascii_case("break")
         || task_name.to_ascii_lowercase().contains("break")
         || task_name.to_ascii_lowercase().contains("lunch")
+}
+
+/* ── Break reminder engine (live settings: break_reminders / break_interval /
+      break_duration / quiet_hours — all honored in real time) ── */
+
+static LAST_BREAK_NOTIFIED_MIN: AtomicU64 = AtomicU64::new(0);
+
+pub fn break_reminder_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
+    use chrono::Timelike;
+
+    // Throttle to once per minute
+    let now_epoch_min = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        / 60;
+    let last = LAST_BREAK_NOTIFIED_MIN.load(Ordering::Relaxed);
+    if now_epoch_min <= last {
+        return Ok(());
+    }
+
+    // Only remind during an active focus session
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let session = read_session(&conn)?;
+    if !session.is_active {
+        return Ok(());
+    }
+
+    // Setting OFF → engine fully off (real-time)
+    if !db::read_setting_flag(pool, "break_reminders", true) {
+        return Ok(());
+    }
+    if db::within_quiet_hours(pool) {
+        return Ok(());
+    }
+
+    let interval_min = db::read_setting_u64(pool, "break_interval", 60, 10, 240) as u64;
+    let duration_min = db::read_setting_u64(pool, "break_duration", 15, 5, 60) as u64;
+
+    // When did this session start?
+    let started_at: Option<String> = conn
+        .query_row("SELECT started_at FROM focus_sessions WHERE id = 1", [], |r| r.get(0))
+        .map_err(|e| format!("read session start: {e}"))?;
+    let elapsed_min = started_at
+        .and_then(|s| chrono::NaiveDateTime::parse_from_str(&s, "%Y-%m-%d %H:%M:%S").ok())
+        .map(|t| {
+            let now = chrono::Local::now().naive_local();
+            (now - t).num_minutes().max(0) as u64
+        })
+        .unwrap_or(0);
+
+    if elapsed_min < interval_min || elapsed_min % interval_min >= 2 {
+        // Not yet due, or we're more than 2 min past a due mark (already fired)
+        return Ok(());
+    }
+
+    LAST_BREAK_NOTIFIED_MIN.store(now_epoch_min, Ordering::Relaxed);
+
+    let _ = app.emit(
+        "break-reminder",
+        json!({
+            "message": format!("You've been focusing for {} minutes. Take a {}-minute break!", elapsed_min, duration_min),
+            "duration_minutes": duration_min,
+        }),
+    );
+
+    if db::read_setting_flag(pool, "sound_enabled", true) {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app
+            .notification()
+            .builder()
+            .title("Time for a break")
+            .body(format!(
+                "{} minutes of focus done — stretch your legs for {} minutes.",
+                elapsed_min, duration_min
+            ))
+            .show();
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn get_running_apps_linux() -> Vec<String> {
+    use sysinfo::{System, ProcessesToUpdate};
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    sys.processes()
+        .values()
+        .filter_map(|p| {
+            let name = p.name().to_string_lossy().to_string();
+            if crate::scanner::is_linux_system_process(&name) { return None; }
+            Some(name)
+        })
+        .collect()
 }

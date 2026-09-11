@@ -22,68 +22,118 @@ pub fn register_windows_startup() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn register_windows_startup() -> Result<(), String> {
+    // On macOS, we register via launchctl as a login item
+    // The actual binary path is determined at runtime
+    let exe = std::env::current_exe().map_err(|e| format!("resolve executable path: {e}"))?;
+    let exe_path = exe.to_string_lossy().to_string();
+    
+    // Write a plist to ~/Library/LaunchAgents/
+    let plist_dir = dirs::home_dir()
+        .ok_or_else(|| "home directory not found".to_string())?
+        .join("Library/LaunchAgents");
+    
+    std::fs::create_dir_all(&plist_dir).map_err(|e| format!("create launch agents dir: {e}"))?;
+    
+    let plist_name = "com.sdes.v3.plist";
+    let plist_path = plist_dir.join(plist_name);
+    
+    let plist_content = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.sdes.v3</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{}</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <false/>
+</dict>
+</plist>
+"#,
+        exe_path
+    );
+    
+    std::fs::write(&plist_path, plist_content).map_err(|e| format!("write plist: {e}"))?;
+    
+    // Load the login item
+    let _ = std::process::Command::new("launchctl")
+        .args(["load", plist_path.to_str().ok_or("invalid plist path")?])
+        .output();
+    
     Ok(())
 }
 
-/// Remove SDES from Windows startup.
-#[cfg(windows)]
-pub fn unregister_windows_startup() -> Result<(), String> {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
-    use winreg::RegKey;
-
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let run = hkcu
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Run",
-            KEY_SET_VALUE,
-        )
-        .map_err(|e| format!("open Run registry key: {e}"))?;
-
-    let _ = run.delete_value("SDES_V3");
+#[cfg(target_os = "linux")]
+pub fn register_windows_startup() -> Result<(), String> {
+    // On Linux, add to autostart directory
+    let exe = std::env::current_exe().map_err(|e| format!("resolve executable path: {e}"))?;
+    let exe_path = exe.to_string_lossy().to_string();
+    
+    let autostart_dir = dirs::home_dir()
+        .ok_or_else(|| "home directory not found".to_string())?
+        .join(".config/autostart");
+    
+    std::fs::create_dir_all(&autostart_dir).map_err(|e| format!("create autostart dir: {e}"))?;
+    
+    let desktop_file = autostart_dir.join("sdes-v3.desktop");
+    let desktop_content = format!(
+        r#"[Desktop Entry]
+Type=Application
+Exec={}
+Name=SDES V3
+Comment=Strict Discipline Enforcement System
+X-GNOME-Autostart-enabled=true
+"#,
+        exe_path
+    );
+    
+    std::fs::write(&desktop_file, desktop_content).map_err(|e| format!("write desktop file: {e}"))?;
+    
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn unregister_windows_startup() -> Result<(), String> {
+    // Remove the startup registration based on platform
+    #[cfg(target_os = "macos")]
+    {
+        let plist_dir = dirs::home_dir()
+            .ok_or_else(|| "home directory not found".to_string())?
+            .join("Library/LaunchAgents");
+        let plist_path = plist_dir.join("com.sdes.v3.plist");
+        let _ = std::fs::remove_file(&plist_path);
+    }
+    
+    #[cfg(target_os = "linux")]
+    {
+        let autostart_dir = dirs::home_dir()
+            .ok_or_else(|| "home directory not found".to_string())?
+            .join(".config/autostart");
+        let desktop_file = autostart_dir.join("sdes-v3.desktop");
+        let _ = std::fs::remove_file(&desktop_file);
+    }
+    
     Ok(())
 }
 
-/// Apply startup registration based on the persisted `startup_enabled` setting.
-pub fn sync_startup_registration(pool: &crate::db::DbPool) -> Result<(), String> {
-    if cfg!(debug_assertions) {
-        println!("[SDES Startup] Debug build detected. Skipping startup registration sync.");
-        let _ = unregister_windows_startup();
-        return Ok(());
-    }
-    let enabled = crate::db::read_system_setting(pool, "startup_enabled")?
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
+pub fn ensure_windows_startup_on_launch(pool: &r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>) -> Result<(), String> {
+    sync_startup_registration(pool)
+}
 
+pub fn sync_startup_registration(pool: &r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>) -> Result<(), String> {
+    let setting = crate::db::read_system_setting(pool, "startup_enabled")?;
+    // Accepts "true"/"1"/"yes"/"on" — the UI historically wrote "1"/"0"
+    let enabled = crate::db::parse_flag(setting.as_deref(), true);
     if enabled {
         register_windows_startup()
     } else {
         unregister_windows_startup()
     }
-}
-
-/// Called on every application launch — syncs Windows Run with persisted preference.
-pub fn ensure_windows_startup_on_launch(pool: &crate::db::DbPool) -> Result<(), String> {
-    if cfg!(debug_assertions) {
-        println!("[SDES Startup] Debug build detected. Unregistering startup entry if exists to avoid ERR_CONNECTION_REFUSED on reboot.");
-        let _ = unregister_windows_startup();
-        return Ok(());
-    }
-    match crate::db::read_system_setting(pool, "startup_enabled")? {
-        None => {
-            register_windows_startup()?;
-            let _ = crate::db::update_system_setting(pool, "startup_enabled", "1");
-        }
-        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => {
-            unregister_windows_startup()?;
-        }
-        Some(_) => register_windows_startup()?,
-    }
-    Ok(())
 }

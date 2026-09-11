@@ -150,16 +150,79 @@ function Home() {
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '24px', maxWidth: '1280px', width: '100%', marginBottom: '80px',
+          gap: '24px', maxWidth: '1280px', width: '100%', marginBottom: '48px',
         }}>
           <DownloadCard title="Windows 10 / 11" subtitle="Full desktop enforcement agent for maximum focus and system-level lockdown." status="AVAILABLE" icon={Monitor} accentColor={CYAN} buttonText="Download Desktop App" downloadUrl="/SDES_V3_Setup.exe" />
           <DownloadCard title="Browser Extension" subtitle="Cross-browser web enforcer. Blocks procrastination sites with zero lag." status="AVAILABLE" icon={Globe} accentColor={PINK} buttonText="Get Web Enforcer" downloadUrl="/sdes-browser-extension.zip" />
-          <DownloadCard title="macOS" subtitle="Mac enforcement agent with kernel-level web traffic monitoring." status="COMING SOON" icon={Apple} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
-          <DownloadCard title="Linux" subtitle="Linux enforcement agent built for productivity and development environments." status="COMING SOON" icon={Terminal} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
+          <DownloadCard title="macOS" subtitle="Native .dmg build — requires Apple's toolchain. Build it yourself on any Mac with one command (see setup guide)." status="COMING SOON" icon={Apple} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
+          <DownloadCard title="Linux" subtitle="Native packages for Debian/Ubuntu, Fedora/RHEL & any distro via AppImage. Install commands below." status="AVAILABLE" icon={Terminal} accentColor="#22c55e" buttonText="Download .deb Package" downloadUrl="/SDES_V3_amd64.deb" />
           <DownloadCard title="Mobile Companion" subtitle="Android & iOS mission sync. Never lose your focus stack on the go." status="COMING SOON" icon={Smartphone} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
         </div>
 
+        {/* Linux quick-install commands */}
+        <div style={{
+          maxWidth: '880px', width: '100%', marginBottom: '64px',
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px',
+        }}>
+          {[
+            {
+              label: 'Debian / Ubuntu / Mint',
+              cmd: 'sudo apt install ./SDES_V3_amd64.deb',
+              extra: 'or download the .deb above and double-click it',
+            },
+            {
+              label: 'Fedora / RHEL / openSUSE',
+              cmd: 'sudo dnf install ./SDES_V3_x86_64.rpm',
+              extra: 'or: sudo zypper in ./SDES_V3_x86_64.rpm',
+            },
+            {
+              label: 'Any distro (AppImage)',
+              cmd: 'chmod +x SDES_V3.AppImage && ./SDES_V3.AppImage',
+              extra: 'no installation needed — just run it',
+            },
+          ].map((item) => (
+            <div key={item.label} style={{
+              padding: '20px', borderRadius: '14px',
+              background: isDark ? 'rgba(10,10,18,0.7)' : 'rgba(255,255,255,0.85)',
+              border: `1px solid ${isDark ? 'rgba(34,197,94,0.2)' : 'rgba(34,197,94,0.35)'}`,
+              backdropFilter: 'blur(12px)',
+              transition: 'all 0.2s ease',
+            }}>
+              <div style={{
+                fontFamily: "'JetBrains Mono', monospace", fontSize: '10px',
+                fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase',
+                color: '#22c55e', marginBottom: '10px',
+                display: 'flex', alignItems: 'center', gap: '6px',
+              }}>
+                <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 6px #22c55e' }} />
+                {item.label}
+              </div>
+              <code style={{
+                display: 'block', padding: '10px 12px', borderRadius: '8px',
+                background: isDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.92)',
+                color: '#e2e8f0', fontFamily: "'JetBrains Mono', monospace",
+                fontSize: '11.5px', lineHeight: 1.5, overflowX: 'auto', whiteSpace: 'nowrap',
+              }}>
+                $ {item.cmd}
+              </code>
+              <p style={{ marginTop: '8px', fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8', fontFamily: "'Inter', sans-serif" }}>
+                {item.extra}
+              </p>
+            </div>
+          ))}
+        </div>
+
         <div style={{ width: '100%', maxWidth: '500px', height: '1px', background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)', marginBottom: '40px' }} />
+        <div style={{
+          marginBottom: '32px', padding: '14px 22px', borderRadius: '12px',
+          border: `1px dashed ${isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
+          fontFamily: "'JetBrains Mono', monospace", fontSize: '11.5px',
+          color: isDark ? '#64748b' : '#64748b', textAlign: 'center', lineHeight: 1.9,
+        }}>
+          BUILD FROM SOURCE (macOS · latest Windows) — clone the repo, then:<br />
+          <code style={{ color: isDark ? '#94a3b8' : '#334155' }}>npm install &amp;&amp; npm run tauri build</code>
+          <br />macOS outputs a .dmg · Windows outputs an .exe installer
+        </div>
         <p style={{ color: isDark ? '#64748b' : '#64748b', textAlign: 'center', maxWidth: '520px', lineHeight: '2.0', fontSize: '15px', fontFamily: "'Inter', sans-serif" }}>
           The difference between dreams and achievements is not talent. Not time. Not luck.<br />
           It is execution — disciplined, enforced, and repeated until it becomes who you are.

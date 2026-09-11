@@ -405,11 +405,14 @@ pub async fn update_schedule_block(
 #[tauri::command]
 pub async fn get_current_day_schedule(
     state: State<'_, AppState>,
+    date: Option<String>,
 ) -> Result<Vec<serde_json::Value>, String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || scheduler::fetch_current_day_schedule(&pool))
-        .await
-        .map_err(|e| format!("schedule fetch task failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        scheduler::fetch_current_day_schedule(&pool, &date.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| format!("schedule fetch task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -567,6 +570,7 @@ pub async fn get_latest_workspace_snapshot(
 
 #[tauri::command]
 pub async fn update_system_setting(
+    app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
     key: String,
     value: String,
@@ -574,13 +578,52 @@ pub async fn update_system_setting(
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         db::update_system_setting(&pool, &key, &value)?;
-        if key.trim().eq_ignore_ascii_case("startup_enabled") {
-            startup::sync_startup_registration(&pool)?;
+        match key.trim().to_ascii_lowercase().as_str() {
+            "startup_enabled" => {
+                startup::sync_startup_registration(&pool)?;
+            }
+            "tray_enabled" => {
+                // LIVE tray toggle (runs on main thread internally)
+                crate::tray::apply_tray_setting(
+                    &app_handle,
+                    db::read_setting_flag(&pool, "tray_enabled", false),
+                );
+            }
+            _ => {}
         }
         Ok(())
     })
     .await
     .map_err(|e| format!("update system setting task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn verify_password(
+    state: State<'_, AppState>,
+    password: String,
+) -> Result<bool, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = pool.get().map_err(|e| e.to_string())?;
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT password_hash FROM system_status WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("read password hash: {e}"))?
+            .flatten();
+        // No password configured → lock is open
+        let Some(stored) = stored else { return Ok(true) };
+        if stored.is_empty() {
+            return Ok(true);
+        }
+        let hashed = db::sha256_hex(password.as_bytes());
+        Ok(hashed == stored)
+    })
+    .await
+    .map_err(|e| format!("verify password task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -737,11 +780,7 @@ pub async fn force_system_refresh(
     let snapshot = read_live_health(&state)?;
 
     // Attempt to clear temporary system cache / memory
-    let temp_dirs = [
-        std::env::var("TEMP").unwrap_or_else(|_| r"C:\Windows\Temp".to_string()),
-        std::env::var("TMP").unwrap_or_else(|_| r"C:\Windows\Temp".to_string()),
-        r"C:\Windows\Temp".to_string(),
-    ];
+    let temp_dirs = get_temp_dirs();
     for dir_str in &temp_dirs {
         let dir = Path::new(dir_str);
         if dir.exists() {
@@ -770,6 +809,32 @@ pub async fn force_system_refresh(
     let _ = app.emit("pc-health-update", payload.clone());
 
     Ok(payload)
+}
+
+fn get_temp_dirs() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        vec![
+            std::env::var("TEMP").unwrap_or_else(|_| r"C:\Windows\Temp".to_string()),
+            std::env::var("TMP").unwrap_or_else(|_| r"C:\Windows\Temp".to_string()),
+            r"C:\Windows\Temp".to_string(),
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        vec![
+            std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_string()),
+            "/tmp".to_string(),
+        ]
+    }
+    #[cfg(target_os = "linux")]
+    {
+        vec![
+            std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_string()),
+            "/tmp".to_string(),
+            std::env::var("XDG_CACHE_HOME").unwrap_or_else(|_| "$HOME/.cache".to_string()),
+        ]
+    }
 }
 
 /// Resume the most recently ended focus session: restore workspace & re-open resources.
@@ -924,9 +989,10 @@ pub async fn save_schedule_bulk(
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         conn.execute("BEGIN TRANSACTION", [])
             .map_err(|e| format!("begin transaction: {e}"))?;
+        // Only replace TODAY's plan — past days are immutable history
         conn.execute(
-            "DELETE FROM schedules WHERE status != 'in_progress'",
-            [],
+            "DELETE FROM schedules WHERE date_stamp = ?1 AND status != 'in_progress'",
+            [&today],
         )
         .map_err(|e| format!("delete schedule blocks: {e}"))?;
         for block in &blocks {
@@ -936,14 +1002,15 @@ pub async fn save_schedule_bulk(
                 &block.date_stamp
             };
             conn.execute(
-                "INSERT INTO schedules (task_name, start_time, end_time, date_stamp, status)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO schedules (task_name, start_time, end_time, date_stamp, status, template_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 rusqlite::params![
                     block.task_name,
                     block.start_time,
                     block.end_time,
                     block_today,
                     block.status,
+                    block.template_id,
                 ],
             )
             .map_err(|e| format!("insert schedule block: {e}"))?;
@@ -1224,4 +1291,99 @@ pub fn get_local_ip() -> Result<String, String> {
     local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .map_err(|e| e.to_string())
+}
+
+/* ═══════════ SCHEDULE: HISTORY / TEMPLATES / ALLOWLISTS ═══════════ */
+
+#[tauri::command]
+pub async fn get_schedule_history(
+    state: State<'_, AppState>,
+    from_date: String,
+    to_date: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        scheduler::get_schedule_history(&pool, &from_date, &to_date)
+    })
+    .await
+    .map_err(|e| format!("schedule history task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn list_focus_templates() -> Result<Vec<crate::templates::FocusTemplate>, String> {
+    crate::templates::list_templates()
+}
+
+#[tauri::command]
+pub async fn set_block_allowlist(
+    state: State<'_, AppState>,
+    schedule_id: i64,
+    apps: Vec<String>,
+    urls: Vec<String>,
+) -> Result<(), String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        db::save_schedule_permitted_apps(&pool, schedule_id, &apps)?;
+        db::save_schedule_permitted_urls(&pool, schedule_id, &urls)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("set block allowlist task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn apply_template_to_block(
+    state: State<'_, AppState>,
+    schedule_id: i64,
+    template_id: String,
+) -> Result<(), String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let tpl = crate::templates::get_template(&template_id)?;
+        // Record the template on the block + seed its allowlists (enforcement reads these LIVE)
+        let conn = pool.get().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE schedules SET template_id = ?1 WHERE id = ?2",
+            rusqlite::params![template_id, schedule_id],
+        )
+        .map_err(|e| format!("tag block with template: {e}"))?;
+        drop(conn);
+        db::save_schedule_permitted_apps(&pool, schedule_id, &tpl.apps)?;
+        db::save_schedule_permitted_urls(&pool, schedule_id, &tpl.websites)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("apply template task failed: {e}"))?
+}
+
+/* ═══════════ FILE SCANNER ═══════════ */
+
+#[tauri::command]
+pub async fn start_file_scan(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    roots: Option<Vec<String>>,
+) -> Result<serde_json::Value, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_scanner::run_scan(&pool, app_handle, roots.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| format!("file scan task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_latest_file_scan_report(
+    state: State<'_, AppState>,
+) -> Result<Option<serde_json::Value>, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::file_scanner::latest_report(&pool))
+        .await
+        .map_err(|e| format!("file scan report task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cancel_file_scan() -> Result<(), String> {
+    crate::file_scanner::cancel_file_scan();
+    Ok(())
 }

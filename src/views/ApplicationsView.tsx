@@ -104,6 +104,53 @@ const AVAILABLE_CATEGORIES = [
   "System",
 ];
 
+const BRAND_LOGOS: Array<{ keywords: string[]; url: string }> = [
+  { keywords: ["code", "vscode", "visual studio code"], url: "https://img.icons8.com/color/48/visual-studio-code-2019.png" },
+  { keywords: ["chrome", "google chrome"], url: "https://img.icons8.com/color/48/chrome--v1.png" },
+  { keywords: ["pycharm"], url: "https://img.icons8.com/color/48/pycharm.png" },
+  { keywords: ["notion"], url: "https://img.icons8.com/fluency/48/notion.png" },
+  { keywords: ["discord"], url: "https://img.icons8.com/color/48/discord-logo.png" },
+  { keywords: ["spotify"], url: "https://img.icons8.com/color/48/spotify--v1.png" },
+  { keywords: ["firefox"], url: "https://img.icons8.com/color/48/firefox.png" },
+  { keywords: ["edge", "msedge"], url: "https://img.icons8.com/color/48/ms-edge.png" },
+  { keywords: ["brave"], url: "https://img.icons8.com/color/48/brave-web-browser.png" },
+  { keywords: ["opera"], url: "https://img.icons8.com/color/48/opera.png" },
+  { keywords: ["slack"], url: "https://img.icons8.com/color/48/slack-new.png" },
+  { keywords: ["teams"], url: "https://img.icons8.com/color/48/microsoft-teams.png" },
+  { keywords: ["zoom"], url: "https://img.icons8.com/color/48/zoom.png" },
+  { keywords: ["postman"], url: "https://img.icons8.com/external-tal-revivo-color-tal-revivo/48/external-postman-is-the-only-complete-api-development-environment-logo-color-tal-revivo.png" },
+  { keywords: ["docker"], url: "https://img.icons8.com/color/48/docker.png" },
+  { keywords: ["git", "bash"], url: "https://img.icons8.com/color/48/git.png" },
+  { keywords: ["python"], url: "https://img.icons8.com/color/48/python.png" },
+  { keywords: ["node"], url: "https://img.icons8.com/color/48/nodejs.png" },
+  { keywords: ["sublime"], url: "https://img.icons8.com/color/48/sublime-text.png" },
+  { keywords: ["intellij", "idea"], url: "https://img.icons8.com/color/48/intellij-idea.png" },
+  { keywords: ["android", "studio64"], url: "https://img.icons8.com/color/48/android-studio.png" },
+  { keywords: ["obsidian"], url: "https://img.icons8.com/fluency/48/obsidian.png" },
+  { keywords: ["word", "winword"], url: "https://img.icons8.com/color/48/ms-word.png" },
+  { keywords: ["excel"], url: "https://img.icons8.com/color/48/ms-excel.png" },
+  { keywords: ["powerpoint", "powerpnt"], url: "https://img.icons8.com/color/48/ms-powerpoint.png" },
+  { keywords: ["photoshop"], url: "https://img.icons8.com/color/48/adobe-photoshop.png" },
+  { keywords: ["figma"], url: "https://img.icons8.com/color/48/figma.png" },
+  { keywords: ["vlc"], url: "https://img.icons8.com/color/48/vlc.png" },
+  { keywords: ["steam"], url: "https://img.icons8.com/color/48/steam.png" },
+  { keywords: ["telegram"], url: "https://img.icons8.com/color/48/telegram-app.png" },
+  { keywords: ["whatsapp"], url: "https://img.icons8.com/color/48/whatsapp.png" },
+  { keywords: ["calc", "calculator"], url: "https://img.icons8.com/color/48/calculator.png" },
+  { keywords: ["notepad"], url: "https://img.icons8.com/color/48/notepad.png" },
+  { keywords: ["terminal", "cmd", "powershell"], url: "https://img.icons8.com/color/48/console.png" },
+];
+
+function getBrandIconUrl(exeName?: string, displayName?: string): string | undefined {
+  const str = `${exeName || ""} ${displayName || ""}`.toLowerCase();
+  for (const item of BRAND_LOGOS) {
+    if (item.keywords.some(kw => str.includes(kw))) {
+      return item.url;
+    }
+  }
+  return undefined;
+}
+
 function getAppIcon(category: string, exeName: string) {
   const name = (exeName || "").toLowerCase();
   const cat = (category || "").toLowerCase();
@@ -180,12 +227,12 @@ function StatusDot({ color }: { color: string }) {
 }
 
 const glassCardStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.05)",
-  backdropFilter: "blur(0.5px)",
-  WebkitBackdropFilter: "blur(0.5px)",
-  borderRadius: 14,
-  border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+  background: "rgba(10, 20, 35, 0.45)",
+  backdropFilter: "blur(24px) saturate(180%)",
+  WebkitBackdropFilter: "blur(24px) saturate(180%)",
+  borderRadius: 16,
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  boxShadow: "0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15)",
 };
 
 const appCardVariants = {
@@ -389,12 +436,16 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
         };
       } else {
         const isWhitelisted = app.isWhitelisted;
+        const base64Icon = app.iconBase64 || app.icon_base64 || app.iconData;
+        const directUrl = app.iconUrl || app.icon_url;
+        const brandLogo = getBrandIconUrl(app.exeName, app.displayName || app.name);
+        
         return {
-          id: app.id,
-          name: app.displayName || app.exeName,
+          id: app.id || app.exeName,
+          name: app.displayName || app.name || app.exeName,
           exeName: app.exeName,
-          icon: getAppIcon(app.category, app.exeName),
-          iconUrl: app.iconBase64 ? `data:image/png;base64,${app.iconBase64}` : undefined,
+          icon: getAppIcon(app.category || "", app.exeName || ""),
+          iconUrl: base64Icon ? `data:image/png;base64,${base64Icon}` : (directUrl || brandLogo),
           category: app.category || "Uncategorized",
           categoryType: isWhitelisted ? "productive" : "distracting",
           isWhitelisted: isWhitelisted,
@@ -551,13 +602,10 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       </div>
 
       {/* ── KPI Cards (Styled perfectly like goal screen) ── */}
-      <div className="grid grid-cols-5 gap-4 w-full">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full mb-6">
         {dynamicKpiCards.map((card) => (
           <div
             key={card.label}
-            
-            
-            
             className="dashboard-card" style={{ ...glassCardStyle, padding: "16px 20px", display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative", overflow: "hidden" }}
             onMouseEnter={handleCardEnter}
             onMouseLeave={handleCardLeave}
@@ -596,10 +644,10 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
         <div className="flex-1">
           {/* ──────────────── OVERVIEW TAB ──────────────── */}
           {activeTab === "Overview" && (
-            <div className="grid grid-cols-12 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Usage Table Preview */}
               <div
-   className="col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
+   className="col-span-12 lg:col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
             onMouseEnter={handleCardEnter}
             onMouseLeave={handleCardLeave}
           >
@@ -1152,9 +1200,6 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
           {/* ──────────────── USAGE ANALYTICS TAB ──────────────── */}
           {activeTab === "Usage Analytics" && (
             <div
-              
-              
-              
               className="flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0 }}
             >
               <div className="p-5 pb-4 border-b border-white/10">
@@ -1163,7 +1208,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                   <p className="text-slate-400 text-xs mt-1">Real-time metrics and usage patterns for executable tracking.</p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4 p-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-5">
                 
                 {/* Allowed vs Restricted Split */}
                 <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col gap-4">
@@ -1216,6 +1261,50 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                   </div>
                 </div>
                 
+              </div>
+            </div>
+          )}
+
+          {/* ──────────────── APP GROUPS TAB ──────────────── */}
+          {activeTab === "App Groups" && (
+            <div className="flex flex-col gap-6">
+              <div className="dashboard-card p-6" style={glassCardStyle}>
+                <div className="flex flex-wrap justify-between items-center gap-4 mb-4 border-b border-white/10 pb-4">
+                  <div>
+                    <h2 className="text-white text-sm font-bold tracking-[0.12em] uppercase" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATION GROUPS</h2>
+                    <p className="text-slate-400 text-xs mt-1">Group applications together to apply blanket focus rules and execution limits.</p>
+                  </div>
+                  <button className="sdes-btn-primary py-2 px-4 text-xs font-bold">
+                    <Plus size={14} /> Create App Group
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+                  {[
+                    { name: "Development Tools", count: "12 Apps", status: "Whitelisted", color: "#06b6d4", description: "IDE, Compilers, Command Line, Git & Terminal tools" },
+                    { name: "Communication Suite", count: "8 Apps", status: "Restricted on Focus", color: "#8b5cf6", description: "Slack, Discord, Teams, Email clients & Chat" },
+                    { name: "Web Browsers", count: "5 Apps", status: "Time Limited (2h/day)", color: "#f59e0b", description: "Chrome, Edge, Firefox, Brave, Opera" },
+                    { name: "Media & Entertainment", count: "14 Apps", status: "Blocked Always", color: "#ef4444", description: "Spotify, VLC, Steam, Games & Streaming" },
+                    { name: "Office & Productivity", count: "9 Apps", status: "Whitelisted", color: "#22c55e", description: "Notion, Word, Excel, Obsidian, PDF Viewers" },
+                    { name: "System Utilities", count: "18 Apps", status: "System Neutral", color: "#64748b", description: "Explorer, Task Manager, Settings, Drivers" },
+                  ].map(group => (
+                    <div key={group.name} className="dashboard-card p-5 flex flex-col justify-between hover:border-cyan-500/40 transition-all" style={glassCardStyle}>
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-sm font-bold text-white">{group.name}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md" style={{ background: `${group.color}20`, color: group.color, border: `1px solid ${group.color}40` }}>
+                            {group.count}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed mb-4">{group.description}</p>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-white/5 pt-3">
+                        <span className="text-[11px] font-medium text-slate-300">{group.status}</span>
+                        <button className="text-xs font-bold text-cyan-400 hover:underline">Manage Group →</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}

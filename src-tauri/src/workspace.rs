@@ -262,9 +262,31 @@ fn launch_app(path: &str) -> Result<(), String> {
         return Err(format!("application not found: {trimmed}"));
     }
 
-    Command::new(trimmed)
-        .spawn()
-        .map_err(|e| format!("failed to launch app {trimmed}: {e}"))?;
+    #[cfg(windows)]
+    {
+        Command::new(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to launch app {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, use open command
+        let _ = std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open app {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // On Linux, try to launch with xdg-open or directly
+        let _ = std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open app {trimmed}: {e}"))?;
+    }
+
     Ok(())
 }
 
@@ -278,10 +300,33 @@ fn launch_folder(path: &str) -> Result<(), String> {
         return Err(format!("folder not found: {trimmed}"));
     }
 
-    Command::new("explorer")
-        .arg(trimmed)
-        .spawn()
-        .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
+    #[cfg(windows)]
+    {
+        Command::new("explorer")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, use open command
+        let _ = std::process::Command::new("open")
+            .arg("-R")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // On Linux, use xdg-open
+        let _ = std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
+    }
+
     Ok(())
 }
 
@@ -295,10 +340,32 @@ fn launch_url(url: &str) -> Result<(), String> {
         return Err(format!("unsupported url scheme: {trimmed}"));
     }
 
-    Command::new("cmd")
-        .args(["/C", "start", "", trimmed])
-        .spawn()
-        .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, use open command
+        let _ = std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // On Linux, use xdg-open
+        let _ = std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
+    }
+
     Ok(())
 }
 
@@ -318,9 +385,148 @@ fn collect_visible_windows() -> Vec<WindowEntry> {
         return collector.entries;
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        Vec::new()
+        // macOS: use CGWindowListCopyWindowInfo to get on-screen windows
+        let mut entries = Vec::new();
+        
+        let options = kCGWindowListOptionOnScreenOnly;
+        let windows: *mut c_void = unsafe {
+            CGWindowListCopyWindowInfo(options, kCGNullWindowID)
+        };
+        
+        if !windows.is_null() {
+            let count = unsafe { objc_msg_send::<id>(windows, "count") };
+            
+            for i in 0..count {
+                let window_dict: *mut c_void = unsafe {
+                    objc_msg_send::<id>(windows, "objectAtIndex:", i)
+                };
+                
+                if window_dict.is_null() {
+                    continue;
+                }
+                
+                // Get the title
+                let title: String = unsafe {
+                    let key = "kCGWindowOwnerName\0" as *const u8 as *const c_void;
+                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
+                    if !value.is_null() {
+                        let string: id = unsafe { *(value as *const id) };
+                        let mut buffer = [0u8; 256];
+                        if CFStringGetCString(string, &mut buffer, buffer.len(), 4 /* NSUTF8StringEncoding */) {
+                            String::from_utf8_lossy(&buffer).trim().to_string()
+                        } else {
+                            String::new()
+                        }
+                    } else {
+                        String::new()
+                    }
+                };
+                
+                // Get the PID
+                let pid: u32 = unsafe {
+                    let key = "kCGWindowOwnerPID\0" as *const u8 as *const c_void;
+                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
+                    if !value.is_null() {
+                        let number: id = unsafe { *(value as *const id) };
+                        let pid_val: i64 = unsafe { objc_msg_send(number, "integerValue") };
+                        pid_val as u32
+                    } else {
+                        0
+                    }
+                };
+                
+                if !title.is_empty() && pid > 0 {
+                    entries.push(WindowEntry {
+                        title,
+                        pid,
+                    });
+                }
+            }
+        }
+        
+        // Release
+        unsafe { CFRelease(windows) };
+        
+        entries
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // Linux: try xlsclients first
+        let mut entries = Vec::new();
+        
+        let output = std::process::Command::new("xlsclients")
+            .args(["-tree"])
+            .output();
+        
+        if let Ok(output) = &output {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for line in stdout.lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 2 {
+                    if let Some(pid_str) = parts.get(1) {
+                        if let Ok(pid) = pid_str.parse::<u32>() {
+                            if pid > 4 {
+                                // Try to get the window title from /proc
+                                let cmdline_path = format!("/proc/{}/cmdline", pid_str);
+                                if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
+                                    let title = cmdline
+                                        .splitn(2, '\0')
+                                        .next()
+                                        .unwrap_or("")
+                                        .to_string();
+                                    if !title.is_empty() {
+                                        entries.push(WindowEntry {
+                                            title,
+                                            pid,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // xlsclients not available, try /proc-based approach
+            if let Ok(entries_dir) = std::fs::read_dir("/proc") {
+                for entry in entries_dir.flatten() {
+                    let name = entry.file_name();
+                    let name_str = match name.to_str() {
+                        Some(s) => s,
+                        None => continue,
+                    };
+                    
+                    if !name_str.parse::<u64>().is_ok() {
+                        continue;
+                    }
+                    
+                    let pid = name_str.parse::<u32>().unwrap_or(0);
+                    if pid == 0 || pid <= 4 {
+                        continue;
+                    }
+                    
+                    let cmdline_path = format!("/proc/{}/cmdline", name_str);
+                    if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
+                        let title = cmdline
+                            .splitn(2, '\0')
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        if !title.is_empty() {
+                            entries.push(WindowEntry {
+                                title,
+                                pid,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        
+        entries
     }
 }
 

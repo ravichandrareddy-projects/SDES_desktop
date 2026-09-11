@@ -35,6 +35,11 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<AnimationPrefs>(DEFAULTS);
 
   useEffect(() => {
+    document.body.classList.toggle("animations-off", !prefs.globalMotion);
+    return () => document.body.classList.remove("animations-off");
+  }, [prefs.globalMotion]);
+
+  useEffect(() => {
     if (!inTauriShell()) return;
     getSystemSettings()
       .then((s) => {

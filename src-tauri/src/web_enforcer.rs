@@ -128,7 +128,11 @@ async fn extension_heartbeat(
 #[serde(rename_all = "camelCase")]
 struct MobileSyncResponse {
     is_active: bool,
+    schedule_id: Option<i64>,
     task_name: Option<String>,
+    started_at: Option<String>,
+    today_schedule: Vec<serde_json::Value>,
+    connected: bool,
 }
 
 async fn mobile_sync(
@@ -145,10 +149,22 @@ async fn mobile_sync(
         let pool = state.pool.clone();
         move || {
             let conn = pool.get().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            let session = guardian::read_session_public(&conn).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let session = guardian::read_session_public(&conn).unwrap_or(db::FocusSessionState {
+                is_active: false,
+                schedule_id: None,
+                task_name: None,
+                started_at: None,
+            });
+
+            let today_schedule = crate::scheduler::fetch_current_day_schedule(&pool, "").unwrap_or_default();
+
             Ok::<_, StatusCode>(MobileSyncResponse {
                 is_active: session.is_active,
+                schedule_id: session.schedule_id,
                 task_name: session.task_name,
+                started_at: session.started_at,
+                today_schedule,
+                connected: true,
             })
         }
     })
@@ -256,14 +272,18 @@ async fn check_url(
             "reason": result.reason,
         });
         let _ = state.app.emit("enforcement-violation", payload);
-        let _ = state.app.emit(
-            "warning-animation",
-            serde_json::json!({
-                "url": url,
-                "message": result.reason,
-                "grace_seconds": 0,
-            }),
-        );
+        // Respect the LIVE "Distraction Alerts" setting
+        let alerts_on = crate::db::read_setting_flag(&state.pool, "distraction_alerts", true);
+        if alerts_on {
+            let _ = state.app.emit(
+                "warning-animation",
+                serde_json::json!({
+                    "url": url,
+                    "message": result.reason,
+                    "grace_seconds": 0,
+                }),
+            );
+        }
     }
 
     Ok(Json(result))
@@ -279,6 +299,22 @@ fn evaluate_url(pool: &DbPool, url: &str, title: Option<&str>) -> Result<CheckUr
 
     let conn = pool.get().map_err(|e| e.to_string())?;
     let session = guardian::read_session_public(&conn)?;
+
+    // LIVE setting: distraction_block_level = "off" disables web blocking instantly
+    let level_raw = db::read_system_setting(pool, "distraction_block_level")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "moderate".to_string());
+    if matches!(level_raw.trim().to_ascii_lowercase().as_str(), "off" | "disabled") {
+        let score = db::read_focus_score_from_conn(&conn)?;
+        return Ok(CheckUrlResponse {
+            allowed: true,
+            action: "allow",
+            score_delta: 0,
+            focus_score: score,
+            reason: "Distraction Block Level is OFF — browsing unrestricted.".to_string(),
+        });
+    }
 
     if !session.is_active {
         let score = db::read_focus_score_from_conn(&conn)?;
@@ -346,6 +382,9 @@ fn is_url_permitted(
     if lower.starts_with("http://localhost")
         || lower.starts_with("https://localhost")
         || lower.contains("127.0.0.1")
+        || lower.contains("localhost:")
+        || lower.contains("tauri.localhost")
+        || lower.ends_with(".localhost")
         || lower == "about:blank"
         || lower.starts_with("chrome://")
         || lower.starts_with("edge://")

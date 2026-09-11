@@ -1,5 +1,6 @@
 use crate::db::DbPool;
 
+use chrono::Local;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,8 @@ pub struct ScheduleBlock {
     pub end_time: String,
     pub date_stamp: String,
     pub status: String,
+    #[serde(default)]
+    pub template_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,10 +117,20 @@ fn default_book_folder(task_name: &str) -> String {
         "General Study"
     };
 
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        return format!(r"{userprofile}\Documents\SDES\Books\{subfolder}");
+    // Cross-platform Documents dir (Windows / macOS / Linux)
+    if let Some(docs) = dirs::document_dir() {
+        return docs.join("SDES").join("Books").join(subfolder).to_string_lossy().to_string();
     }
-    format!(r"C:\SDES\Books\{subfolder}")
+    if let Some(home) = dirs::home_dir() {
+        return home
+            .join("Documents")
+            .join("SDES")
+            .join("Books")
+            .join(subfolder)
+            .to_string_lossy()
+            .to_string();
+    }
+    format!("SDES/Books/{subfolder}")
 }
 
 fn query_installed_path(
@@ -249,14 +262,15 @@ pub fn persist_block(
     block: &ScheduleBlock,
 ) -> Result<(i64, Vec<AssignedResource>), String> {
     conn.execute(
-        "INSERT INTO schedules (task_name, start_time, end_time, date_stamp, status)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO schedules (task_name, start_time, end_time, date_stamp, status, template_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             block.task_name,
             block.start_time,
             block.end_time,
             block.date_stamp,
             block.status,
+            block.template_id,
         ],
     )
     .map_err(|e| format!("insert schedule block: {e}"))?;
@@ -297,14 +311,16 @@ pub fn update_block(pool: &DbPool, block: ScheduleBlock) -> Result<(), String> {
                          start_time = ?2,
                          end_time = ?3,
                          date_stamp = ?4,
-                         status = ?5
-                     WHERE id = ?6",
+                         status = ?5,
+                         template_id = COALESCE(?6, template_id)
+                     WHERE id = ?7",
                     params![
                         block.task_name,
                         block.start_time,
                         block.end_time,
                         block.date_stamp,
                         block.status,
+                        block.template_id,
                         id,
                     ],
                 )
@@ -352,19 +368,29 @@ fn delete_block(pool: &DbPool, id: i64) -> Result<(), String> {
     Ok(())
 }
 
-pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value>, String> {
+pub fn fetch_current_day_schedule(
+    pool: &DbPool,
+    date_override: &str,
+) -> Result<Vec<serde_json::Value>, String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
+    let today = if date_override.trim().is_empty() {
+        Local::now().format("%Y-%m-%d").to_string()
+    } else {
+        date_override.to_string()
+    };
 
     let mut stmt = conn
         .prepare(
-            "SELECT id, task_name, start_time, end_time, date_stamp, status
+            "SELECT id, task_name, start_time, end_time, date_stamp, status,
+                    COALESCE(tick_status, 'pending'), COALESCE(focus_seconds, 0), template_id
              FROM schedules
+             WHERE date_stamp = ?1
              ORDER BY start_time ASC",
         )
         .map_err(|e| format!("prepare schedule query: {e}"))?;
 
     let block_rows = stmt
-        .query_map([], |row| {
+        .query_map([&today], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
@@ -372,6 +398,9 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, i64>(7)?,
+                row.get::<_, Option<String>>(8)?,
             ))
         })
         .map_err(|e| format!("query schedules: {e}"))?;
@@ -379,7 +408,7 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
     let mut result = Vec::new();
 
     for row in block_rows {
-        let (id, task_name, start_time, end_time, date_stamp, status) =
+        let (id, task_name, start_time, end_time, date_stamp, status, tick_status, focus_seconds, template_id) =
             row.map_err(|e| format!("read schedule row: {e}"))?;
 
         let mut resource_stmt = conn
@@ -395,7 +424,7 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
             .query_map([id], |row| {
                 let resource_type: String = row.get(2)?;
                 let resource_value: String = row.get(3)?;
-                
+
                 let path_label = std::path::Path::new(&resource_value)
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -426,6 +455,26 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
             .filter_map(|r| r.ok())
             .collect();
 
+        // Per-block allowed apps + websites (single source of truth for enforcement UI)
+        let permitted_apps: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT process_name FROM schedule_permitted_apps WHERE schedule_id = ?1 ORDER BY id")
+                .map_err(|e| format!("prepare permitted apps: {e}"))?;
+            let rows = stmt
+                .query_map([id], |r| r.get::<_, String>(0))
+                .map_err(|e| format!("query permitted apps: {e}"))?;
+            rows.flatten().collect()
+        };
+        let permitted_urls: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT domain_pattern FROM schedule_permitted_urls WHERE schedule_id = ?1 ORDER BY id")
+                .map_err(|e| format!("prepare permitted urls: {e}"))?;
+            let rows = stmt
+                .query_map([id], |r| r.get::<_, String>(0))
+                .map_err(|e| format!("query permitted urls: {e}"))?;
+            rows.flatten().collect()
+        };
+
         result.push(serde_json::json!({
             "id": id,
             "task_name": task_name,
@@ -433,9 +482,95 @@ pub fn fetch_current_day_schedule(pool: &DbPool) -> Result<Vec<serde_json::Value
             "end_time": end_time,
             "date_stamp": date_stamp,
             "status": status,
+            "tick_status": tick_status,
+            "focus_seconds": focus_seconds,
+            "template_id": template_id,
             "resources": resources,
+            "permitted_apps": permitted_apps,
+            "permitted_urls": permitted_urls,
         }));
     }
 
     Ok(result)
+}
+
+/// History: per-day rollups with system tick marks for a date range.
+pub fn get_schedule_history(
+    pool: &DbPool,
+    from_date: &str,
+    to_date: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+
+    let mut day_stmt = conn
+        .prepare(
+            "SELECT DISTINCT date_stamp FROM schedules
+             WHERE date_stamp >= ?1 AND date_stamp <= ?2
+             ORDER BY date_stamp DESC",
+        )
+        .map_err(|e| format!("prepare history days: {e}"))?;
+    let days: Vec<String> = day_stmt
+        .query_map([from_date, to_date], |r| r.get::<_, String>(0))
+        .map_err(|e| format!("query history days: {e}"))?
+        .flatten()
+        .collect();
+
+    let mut result = Vec::new();
+    for day in days {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_name, start_time, end_time, status,
+                        COALESCE(tick_status,'pending'), COALESCE(focus_seconds,0), template_id
+                 FROM schedules WHERE date_stamp = ?1 ORDER BY start_time",
+            )
+            .map_err(|e| format!("prepare history blocks: {e}"))?;
+        let blocks: Vec<serde_json::Value> = stmt
+            .query_map([&day], |r| {
+                Ok(serde_json::json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "task_name": r.get::<_, String>(1)?,
+                    "start_time": r.get::<_, String>(2)?,
+                    "end_time": r.get::<_, String>(3)?,
+                    "status": r.get::<_, String>(4)?,
+                    "tick_status": r.get::<_, String>(5)?,
+                    "focus_seconds": r.get::<_, i64>(6)?,
+                    "template_id": r.get::<_, Option<String>>(7)?,
+                }))
+            })
+            .map_err(|e| format!("query history blocks: {e}"))?
+            .flatten()
+            .collect();
+
+        let done = blocks.iter().filter(|b| b["tick_status"] == "done").count();
+        let missed = blocks.iter().filter(|b| b["tick_status"] == "missed").count();
+        let focus_secs: i64 = blocks
+            .iter()
+            .filter_map(|b| b["focus_seconds"].as_i64())
+            .sum();
+
+        result.push(serde_json::json!({
+            "date": day,
+            "blocks": blocks,
+            "blocks_done": done,
+            "blocks_missed": missed,
+            "blocks_total": blocks.len(),
+            "focus_minutes": focus_secs / 60,
+        }));
+    }
+
+    Ok(result)
+}
+
+/// System-managed tick update (used by guardian auto-ticking).
+pub fn set_block_tick(
+    conn: &Connection,
+    schedule_id: i64,
+    tick_status: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE schedules SET tick_status = ?1 WHERE id = ?2",
+        params![tick_status, schedule_id],
+    )
+    .map_err(|e| format!("set block tick: {e}"))?;
+    Ok(())
 }

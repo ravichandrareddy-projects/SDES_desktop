@@ -4,6 +4,8 @@ mod commands;
 
 mod db;
 
+mod file_scanner;
+
 mod guardian;
 
 mod guardian_watchdog;
@@ -14,11 +16,15 @@ mod scanner;
 
 mod scheduler;
 
+mod templates;
+
 mod telemetry;
 
 mod web_enforcer;
 
 mod startup;
+
+mod tray;
 
 mod workspace;
 
@@ -70,15 +76,25 @@ pub fn run() {
 
         .plugin(tauri_plugin_notification::init())
 
-        .plugin(tauri_plugin_updater::Builder::new().build())
-
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let window_clone = window.clone();
                 let app_handle = window.app_handle().clone();
-                
+
                 tauri::async_runtime::spawn(async move {
+                    // Tray enabled? Then X hides to tray instead of quitting.
+                    let tray_on = app_handle
+                        .try_state::<crate::commands::AppState>()
+                        .map(|state| crate::db::read_setting_flag(&state.db, "tray_enabled", false))
+                        .unwrap_or(false);
+
+                    if tray_on {
+                        println!("[SDES Close Hook] Tray enabled — hiding to system tray.");
+                        let _ = window_clone.hide();
+                        return;
+                    }
+
                     println!("[SDES Close Hook] Intercepted close requested. Saving workspace snapshot...");
                     if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
                         let pool = state.db.clone();
@@ -90,7 +106,7 @@ pub fn run() {
                             Err(err) => eprintln!("[SDES Close Hook] Thread error: {:?}", err),
                         }
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+                    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
                     println!("[SDES Close Hook] Closing window now.");
                     let _ = window_clone.destroy();
                 });
@@ -99,6 +115,17 @@ pub fn run() {
 
         .setup(move |app| {
             let handle = app.handle().clone();
+
+            // System tray (respects tray_enabled setting; live-toggled from Settings)
+            {
+                let pool_ref = startup_pool.clone();
+                let tray_on = crate::db::read_setting_flag(&pool_ref, "tray_enabled", false);
+                if tray_on {
+                    if let Err(err) = tray::setup_tray(app) {
+                        eprintln!("[SDES Tray] setup failed: {err}");
+                    }
+                }
+            }
 
             let startup_pool_clone = startup_pool.clone();
             tauri::async_runtime::spawn(async move {
@@ -202,6 +229,14 @@ pub fn run() {
             commands::check_extension_active,
             commands::get_local_ip,
             commands::is_mobile_connected,
+            commands::get_schedule_history,
+            commands::list_focus_templates,
+            commands::set_block_allowlist,
+            commands::apply_template_to_block,
+            commands::start_file_scan,
+            commands::get_latest_file_scan_report,
+            commands::cancel_file_scan,
+            commands::verify_password,
         ])
 
         .run(tauri::generate_context!())

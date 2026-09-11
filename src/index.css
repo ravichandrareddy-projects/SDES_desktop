@@ -136,67 +136,46 @@ body {
 }
 
 /* =========================================================
-   GLOBAL CARD RESET — applies to ALL screens
-   This is the single source of truth for the glass look.
-   It overrides:
-   - inline styles
-   - Tailwind gradient/background utility classes
-   - any colored ::before / ::after overlay layers
+   TRUE LIQUID GLASS & INTERFACE SYSTEM
    ========================================================= */
 
-/* 1. Kill any pseudo-element color blobs/overlays inside cards */
-.sdes-glass::before,
-.sdes-glass::after,
-.dashboard-card::before,
-.dashboard-card::after,
-[class*="card"]::before,
-[class*="card"]::after {
-  content: none !important;
-  background: none !important;
-  background-image: none !important;
-  display: none !important;
-}
-
-/* 2. Force every card to the clean glass style */
+/* Default Liquid Glass System (active when body has .glass-liquid or by default) */
 .sdes-glass,
-.dashboard-card {
-  background: rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30)) !important;
-  background-image: none !important;
-  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
-  border: 1px solid rgba(120, 220, 255, 0.18) !important;
-  border-radius: var(--card-radius, 14px) !important;
-  box-shadow: none !important;
+.dashboard-card,
+.liquid-glass {
+  position: relative;
+  height: auto;
+  box-sizing: border-box;
+  background: linear-gradient(135deg, rgba(13, 22, 38, 0.88) 0%, rgba(8, 14, 26, 0.94) 100%) !important;
+  backdrop-filter: blur(24px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: var(--card-radius, 16px) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.4) !important;
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease !important;
 }
 
-/* 3. Any element that uses Tailwind's "bg-gradient-to-*" with purple/violet/fuchsia
-      colors inside a card context — strip the gradient entirely */
-[class*="card"] [class*="from-purple"],
-[class*="card"] [class*="from-violet"],
-[class*="card"] [class*="from-fuchsia"],
-[class*="card"] [class*="from-pink"],
-[class*="card"] [class*="to-purple"],
-[class*="card"] [class*="to-violet"],
-[class*="card"] [class*="to-fuchsia"],
-[class*="card"] [class*="to-pink"],
-.sdes-glass [class*="from-purple"],
-.sdes-glass [class*="from-violet"],
-.sdes-glass [class*="from-fuchsia"],
-.sdes-glass [class*="from-pink"],
-.sdes-glass [class*="to-purple"],
-.sdes-glass [class*="to-violet"],
-.sdes-glass [class*="to-fuchsia"],
-.sdes-glass [class*="to-pink"] {
-  background-image: none !important;
-  background-color: transparent !important;
+.sdes-glass:hover,
+.dashboard-card:hover,
+.liquid-glass:hover {
+  border-color: rgba(6, 182, 212, 0.40) !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 24px rgba(6, 182, 212, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
 }
 
-/* 4. Make sure nested inner wrappers don't reintroduce a tinted background */
-.sdes-glass > div,
-.dashboard-card > div,
-[class*="card"] > div {
-  background-color: transparent !important;
-  background-image: none !important;
+/* Plain Translucent Mode override (when selected in Settings) */
+body.glass-plain .sdes-glass,
+body.glass-plain .dashboard-card,
+body.glass-plain .liquid-glass {
+  background: rgba(10, 16, 28, 0.78) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+
+body.glass-plain .sdes-glass:hover,
+body.glass-plain .dashboard-card:hover {
+  border-color: rgba(255, 255, 255, 0.2) !important;
 }
 
 /* =========================================================

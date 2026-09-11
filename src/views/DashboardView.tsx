@@ -21,11 +21,12 @@ import {
 
 const glassCard: React.CSSProperties = {
   background: "rgba(255,255,255,0.05)",
-  backdropFilter: "blur(0.5px)",
-  WebkitBackdropFilter: "blur(0.5px)",
+  backdropFilter: "blur(12px)",
+  WebkitBackdropFilter: "blur(12px)",
   borderRadius: 14,
   border: "1px solid rgba(6,182,212,0.18)",
-  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+  boxShadow: "0 8px 32px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255,255,255,0.04)",
+  padding: 20,
 };
 
 const containerVariants = {
@@ -174,12 +175,12 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
   const flash = (msg: string) => {
     if (msg.includes("⚠️") || msg.toLowerCase().includes("error") || msg.toLowerCase().includes("failed")) {
-      toast.warning(msg, { duration: 4500 });
+      toast.warning(msg, { duration: 5000 });
     } else {
-      toast.success(msg, { duration: 3500 });
+      toast.success(msg, { duration: 5000 });
     }
     setActionMsg(msg);
-    setTimeout(() => setActionMsg(null), 4500);
+    setTimeout(() => setActionMsg(null), 5000);
   };
 
   const handlePlayPause = async () => {
@@ -299,7 +300,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
   };
 
   return (
-    <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", overflow: "hidden", justifyContent: "space-between" }}>
+    <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 16, height: "100%", overflow: "hidden", justifyContent: "space-between" }}>
       {actionMsg && (
         <div style={{
           position: "fixed", top: 48, right: 24, zIndex: 99999,
@@ -322,14 +323,14 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       )}
 
       {/* ═══ TOP: 12-COL GRID ═══ */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 12, minHeight: 0 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 16, minHeight: 0 }}>
 
         {/* ── LEFT COLUMN (col-span-3) ── */}
-        <div style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+        <div style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 16, minHeight: 0 }}>
 
           {/* CARD 1: FOCUS SCORE */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: 12 }}>
+              <div style={{ padding: 20 }}>
                 <div style={sectionHeader}>FOCUS SCORE</div>
                 <div style={{ display: "flex", justifyContent: "center", position: "relative", marginTop: 20 }}>
                   <div style={{ position: "relative" }}>
@@ -373,7 +374,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
           {/* CARD 2: RESUME PREVIOUS SESSION */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: 12 }}>
+              <div style={{ padding: 20 }}>
                 <div style={sectionHeader}>RESUME PREVIOUS SESSION</div>
                 <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", paddingBottom: 6 }}>
                   {(zeroState ? [] : (s?.sessionItems ?? s?.recommendedResources ?? [])).slice(0, 8).map((item: DashboardResourceItem, i: number) => {
@@ -471,11 +472,11 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         {/* ── RIGHT COLUMN (col-span-4) ── */}
-        <div style={{ gridColumn: "span 4", display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+        <div style={{ gridColumn: "span 4", display: "flex", flexDirection: "column", gap: 16, minHeight: 0 }}>
 
           {/* CARD 4: UPCOMING SCHEDULE */}
           <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: 12 }}>
+              <div style={{ padding: 20 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={sectionHeader}>UPCOMING SCHEDULE</div>
                   <Calendar size={14} color="#06b6d4" />
@@ -533,7 +534,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
           {/* CARD 5: PC HEALTH */}
           <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, cursor: "pointer" }} onClick={() => void handleOptimizeMemory()} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: 12 }}>
+              <div style={{ padding: 20 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                     <Cpu size={13} color="#06b6d4" />
@@ -599,7 +600,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       </div>
 
       {/* ═══ BOTTOM: 5-COL GRID ═══ */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 16 }}>
 
         {/* CARD 6a: PRODUCTIVITY TREND */}
         <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 2", display: "flex", flexDirection: "column" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
@@ -651,6 +652,30 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   </div>
                 ))}
               </div>
+              {/* Daily goal progress (live from Settings → Daily Focus Goal) */}
+              {(() => {
+                const doneMin = s?.todayMission?.completedFocusMinutes ?? 0;
+                const goalMin = s?.dailyGoalMinutes ?? 480;
+                const pct = Math.min(100, Math.round((doneMin / Math.max(goalMin, 1)) * 100));
+                return (
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                      <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, letterSpacing: "0.04em", fontWeight: 700 }}>DAILY GOAL</span>
+                      <span style={{ color: "#06b6d4", fontSize: 10, fontWeight: 800 }}>
+                        {doneMin} / {goalMin} min · {pct}%
+                      </span>
+                    </div>
+                    <div style={{ height: 6, borderRadius: 999, background: "rgba(255,255,255,0.06)", overflow: "hidden" }}>
+                      <div style={{
+                        height: "100%", borderRadius: 999,
+                        width: `${pct}%`,
+                        background: "linear-gradient(90deg,#06b6d4,#22c55e)",
+                        transition: "width 0.6s ease",
+                      }} />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </motion.div>
 
@@ -679,7 +704,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   const { Icon, color } = enforcementIcon(item.type);
                   return (
                     <div key={i} className="enforce-row" style={{
-                      display: "flex", alignItems: "center", gap: 12, padding: "6px 4px"
+                      display: "flex", alignItems: "center", gap: 16, padding: "6px 4px"
                     }}>
                       <div style={{
                         width: 32, height: 32, borderRadius: 8, background: `${color}15`,
@@ -846,7 +871,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 13, marginBottom: 24 }}>
               Your laptop has been running for over {restartLimit} hours. Would you like to store your previous work and restart now?
             </p>
-            <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+            <div style={{ display: "flex", gap: 16, justifyContent: "center" }}>
               <button 
                 className="sdes-btn-ghost" 
                 onClick={() => setShowRestartPrompt(false)}
@@ -881,12 +906,12 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
           style={{
             position: "fixed", bottom: 40, right: 40, zIndex: 9999,
             ...glassCard, padding: "20px 24px", width: 340,
-            display: "flex", flexDirection: "column", gap: 12,
+            display: "flex", flexDirection: "column", gap: 16,
             border: "1px solid rgba(34,197,94,0.3)",
             boxShadow: "0 12px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
             <div style={{
               width: 40, height: 40, borderRadius: "50%",
               background: "rgba(34,197,94,0.15)",

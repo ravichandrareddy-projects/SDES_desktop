@@ -108,6 +108,26 @@ async function checkAndEnforceUrl(url, tabId) {
     return;
   }
 
+  // NEVER block the SDES desktop app or anything local — loopback & *.localhost hosts
+  try {
+    const u = new URL(trimmedUrl);
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "127.0.0.1" ||
+      h === "::1" ||
+      h === "localhost" ||
+      h.endsWith(".localhost") ||
+      h.endsWith(".local") ||
+      h.startsWith("192.168.") ||
+      h.startsWith("10.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    ) {
+      return;
+    }
+  } catch (_) {
+    return;
+  }
+
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 1000); // 1-second timeout

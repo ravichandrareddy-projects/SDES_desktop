@@ -552,6 +552,9 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         .and_then(|v| v.parse().ok())
         .unwrap_or(4); // Default 4 hours
 
+    // LIVE daily focus goal (minutes) from Settings → drives the dashboard ring
+    let daily_goal_minutes: u64 = crate::db::read_setting_u64(pool, "daily_focus_goal", 480, 60, 1440);
+
     let extension_active = {
         let last = crate::web_enforcer::LAST_EXTENSION_PING.load(std::sync::atomic::Ordering::SeqCst);
         if last == 0 {
@@ -567,6 +570,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
 
     Ok(serde_json::json!({
         "healthRestartLimitHours": health_restart_limit_hours,
+        "dailyGoalMinutes": daily_goal_minutes,
         "extensionActive": extension_active,
         "focusScore": focus_score,
         "focusLabel": focus_score_label(focus_score),

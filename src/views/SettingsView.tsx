@@ -7,7 +7,7 @@ import {
   ChevronDown, ChevronRight, AlertTriangle, Info,
   Target, Clock, Check, X, Type, User, Briefcase, Sliders
 } from "lucide-react";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import UpdateModal from "../components/shared/UpdateModal";
 import { check } from "@tauri-apps/plugin-updater";
@@ -46,6 +46,21 @@ const BREAK_DURATIONS = ["5 minutes", "10 minutes", "15 minutes", "20 minutes"];
 const SESSION_DURATIONS = ["25 minutes", "45 minutes", "60 minutes", "90 minutes", "120 minutes"];
 const LONG_BREAK_AFTER = ["2 sessions", "3 sessions", "4 sessions", "5 sessions"];
 const AUTO_LOCK_TIMES = ["Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes"];
+
+/* ── Label ↔ numeric converters (backend stores plain numbers) ── */
+const labelToMinutes = (label: string): string => {
+  const n = parseInt(label, 10);
+  return Number.isNaN(n) ? String(n) : String(n);
+};
+const graceLabelToSecs = (label: string): string =>
+  label === "1 minute" ? "60" : label.replace(/\D/g, "") || "15";
+const graceSecsToLabel = (v: string): string =>
+  v === "60" ? "1 minute" : `${v} seconds`;
+const goalLabelToMinutes = (label: string): string => {
+  const h = parseInt(label, 10);
+  return Number.isNaN(h) ? "480" : String(h * 60);
+};
+const goalMinutesToLabel = (v: string): string => `${Math.round(parseInt(v, 10) / 60) || 8} hours`;
 
 /* ─── Glass Card shared styles matching Reports screen exactly ─── */
 const GLASS_STYLE: React.CSSProperties = {
@@ -623,24 +638,29 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       return;
     }
     void getSystemSettings().then((s) => {
-      if (s.startup_enabled !== undefined) setToggles(p => ({ ...p, startup: s.startup_enabled !== "0" }));
-      if (s.tray_enabled !== undefined) setToggles(p => ({ ...p, tray: s.tray_enabled !== "0" }));
-      if (s.auto_updates !== undefined) setToggles(p => ({ ...p, updates: s.auto_updates !== "0" }));
-      if (s.sound_enabled !== undefined) setToggles(p => ({ ...p, sound: s.sound_enabled !== "0" }));
-      if (s.quiet_hours !== undefined) setToggles(p => ({ ...p, quiet: s.quiet_hours === "1" }));
-      if (s.enforcement_password !== undefined) setToggles(p => ({ ...p, password: s.enforcement_password === "1" }));
-      if (s.encryption_enabled !== undefined) setToggles(p => ({ ...p, encryption: s.encryption_enabled !== "0" }));
-      if (s.stealth_mode !== undefined) setToggles(p => ({ ...p, data: s.stealth_mode === "1" }));
+      const flag = (v: string | undefined, dflt: boolean) =>
+        v === undefined ? dflt : ["1", "true", "yes", "on"].includes(v.trim().toLowerCase());
+      if (s.startup_enabled !== undefined) setToggles(p => ({ ...p, startup: flag(s.startup_enabled, true) }));
+      if (s.tray_enabled !== undefined) setToggles(p => ({ ...p, tray: flag(s.tray_enabled, true) }));
+      if (s.auto_updates !== undefined) setToggles(p => ({ ...p, updates: flag(s.auto_updates, true) }));
+      if (s.sound_enabled !== undefined) setToggles(p => ({ ...p, sound: flag(s.sound_enabled, true) }));
+      if (s.quiet_hours !== undefined) setToggles(p => ({ ...p, quiet: flag(s.quiet_hours, false) }));
+      if (s.enforcement_password !== undefined) setToggles(p => ({ ...p, password: s.enforcement_password !== "" && s.enforcement_password !== "0" }));
+      if (s.stealth_mode !== undefined) setToggles(p => ({ ...p, data: flag(s.stealth_mode, false) }));
       if (s.language) setLanguage(s.language);
+      if (s.encryption_enabled !== undefined) setToggles(p => ({ ...p, encryption: flag(s.encryption_enabled, true) }));
+      if (s.weekend_schedule !== undefined) setToggles(p => ({ ...p, weekendSchedule: flag(s.weekend_schedule, false) }));
+      if (s.break_reminders !== undefined) setToggles(p => ({ ...p, reminder: flag(s.break_reminders, true) }));
+      if (s.distraction_alerts !== undefined) setToggles(p => ({ ...p, breakRem: flag(s.distraction_alerts, true) }));
       if (s.accent_color) setAccentColor(s.accent_color);
-      if (s.focus_mode) setFocusMode(s.focus_mode);
-      if (s.block_level) setBlockLevel(s.block_level);
-      if (s.grace_period) setGracePeriod(s.grace_period);
-      if (s.daily_goal) setDailyGoal(s.daily_goal);
-      if (s.break_interval) setBreakInterval(s.break_interval);
-      if (s.break_duration) setBreakDuration(s.break_duration);
-      if (s.session_duration) setSessionDuration(s.session_duration);
-      if (s.auto_lock) setAutoLock(s.auto_lock);
+      if (s.default_focus_mode) setFocusMode(s.default_focus_mode);
+      if (s.distraction_block_level) setBlockLevel(s.distraction_block_level.charAt(0).toUpperCase() + s.distraction_block_level.slice(1).toLowerCase());
+      if (s.grace_period) setGracePeriod(graceSecsToLabel(s.grace_period));
+      if (s.daily_focus_goal) setDailyGoal(goalMinutesToLabel(s.daily_focus_goal));
+      if (s.break_interval) setBreakInterval(`${s.break_interval} minutes`);
+      if (s.break_duration) setBreakDuration(`${s.break_duration} minutes`);
+      if (s.session_duration) setSessionDuration(`${s.session_duration} minutes`);
+      if (s.auto_lock_time) setAutoLock(s.auto_lock_time);
       if (s.health_restart_limit_hours !== undefined) setHealthRestartLimit(s.health_restart_limit_hours);
       
       if (s.profile_username !== undefined) setUsername(s.profile_username);
@@ -655,11 +675,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     if (isTauri) {
       try {
         await updateSystemSetting(key, value);
-        if (label) toast.success(label, { duration: 2000 });
+        if (label) toast.success(label, { duration: 5000 });
       } catch { /* silently ignore non-critical setting errors */ }
     } else {
       localStorage.setItem(key, value);
-      if (label) toast.success(label, { duration: 2000 });
+      if (label) toast.success(label, { duration: 5000 });
     }
     if (key.startsWith("profile_")) {
       window.dispatchEvent(new CustomEvent("profile_updated"));
@@ -670,7 +690,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     setToggles(p => ({ ...p, [key]: enabled }));
     const val = enabled ? "1" : "0";
     if (dbKey) void saveSetting(dbKey, val, successMsg);
-    else if (successMsg) toast.success(successMsg, { duration: 2000 });
+    else if (successMsg) toast.success(successMsg, { duration: 5000 });
   }, [saveSetting]);
 
   const handleSelectChange = useCallback(<T extends string>(
@@ -844,30 +864,30 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SectionCard title="Focus Engine Settings" accentColor="#a855f7">
               <SettingRow icon={Target} label="Default Focus Mode" sub="What mode activates when you start a session" accent="#06b6d4"
                 right={<SelectDropdown value={focusMode} options={FOCUS_MODES} label="Focus Mode"
-                  onChange={v => handleSelectChange(setFocusMode, "focus_mode", v, "Focus Mode")} />}
+                  onChange={v => handleSelectChange(setFocusMode, "default_focus_mode", v, "Focus Mode")} />}
               />
-              <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="How strictly distractions are blocked" accent="#ef4444"
+              <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="Off = engine paused · Light = warn only · Moderate = grace then close · Strict = instant close" accent="#ef4444"
                 right={<SelectDropdown value={blockLevel} options={BLOCK_LEVELS} label="Block Level"
-                  onChange={v => handleSelectChange(setBlockLevel, "block_level", v, "Block Level")} />}
+                  onChange={v => handleSelectChange(setBlockLevel, "distraction_block_level", v.toLowerCase(), "Block Level")} />}
               />
-              <SettingRow icon={Timer} label="Grace Period" sub="Time before blocking new distracting sites" accent="#f59e0b"
+              <SettingRow icon={Timer} label="Grace Period" sub="Warning time before a distracting app is closed" accent="#f59e0b"
                 right={<SelectDropdown value={gracePeriod} options={GRACE_PERIODS} label="Grace Period"
-                  onChange={v => handleSelectChange(setGracePeriod, "grace_period", v, "Grace Period")} />}
+                  onChange={v => handleSelectChange(setGracePeriod, "grace_period", graceLabelToSecs(v), "Grace Period")} />}
               />
-              <SettingRow icon={Star} label="Daily Focus Goal" sub="Target focus time per day" accent="#22c55e"
+              <SettingRow icon={Star} label="Daily Focus Goal" sub="Target focus time per day (drives your dashboard ring)" accent="#22c55e"
                 right={<SelectDropdown value={dailyGoal} options={DAILY_GOALS} label="Daily Goal"
-                  onChange={v => handleSelectChange(setDailyGoal, "daily_goal", v, "Daily Goal")} />}
+                  onChange={v => handleSelectChange(setDailyGoal, "daily_focus_goal", goalLabelToMinutes(v), "Daily Goal")} />}
               />
               <SettingRow icon={Bell} label="Break Reminders" sub="Get notified when it's time to take a break" accent="#a855f7"
-                right={<ToggleSwitch enabled={toggles.reminder} onChange={v => setToggle("reminder", v, "notification_profile", v ? "Break reminders on" : "Break reminders off")} />}
+                right={<ToggleSwitch enabled={toggles.reminder} onChange={v => setToggle("reminder", v, "break_reminders", v ? "Break reminders on" : "Break reminders off")} />}
               />
               <SettingRow icon={Clock} label="Break Interval" sub="Time between breaks during a session" accent="#06b6d4"
                 right={<SelectDropdown value={breakInterval} options={BREAK_INTERVALS} label="Break Interval"
-                  onChange={v => handleSelectChange(setBreakInterval, "break_interval", v, "Break Interval")} />}
+                  onChange={v => handleSelectChange(setBreakInterval, "break_interval", labelToMinutes(v), "Break Interval")} />}
               />
               <SettingRow icon={Timer} label="Break Duration" sub="How long each break should last" accent="#06b6d4"
                 right={<SelectDropdown value={breakDuration} options={BREAK_DURATIONS} label="Break Duration"
-                  onChange={v => handleSelectChange(setBreakDuration, "break_duration", v, "Break Duration")} />}
+                  onChange={v => handleSelectChange(setBreakDuration, "break_duration", labelToMinutes(v), "Break Duration")} />}
               />
               <div style={{ height: 6 }} />
             </SectionCard>
@@ -894,7 +914,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={Moon} label="Weekend Schedule" sub="Use a reduced schedule on weekends" accent="#a855f7"
               right={<ToggleSwitch enabled={toggles.weekendSchedule} onChange={v => setToggle("weekendSchedule", v, "weekend_schedule", v ? "Weekend schedule enabled" : "Weekend schedule disabled")} />}
             />
-            <SettingRow icon={Sparkles} label="Smart Breaks" sub="AI suggests breaks based on your focus patterns" accent="#06b6d4"
+            <SettingRow icon={Sparkles} label="Smart Breaks" sub="Suggest breaks based on your focus patterns" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.smartBreaks} onChange={v => setToggle("smartBreaks", v, "smart_breaks", v ? "Smart Breaks enabled" : "Smart Breaks disabled")} />}
             />
             <div style={{ height: 6 }} />
@@ -916,7 +936,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     const theme = THEME_OPTIONS.find(t => t.label === v);
                     if (theme) {
                       appearance.setTheme(theme.id);
-                      toast.success(`Theme set to: ${theme.label}`, { duration: 2000 });
+                      toast.success(`Theme set to: ${theme.label}`, { duration: 5000 });
                     }
                   }}
                 />}
@@ -935,7 +955,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     const font = FONT_OPTIONS.find(f => f.label === v);
                     if (font) {
                       appearance.setFont(font.id);
-                      toast.success(`Font: ${font.label}`, { duration: 2000 });
+                      toast.success(`Font: ${font.label}`, { duration: 5000 });
                     }
                   }}
                 />}
@@ -957,7 +977,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     <button
                       onClick={() => {
                         appearance.saveSubtextColor();
-                        toast.success("Subtext color saved permanently!", { duration: 2000 });
+                        toast.success("Subtext color saved permanently!", { duration: 5000 });
                       }}
                       style={{
                         background: "rgba(139, 92, 246, 0.15)",
@@ -989,8 +1009,49 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               <div style={{ height: 6 }} />
             </SectionCard>
 
-            {/* ── Glass & Interface Card (existing rows + new sliders) ── */}
+            {/* ── Glass & Interface Card ── */}
             <SectionCard title="Glass & Interface" accentColor="#a855f7">
+
+              {/* Design System Style Selector (Liquid Glass vs Plain Translucent) */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Sparkles size={15} style={{ color: '#06b6d4' }} />
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Glass Design System</div>
+                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Switch between liquid glass reflections and clean plain translucent backdrops</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.3)', padding: 4, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <button
+                    onClick={() => appearance.setGlassStyle("liquid")}
+                    style={{
+                      padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700,
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", cursor: "pointer",
+                      border: appearance.glassStyle === "liquid" ? "1px solid rgba(6,182,212,0.4)" : "1px solid transparent",
+                      background: appearance.glassStyle === "liquid" ? "rgba(6,182,212,0.2)" : "transparent",
+                      color: appearance.glassStyle === "liquid" ? "#06b6d4" : "#94a3b8",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    ✨ Liquid Glass
+                  </button>
+                  <button
+                    onClick={() => appearance.setGlassStyle("plain")}
+                    style={{
+                      padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700,
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", cursor: "pointer",
+                      border: appearance.glassStyle === "plain" ? "1px solid rgba(255,255,255,0.3)" : "1px solid transparent",
+                      background: appearance.glassStyle === "plain" ? "rgba(255,255,255,0.12)" : "transparent",
+                      color: appearance.glassStyle === "plain" ? "#ffffff" : "#94a3b8",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    🧊 Plain Translucent
+                  </button>
+                </div>
+              </div>
 
               {/* Border Radius */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
@@ -1245,7 +1306,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     {ACCENT_COLORS.map(c => (
                       <button key={c.hex} title={c.label}
-                        onClick={() => { setAccentColor(c.hex); void saveSetting("accent_color", c.hex, `Accent: ${c.label}`); }}
+                        onClick={() => { setAccentColor(c.hex); document.documentElement.style.setProperty("--accent-color", c.hex); void saveSetting("accent_color", c.hex, `Accent: ${c.label}`); }}
                         style={{ width: 22, height: 22, borderRadius: '50%', background: c.hex, border: accentColor === c.hex ? '2px solid #fff' : '2px solid transparent', boxShadow: accentColor === c.hex ? `0 0 10px ${c.hex}` : 'none', cursor: 'pointer', transition: 'all 0.2s ease', outline: 'none' }}
                       />
                     ))}
@@ -1254,7 +1315,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               />
               <SettingRow icon={Sparkles} label="Animations" sub="Enable smooth page and component transitions" accent="#06b6d4"
                 right={<ToggleSwitch enabled={animPrefs.globalMotion}
-                  onChange={v => { updateAnimPref("globalMotion", v); toast.success(v ? "Animations enabled" : "Animations disabled", { duration: 2000 }); }} />}
+                  onChange={v => { updateAnimPref("globalMotion", v); toast.success(v ? "Animations enabled" : "Animations disabled", { duration: 5000 }); }} />}
               />
               <SettingRow icon={Monitor} label="Compact Mode" sub="Tighter spacing to show more content" accent="#64748b"
                 right={<ToggleSwitch enabled={toggles.compactMode} onChange={v => setToggle("compactMode", v, "compact_mode", v ? "Compact mode on" : "Compact mode off")} />}
@@ -1265,7 +1326,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 className="glass-btn"
                 onClick={() => {
                   appearance.saveAppearanceSettings();
-                  toast.success("Appearance settings saved successfully!", { duration: 2000 });
+                  toast.success("Appearance settings saved successfully!", { duration: 5000 });
                 }}
                 style={{
                   width: "100%", padding: "14px", marginTop: "10px",
@@ -1336,11 +1397,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </button>
               }
             />
-            <SettingRow icon={Timer} label="Auto Lock" sub="Lock SDES after a period of inactivity" accent="#a855f7"
+            <SettingRow icon={Timer} label="Auto Lock" sub="Lock SDES after a period of inactivity (requires a password)" accent="#a855f7"
               right={<SelectDropdown value={autoLock} options={AUTO_LOCK_TIMES} label="Auto Lock"
-                onChange={v => handleSelectChange(setAutoLock, "auto_lock", v, "Auto Lock")} />}
+                onChange={v => handleSelectChange(setAutoLock, "auto_lock_time", v, "Auto Lock")} />}
             />
-            <SettingRow icon={ShieldCheck} label="Data Encryption" sub="Encrypt all stored focus data and settings" accent="#22c55e"
+            <SettingRow icon={ShieldCheck} label="Data Encryption" sub="Encrypt all stored focus data and settings at rest" accent="#22c55e"
               right={<ToggleSwitch enabled={toggles.encryption} onChange={v => setToggle("encryption", v, "encryption_enabled", v ? "Encryption enabled" : "Encryption disabled")} />}
             />
             <SettingRow icon={Download} label="Export Data" sub="Download all your data as a JSON file" accent="#06b6d4"
@@ -1406,17 +1467,6 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   /* ═══════ RENDER ═══════ */
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-      {/* Toast Provider */}
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          style: {
-            background: "rgba(8,13,28,0.95)", border: "1px solid rgba(6,182,212,0.25)",
-            color: "var(--text-primary, #e2e8f0)", borderRadius: 10, fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-            backdropFilter: "blur(20px)",
-          },
-        }}
-      />
 
       {/* Modals */}
       {showPasswordModal && <PasswordModal onClose={() => setShowPasswordModal(false)} />}

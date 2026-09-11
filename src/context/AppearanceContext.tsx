@@ -98,6 +98,7 @@ export interface AppearanceState {
   bgUrl: string;
   borderRadius: number;   // 0–28 px
   subtextColor: string;
+  glassStyle: "liquid" | "plain";
   glassBlur: number;      // 0–50 px backdrop-filter blur
   glassOpacity: number;   // 0–100 % card background opacity
   glassTint: string;      // hex colour used as glass card tint
@@ -105,6 +106,7 @@ export interface AppearanceState {
   setFont: (id: string) => void;
   setBg: (id: string) => void;
   setBorderRadius: (v: number) => void;
+  setGlassStyle: (style: "liquid" | "plain") => void;
   setSubtextColor: (color: string) => void;
   saveSubtextColor: () => void;
   setGlassBlur: (v: number) => void;
@@ -133,6 +135,7 @@ const DEFAULT: AppearanceState = {
   bgUrl: "/background.png",
   borderRadius: 16,
   subtextColor: "#94a3b8",
+  glassStyle: "liquid",
   glassBlur: 16,
   glassOpacity: 30,
   glassTint: "#0a1e10",
@@ -140,6 +143,7 @@ const DEFAULT: AppearanceState = {
   setFont: () => {},
   setBg: () => {},
   setBorderRadius: () => {},
+  setGlassStyle: () => {},
   setSubtextColor: () => {},
   saveSubtextColor: () => {},
   setGlassBlur: () => {},
@@ -229,6 +233,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [bgId, setBgId]               = useState("aurora");
   const [borderRadius, setRadiusVal]  = useState(16);
   const [subtextColor, setSubtextCol] = useState("#94a3b8");
+  const [glassStyle, setGlassStyleVal] = useState<"liquid" | "plain">("liquid");
   const [glassBlur, setGlassBlurVal]  = useState(16);
   const [glassOpacity, setGlassOpVal] = useState(30);
   const [glassTint, setGlassTintVal]  = useState("#0a1e10");
@@ -254,6 +259,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       if (s.app_bg_id)   setBgId(s.app_bg_id);
       if (s.card_radius)   setRadiusVal(Number(s.card_radius));
       if (s.subtext_color) setSubtextCol(s.subtext_color);
+      if (s.glass_style === "plain" || s.glass_style === "liquid") setGlassStyleVal(s.glass_style);
       if (s.glass_blur !== undefined)   setGlassBlurVal(Number(s.glass_blur));
       if (s.glass_opacity !== undefined) setGlassOpVal(Number(s.glass_opacity));
       if (s.glass_tint)    setGlassTintVal(s.glass_tint);
@@ -273,6 +279,12 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setTabTextColorVal(customTabText || defaults.tabTextColor);
     }).catch(() => {});
   }, []);
+
+  /* ── Apply glass style body class ── */
+  useEffect(() => {
+    document.body.classList.remove("glass-liquid", "glass-plain");
+    document.body.classList.add(`glass-${glassStyle}`);
+  }, [glassStyle]);
 
   /* ── Apply CSS vars whenever values change ── */
   useEffect(() => {
@@ -337,6 +349,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const setBorderRadius = useCallback((v: number) => {
     setRadiusVal(v);
     persist("card_radius", String(v));
+  }, [persist]);
+
+  const setGlassStyle = useCallback((style: "liquid" | "plain") => {
+    setGlassStyleVal(style);
+    persist("glass_style", style);
   }, [persist]);
 
   const setSubtextColor = useCallback((color: string) => {
@@ -427,6 +444,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       bgUrl: currentBg.url,
       borderRadius,
       subtextColor,
+      glassStyle,
       glassBlur,
       glassOpacity,
       glassTint,
@@ -440,6 +458,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setFont,
       setBg,
       setBorderRadius,
+      setGlassStyle,
       setSubtextColor,
       saveSubtextColor,
       setGlassBlur,

@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Toaster } from "sonner";
+import { listen } from "@tauri-apps/api/event";
 import {
   Bell,
   Settings,
@@ -22,6 +23,8 @@ import {
   Eye,
   Menu,
   BookOpen,
+  FolderSearch,
+  Smartphone,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Glass, PulseDot, useCountdownTimer, ToggleSwitch } from "./components/shared";
@@ -38,12 +41,14 @@ import SettingsView from "./views/SettingsView";
 import OnboardingView from "./views/OnboardingView";
 import AiAssignmentView from "./views/AiAssignmentView";
 import EnforcementView from "./views/EnforcementView";
+import FilesView from "./views/FilesView";
 import RulesView from "./views/RulesView";
 import MobilePairingModal from "./views/MobilePairingModal";
 import UpdateModal from "./components/shared/UpdateModal";
 import WhatsNewModal from "./components/shared/WhatsNewModal";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
+import { verifyPassword } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
 import "./App.css";
 import "./themes/themes.css";
@@ -51,9 +56,10 @@ import "./themes/themes.css";
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard" },
   { icon: Calendar, label: "Schedule" },
-  { icon: History, label: "Focus History" },
+    { icon: History, label: "Focus History" },
   { icon: BarChart2, label: "Reports" },
   { icon: AppWindow, label: "Applications" },
+  { icon: FolderSearch, label: "Files" },
   { icon: Shield, label: "Enforcement" },
   { icon: Settings, label: "Settings" },
   { icon: BookOpen, label: "Rules" },
@@ -118,10 +124,94 @@ function AppShell() {
   const [autoUpdateObj, setAutoUpdateObj] = useState<any>(null);
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
 
+  // ── Live settings: auto-updates gate, accent colour, compact mode, break reminders, lock ──
+  const [locked, setLocked] = useState(false);
+  const lockCfgRef = useRef<{ passwordSet: boolean; autoLockMin: number }>({ passwordSet: false, autoLockMin: 0 });
+  const lastActivityRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const s = await getSystemSettings();
+        if (cancelled) return;
+
+        // Auto-updates gate
+        const autoUpdatesOff = ["0", "false", "no", "off"].includes((s.auto_updates ?? "").trim().toLowerCase());
+
+        // Accent colour (live CSS var)
+        if (s.accent_color) {
+          document.documentElement.style.setProperty("--accent-color", s.accent_color);
+        }
+
+        // Compact mode body class
+        const compactOn = ["1", "true", "yes", "on"].includes((s.compact_mode ?? "").trim().toLowerCase());
+        document.body.classList.toggle("compact-mode", compactOn);
+        (window as any).__sdesAutoUpdatesOff = autoUpdatesOff;
+      } catch { /* non-fatal */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    // Break reminder → in-app toast (backend enforces interval/quiet-hours/ON-OFF)
+    let unlisten: (() => void) | undefined;
+    void listen("break-reminder", (ev: any) => {
+      import("sonner").then(({ toast }) => {
+        toast.info(ev.payload?.message ?? "Time for a short break ☕", {
+          description: `Suggested break length: ${ev.payload?.duration_minutes ?? 15} minutes`,
+          duration: 5000,
+        });
+      });
+    }).then(fn => { unlisten = fn; }).catch(() => {});
+    return () => { try { unlisten?.(); } catch {} };
+  }, []);
+
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    // Lock overlay arming: needs a configured password + auto_lock_time != Never
+    void (async () => {
+      try {
+        const s = await getSystemSettings();
+        const pwdSet = !!s.enforcement_password && !["", "0", "false"].includes(s.enforcement_password.trim().toLowerCase());
+        const label = (s.auto_lock_time ?? "Never").trim().toLowerCase();
+        const min = /^(\d+)\s*min/.exec(label);
+        const autoLockMin = min ? parseInt(min[1], 10) : 0;
+        lockCfgRef.current = { passwordSet: pwdSet, autoLockMin };
+      } catch { /* non-fatal */ }
+    })();
+
+    const bumpActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+    window.addEventListener("mousemove", bumpActivity);
+    window.addEventListener("keydown", bumpActivity);
+    window.addEventListener("pointerdown", bumpActivity);
+
+    const iv = setInterval(() => {
+      const { passwordSet, autoLockMin } = lockCfgRef.current;
+      if (!passwordSet || autoLockMin <= 0 || locked) {
+        return;
+      }
+      if (Date.now() - lastActivityRef.current >= autoLockMin * 60_000) {
+        setLocked(true);
+      }
+    }, 5000);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener("mousemove", bumpActivity);
+      window.removeEventListener("keydown", bumpActivity);
+      window.removeEventListener("pointerdown", bumpActivity);
+    };
+  }, [locked]);
+
   useEffect(() => {
     if (inTauriShell()) {
       const runAutoUpdateCheck = async () => {
         try {
+          if ((window as any).__sdesAutoUpdatesOff === true) return;
           const update = await checkTauriUpdate();
           if (update?.available) {
             setAutoUpdateObj(update);
@@ -253,6 +343,7 @@ function AppShell() {
       case "Focus History": return <FocusHistoryView onNavigate={setActiveNav} showDemo={isDemoMode} />;
       case "Reports": return <ReportsView showDemo={isDemoMode} onNavigate={setActiveNav} />;
       case "Applications": return <ApplicationsView onNavigate={setActiveNav} />;
+      case "Files": return <FilesView />;
       case "Enforcement": return <EnforcementView onNavigate={setActiveNav} />;
       case "Rules": return <RulesView onNavigate={setActiveNav} />;
       case "AI Assignment": return <AiAssignmentView onNavigate={setActiveNav} />;
@@ -422,74 +513,18 @@ function AppShell() {
           </div>
         </div>
       )}
-      {/* Extension Inactive Warning — Floating notification card (non-blocking, non-blur, non-dismissible) */}
-      {!summary?.extensionActive && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 24,
-            left: 24,
-            width: 420,
-            zIndex: 9998,
-            background: "rgba(8, 12, 24, 0.82)",
-            backdropFilter: "blur(28px)",
-            WebkitBackdropFilter: "blur(28px)",
-            border: "1.5px solid rgba(6,182,212,0.55)",
-            borderRadius: 18,
-            boxShadow: "0 8px 48px rgba(6,182,212,0.25), 0 2px 0 rgba(255,255,255,0.04) inset",
-            overflow: "hidden",
-            animation: "sdes-slide-in-br 0.35s cubic-bezier(0.34,1.56,0.64,1) both",
-          }}
-        >
-          {/* Subtle cyan grid overlay */}
-          <div style={{
-            position: "absolute", inset: 0, pointerEvents: "none",
-            backgroundImage: "linear-gradient(to bottom,rgba(6,182,212,0.04) 1px,transparent 1px),linear-gradient(to right,rgba(6,182,212,0.04) 1px,transparent 1px)",
-            backgroundSize: "18px 18px",
-          }} />
-
-          <div style={{ position: "relative", zIndex: 1, padding: "18px 20px 18px" }}>
-            {/* Header row */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
-                background: "rgba(6,182,212,0.12)", border: "1px solid rgba(6,182,212,0.35)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <Shield size={20} color="#06b6d4" style={{ filter: "drop-shadow(0 0 6px rgba(6,182,212,0.7))", animation: "pulse 2s infinite" }} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: "#06b6d4", fontSize: 13, fontWeight: 800, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-                  EXTENSION INACTIVE
-                </div>
-                <div style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.08em", fontWeight: 600, marginTop: 1 }}>
-                  ACTION REQUIRED — SDES SHIELD
-                </div>
-              </div>
-            </div>
-
-            {/* Description */}
-            <div style={{ color: "#e2e8f0", fontSize: 12, lineHeight: "1.5", fontWeight: 500, marginBottom: 12 }}>
-              Please set up, enable, or power on the **SDES Focus Guardian** browser extension. Focus tracking is paused until the extension is connected and active.
-            </div>
-
-            {/* Sub-status indicator */}
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span className="pulse-dot-red" style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", boxShadow: "0 0 8px #ef4444", display: "inline-block" }} />
-              <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700, letterSpacing: "0.04em" }}>WAITING FOR COMPANION EXTENSION...</span>
-            </div>
-          </div>
-        </div>
-      )}
-
       <Toaster
         position="top-right"
+        visibleToasts={1}
+        expand={false}
+        closeButton={false}
         style={{
           top: 48,
           right: 20,
           zIndex: 999999,
         }}
         toastOptions={{
+          duration: 5000,
           style: {
             background: "rgba(8,13,28,0.95)",
             border: "1.5px solid rgba(6,182,212,0.45)",
@@ -574,25 +609,22 @@ function AppShell() {
                 )}
               </button>
               <button
-                className={`win-caption-button ${current?.isActive ? "" : "win-caption-close"}`}
-                style={{
-                  height: "100%",
-                  width: "46px",
-                  ...(current?.isActive ? { opacity: 0.4, cursor: "not-allowed" } : {})
-                }}
-                onClick={() => {
+                className="win-caption-button win-caption-close"
+                style={{ height: "100%", width: "46px" }}
+                onClick={async () => {
                   if (current?.isActive) {
+                    await windowMinimize();
                     import("sonner").then(({ toast }) => {
-                      toast.error("Cannot close during active session", {
-                        description: `Complete or end your current task first: ${current.title}`,
-                        duration: 4000,
+                      toast.info("Minimized — session still running", {
+                        description: `SDES keeps guarding "${current.title}" in the background.`,
+                        duration: 5000,
                       });
                     });
                   } else {
                     void windowClose();
                   }
                 }}
-                title={current?.isActive ? "Cannot close during active session" : "Close"}
+                title={current?.isActive ? "Minimize (session running)" : "Close"}
               >
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
                   <path d="M1 1l8 8M9 1L1 9" />
@@ -707,6 +739,35 @@ function AppShell() {
 
           {/* Right: Icons + Profile Glass Card + Window Controls */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, height: "100%" }} data-tauri-drag-region>
+
+            {/* Extension status — subtle, non-blocking chip */}
+            <div
+              className="sdes-topbar-chip"
+              title={summary?.extensionActive ? "Browser extension connected" : "Browser extension not connected"}
+              style={{
+                display: "flex", alignItems: "center", gap: 7,
+                background: "rgba(255,255,255,0.04)",
+                border: `1px solid ${summary?.extensionActive ? "rgba(34,197,94,0.25)" : "rgba(255,255,255,0.08)"}`,
+                borderRadius: 14, padding: "8px 12px",
+                backdropFilter: "blur(12px)",
+                transition: "all 0.2s",
+              }}
+            >
+              <span
+                className="extension-status-dot"
+                style={{
+                  width: 8, height: 8, borderRadius: "50%", display: "inline-block",
+                  background: summary?.extensionActive ? "#22c55e" : "#64748b",
+                  boxShadow: summary?.extensionActive ? "0 0 8px rgba(34,197,94,0.8)" : "none",
+                }}
+              />
+              <span style={{
+                color: summary?.extensionActive ? "#22c55e" : "#64748b", fontSize: 9,
+                fontWeight: 700, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+              }}>
+                {summary?.extensionActive ? "SHIELD ON" : "SHIELD OFF"}
+              </span>
+            </div>
 
             {/* Profile Pill */}
             <div className="sdes-topbar-chip profile-pill-interactive" style={{
@@ -896,7 +957,7 @@ function AppShell() {
           </div>
 
           {/* ═══ MAIN CONTENT ═══ */}
-          <div style={{ flex: 1, overflow: "hidden auto", padding: "28px 16px 16px 16px" }} className="scrollbar-thin">
+          <div style={{ flex: 1, overflow: "hidden auto", padding: "24px 28px 28px 28px" }} className="scrollbar-thin">
             {prefs.globalMotion ? (
               <AnimatePresence mode="wait">
                 <motion.div
@@ -951,9 +1012,106 @@ function AppShell() {
           rawUpdateObj={autoUpdateObj}
         />
         <WhatsNewModal currentVersion="3.0.0" />
+        <AnimatePresence>
+          {locked && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              style={{
+                position: "fixed", inset: 0, zIndex: 10050,
+                background: "rgba(5,8,18,0.88)", backdropFilter: "blur(24px)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}
+            >
+              <LockOverlay onUnlock={() => setLocked(false)} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
       </div>
     </div>
+  );
+}
+
+function LockOverlay({ onUnlock }: { onUnlock: () => void }) {
+  const [pwd, setPwd] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const tryUnlock = async () => {
+    if (!pwd.trim()) return;
+    setChecking(true);
+    setErr(null);
+    try {
+      const ok = await verifyPassword(pwd);
+      if (ok) onUnlock();
+      else setErr("Incorrect password — try again");
+    } catch {
+      setErr("Verification failed — try again");
+    } finally {
+      setChecking(false);
+      setPwd("");
+    }
+  };
+
+  return (
+    <div
+      className="sdes-glass"
+      style={{
+        width: 380, padding: 32, textAlign: "center",
+        background: "rgba(10,15,28,0.95)", border: "1px solid rgba(6,182,212,0.25)",
+      }}
+      onKeyDown={e => { if (e.key === "Enter") void tryUnlock(); }}
+    >
+      <div style={{
+        width: 52, height: 52, margin: "0 auto 16px", borderRadius: "50%",
+        background: "rgba(6,182,212,0.12)", border: "1px solid rgba(6,182,212,0.4)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}>
+        <LockIcon size={24} color="#06b6d4" />
+      </div>
+      <div style={{ color: "#fff", fontSize: 17, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", marginBottom: 6 }}>
+        SDES LOCKED
+      </div>
+      <div style={{ color: "#94a3b8", fontSize: 11.5, lineHeight: 1.5, marginBottom: 20 }}>
+        Enter your enforcement password to continue your focus session.
+      </div>
+      <input
+        autoFocus type="password" value={pwd} disabled={checking}
+        onChange={e => setPwd(e.target.value)}
+        placeholder="Password"
+        style={{
+          width: "100%", boxSizing: "border-box", padding: "11px 14px", marginBottom: err ? 8 : 14,
+          borderRadius: 10, border: `1px solid ${err ? "rgba(239,68,68,0.5)" : "rgba(255,255,255,0.14)"}`,
+          background: "rgba(0,0,0,0.35)", color: "#fff", fontSize: 14, outline: "none",
+        }}
+      />
+      {err && <div style={{ color: "#f87171", fontSize: 11, fontWeight: 600, marginBottom: 10 }}>{err}</div>}
+      <button
+        onClick={() => void tryUnlock()}
+        disabled={checking || !pwd.trim()}
+        className="glass-btn"
+        style={{
+          width: "100%", padding: "11px", borderRadius: 10,
+          background: "linear-gradient(135deg,#06b6d4,#3b82f6)", border: "none",
+          color: "#fff", fontSize: 13, fontWeight: 800, cursor: pwd.trim() && !checking ? "pointer" : "not-allowed",
+          letterSpacing: "0.08em", opacity: pwd.trim() && !checking ? 1 : 0.55,
+          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+        }}
+      >
+        {checking ? "VERIFYING…" : "UNLOCK"}
+      </button>
+    </div>
+  );
+}
+
+function LockIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    </svg>
   );
 }
 
