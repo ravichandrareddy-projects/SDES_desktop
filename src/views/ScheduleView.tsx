@@ -1125,7 +1125,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
       <AiBridgeModal
         open={aiBridgeOpen}
         onClose={() => setAiBridgeOpen(false)}
-        initialGoal={prompt}
+        initialGoal=""
         onImported={async () => {
           await loadBlocks();
           await refresh();

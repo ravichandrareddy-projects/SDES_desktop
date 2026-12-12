@@ -623,11 +623,18 @@ export interface MobilePairingInfo {
   pairingUri?: string;
 }
 
+export interface MobileInstalledApp {
+  name: string;
+  packageName: string;
+}
+
 export interface MobileConnectionStatus {
   connected: boolean;
   deviceName: string | null;
   lastSyncAgoSecs: number | null;
   blockingActive: boolean;
+  mobileApps?: MobileInstalledApp[];
+  mobileAppCount?: number;
 }
 
 export async function getMobilePairingInfo(): Promise<MobilePairingInfo> {

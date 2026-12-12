@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   X,
   Sparkles,
@@ -28,7 +28,14 @@ import {
   parseExternalAiSchedule,
   type LlmProviderOption,
 } from "../lib/aiScheduleBridge";
-import { importAiSchedulePlan, inTauriShell } from "../lib/tauriApi";
+import {
+  importAiSchedulePlan,
+  inTauriShell,
+  fetchInstalledApps,
+  getMobileConnectionStatus,
+  type MobileConnectionStatus,
+} from "../lib/tauriApi";
+import { firebaseCloudSync, useFirebaseCloudSync } from "../lib/firebaseAuthSync";
 
 interface AiBridgeModalProps {
   open: boolean;
@@ -45,7 +52,7 @@ export default function AiBridgeModal({
 }: AiBridgeModalProps) {
   const [selectedLlm, setSelectedLlm] = useState<LlmProviderOption>(EXTERNAL_LLM_PROVIDERS[0]);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
-  const [hoursNote, setHoursNote] = useState("4 hours/day (2h morning, 2h evening)");
+  const [hoursNote, setHoursNote] = useState("");
   const [customGoal, setCustomGoal] = useState(initialGoal);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -55,6 +62,60 @@ export default function AiBridgeModal({
   const [replaceToday, setReplaceToday] = useState(true);
   const [applying, setApplying] = useState(false);
 
+  const [desktopApps, setDesktopApps] = useState<string[]>([]);
+  const cloud = useFirebaseCloudSync();
+  const [mobileStatus, setMobileStatus] = useState<MobileConnectionStatus>({
+    connected: false,
+    deviceName: null,
+    lastSyncAgoSecs: null,
+    blockingActive: false,
+    mobileApps: [],
+    mobileAppCount: 0,
+  });
+
+  const isMobileLinked = mobileStatus.connected || Boolean(cloud.connectedMobilePeer);
+  const linkedDeviceName =
+    mobileStatus.connected
+      ? mobileStatus.deviceName || "Android Phone"
+      : cloud.connectedMobilePeer
+        ? `${cloud.connectedMobilePeer.deviceName} (Verified Cloud)`
+        : "Android Phone";
+
+  useEffect(() => {
+    if (!open) return;
+    fetchInstalledApps()
+      .then((rows) => {
+        const list = rows
+          .map((r) =>
+            r.displayName && r.exeName
+              ? `${r.displayName} (${r.exeName})`
+              : r.exeName || r.displayName,
+          )
+          .filter(Boolean);
+        setDesktopApps(list);
+      })
+      .catch(() => {});
+
+    const pollMobile = () => {
+      getMobileConnectionStatus()
+        .then(setMobileStatus)
+        .catch(() => {});
+    };
+    pollMobile();
+    const t = setInterval(pollMobile, 2500);
+    return () => clearInterval(t);
+  }, [open]);
+
+  const mobileAppStrings = useMemo(() => {
+    const raw =
+      mobileStatus.connected && (mobileStatus.mobileApps || []).length > 0
+        ? mobileStatus.mobileApps || []
+        : cloud.connectedMobilePeer?.mobileApps || mobileStatus.mobileApps || [];
+    return raw.map((a) =>
+      a.name && a.packageName ? `${a.name} (${a.packageName})` : a.packageName || a.name,
+    );
+  }, [mobileStatus.connected, mobileStatus.mobileApps, cloud.connectedMobilePeer]);
+
   const generatedPrompt = useMemo(
     () =>
       buildSdesMasterPrompt({
@@ -62,8 +123,10 @@ export default function AiBridgeModal({
         selectedTopics,
         dailyHoursNote: hoursNote,
         customGoal,
+        desktopApps,
+        mobileApps: mobileAppStrings,
       }),
-    [selectedLlm.name, selectedTopics, hoursNote, customGoal],
+    [selectedLlm.name, selectedTopics, hoursNote, customGoal, desktopApps, mobileAppStrings],
   );
 
   const parsed = useMemo(() => {
@@ -142,6 +205,10 @@ export default function AiBridgeModal({
         })),
         replaceToday,
       );
+      void firebaseCloudSync.trackEvent("ai_schedule_import", {
+        llm: selectedLlm.id,
+        blocks: activePlan.blocks.length,
+      });
       toast.success(
         `Applied "${activePlan.plan_name}" (${activePlan.blocks.length} blocks) with strict whitelist rules!`,
       );
@@ -247,6 +314,51 @@ export default function AiBridgeModal({
             >
               <X size={16} />
             </button>
+          </div>
+
+          {/* Connected Device Gate Banner */}
+          <div
+            style={{
+              padding: "10px 24px",
+              borderBottom: "1px solid rgba(255,255,255,0.06)",
+              background: isMobileLinked
+                ? "rgba(16,185,129,0.08)"
+                : "rgba(245,158,11,0.10)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+              <Smartphone size={15} color={isMobileLinked ? "#34d399" : "#fbbf24"} />
+              <span style={{ color: isMobileLinked ? "#a7f3d0" : "#fde68a", fontWeight: 700 }}>
+                {isMobileLinked
+                  ? `Paired with ${linkedDeviceName} — sending ${desktopApps.length} Desktop apps + ${mobileAppStrings.length} Mobile apps to ${selectedLlm.name}`
+                  : "Connect SDES Mobile first (Wi-Fi LAN or Same-Gmail Cloud Login) so both Laptop & Phone installed apps are shared with the LLM"}
+              </span>
+            </div>
+            {!isMobileLinked && (
+              <button
+                onClick={() => {
+                  onClose();
+                  window.dispatchEvent(new CustomEvent("sdes:open-mobile-pairing"));
+                }}
+                style={{
+                  padding: "6px 12px",
+                  borderRadius: 999,
+                  background: "rgba(245,158,11,0.22)",
+                  border: "1px solid rgba(245,158,11,0.55)",
+                  color: "#fef08a",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Pair Phone Now
+              </button>
+            )}
           </div>
 
           {/* 5-LLM Tabs Bar */}
@@ -442,12 +554,14 @@ export default function AiBridgeModal({
 
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
+                    disabled={!isMobileLinked}
                     onClick={() => void handleOpenLlm(selectedLlm)}
                     style={{
                       flex: 1,
                       padding: "11px 16px",
                       borderRadius: 14,
-                      cursor: "pointer",
+                      cursor: isMobileLinked ? "pointer" : "not-allowed",
+                      opacity: isMobileLinked ? 1 : 0.45,
                       background: `linear-gradient(135deg, ${selectedLlm.accent}44, rgba(6,182,212,0.34))`,
                       border: `1px solid ${selectedLlm.accent}88`,
                       color: "#ffffff",
@@ -461,7 +575,9 @@ export default function AiBridgeModal({
                     }}
                   >
                     <ExternalLink size={15} />
-                    Copy Prompt & Open {selectedLlm.name}
+                    {mobileStatus.connected
+                      ? `Copy Prompt & Open ${selectedLlm.name}`
+                      : "Pair Phone First to Unlock AI"}
                   </button>
                   <button
                     onClick={() => void copyPromptToClipboard()}

@@ -99,9 +99,28 @@ pub static ACTIVE_WEBSOCKETS: AtomicUsize = AtomicUsize::new(0);
 pub static LAST_MOBILE_SYNC_MS: AtomicU64 = AtomicU64::new(0);
 pub static MOBILE_BLOCKING_ACTIVE: AtomicBool = AtomicBool::new(false);
 static MOBILE_DEVICE_NAME: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+static MOBILE_INSTALLED_APPS: OnceLock<Mutex<Vec<MobileInstalledApp>>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileInstalledApp {
+    pub name: String,
+    pub package_name: String,
+}
 
 fn mobile_device_store() -> &'static Mutex<Option<String>> {
     MOBILE_DEVICE_NAME.get_or_init(|| Mutex::new(None))
+}
+
+fn mobile_apps_store() -> &'static Mutex<Vec<MobileInstalledApp>> {
+    MOBILE_INSTALLED_APPS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub fn get_mobile_installed_apps() -> Vec<MobileInstalledApp> {
+    mobile_apps_store()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
 }
 
 pub fn desktop_device_name() -> String {
@@ -142,11 +161,17 @@ pub fn mobile_connection_status() -> serde_json::Value {
         .lock()
         .ok()
         .and_then(|g| g.clone());
+    let mobile_app_count = mobile_apps_store()
+        .lock()
+        .map(|g| g.len())
+        .unwrap_or(0);
     serde_json::json!({
         "connected": connected,
         "deviceName": device_name,
         "lastSyncAgoSecs": ago_secs,
         "blockingActive": MOBILE_BLOCKING_ACTIVE.load(Ordering::SeqCst),
+        "mobileApps": get_mobile_installed_apps(),
+        "mobileAppCount": mobile_app_count,
     })
 }
 
@@ -289,6 +314,7 @@ struct MobileSyncResponse {
     streak: i64,
     violations: i64,
     desktop_name: String,
+    desktop_installed_apps: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -302,6 +328,8 @@ struct MobileHeartbeatRequest {
     new_violations: u32,
     #[serde(default)]
     blocked_app_target: Option<String>,
+    #[serde(default)]
+    installed_apps: Option<Vec<MobileInstalledApp>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -437,6 +465,28 @@ fn build_mobile_sync_snapshot(pool: &DbPool) -> Result<MobileSyncResponse, Statu
     let today_schedule =
         crate::scheduler::fetch_current_day_schedule(pool, "").unwrap_or_default();
 
+    let desktop_installed_apps: Vec<String> = {
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT DISTINCT display_name, exe_name FROM installed_apps ORDER BY display_name ASC LIMIT 120",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            }) {
+                for (name, exe) in rows.flatten() {
+                    let clean_name = name.trim();
+                    let clean_exe = exe.trim();
+                    if !clean_name.is_empty() && !clean_exe.is_empty() {
+                        out.push(format!("{clean_name} ({clean_exe})"));
+                    } else if !clean_exe.is_empty() {
+                        out.push(clean_exe.to_string());
+                    }
+                }
+            }
+        }
+        out
+    };
+
     Ok(MobileSyncResponse {
         is_active: session.is_active,
         schedule_id: session.schedule_id,
@@ -451,6 +501,7 @@ fn build_mobile_sync_snapshot(pool: &DbPool) -> Result<MobileSyncResponse, Statu
         streak,
         violations,
         desktop_name: desktop_device_name(),
+        desktop_installed_apps,
     })
 }
 
@@ -481,6 +532,16 @@ async fn mobile_heartbeat(
     let query_str = params.get("token").map(|t| format!("token={t}"));
     verify_mobile_token(&state.pool, &headers, query_str.as_deref()).await?;
     record_mobile_ping(body.device_name.clone(), Some(body.blocking_active));
+    if let Some(apps) = body.installed_apps {
+        let cleaned: Vec<MobileInstalledApp> = apps
+            .into_iter()
+            .filter(|a| !a.package_name.trim().is_empty())
+            .take(200)
+            .collect();
+        if let Ok(mut g) = mobile_apps_store().lock() {
+            *g = cleaned;
+        }
+    }
 
     let result = tauri::async_runtime::spawn_blocking({
         let pool = state.pool.clone();

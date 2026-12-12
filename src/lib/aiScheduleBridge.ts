@@ -92,10 +92,14 @@ export function buildSdesMasterPrompt(options: {
   selectedTopics?: string[];
   dailyHoursNote?: string;
   customGoal?: string;
+  desktopApps?: string[];
+  mobileApps?: string[];
 }): string {
   const topics = (options.selectedTopics || []).filter(Boolean);
   const hours = (options.dailyHoursNote || "").trim();
   const custom = (options.customGoal || "").trim();
+  const desktopApps = (options.desktopApps || []).filter(Boolean).slice(0, 80);
+  const mobileApps = (options.mobileApps || []).filter(Boolean).slice(0, 80);
 
   const userContextLines: string[] = [];
   if (topics.length > 0) userContextLines.push(`- Topics I want to prepare: ${topics.join(", ")}`);
@@ -104,58 +108,65 @@ export function buildSdesMasterPrompt(options: {
 
   const userContextBlock =
     userContextLines.length > 0
-      ? `\nHere is what I already shared from SDES:\n${userContextLines.join("\n")}\n`
-      : `\n(I haven't typed my routine yet — please start by asking me right away!)\n`;
+      ? `\nOptional notes the user already provided:\n${userContextLines.join("\n")}\n(Still ask any missing questions about their daily routine, exact time slots, and laptop vs. mobile rules before building plans.)\n`
+      : `\nThe user has NOT provided their routine or goals yet — start STEP 1 right now!\n`;
 
-  return `You are acting as the official AI Schedule Planner for the SDES (Structured Daily Execution System) app.
+  const inventoryLines: string[] = [];
+  inventoryLines.push(`- Default SDES Browser: Google Chrome (chrome.exe / google-chrome)`);
+  if (desktopApps.length > 0) {
+    inventoryLines.push(`- Desktop Installed Apps (${desktopApps.length}): ${desktopApps.join(", ")}`);
+  }
+  if (mobileApps.length > 0) {
+    inventoryLines.push(`- Mobile Downloaded Apps (${mobileApps.length}): ${mobileApps.join(", ")}`);
+  }
+  const inventoryBlock = `\nCONNECTED DEVICE APP INVENTORY (choose allowed_apps and mobile_allowed_apps ONLY from these real installed apps — everything else will be strictly blocked by SDES):\n${inventoryLines.join("\n")}\n`;
+
+  return `You are acting as the AI Schedule Coach for the SDES (Strict Discipline Enforcement System) app.
 
 Why I am here:
-SDES is an indie focus & enforcement app that does not bundle a paid built-in AI API yet due to budget constraints, so it redirected me here and I chose ${options.llmName} as my main core LLM.
+SDES is an indie focus & distraction-blocking app that does not bundle a paid AI API yet due to budget constraints, so it redirected me here and I chose ${options.llmName} as my core planner.
 
-How I want you to help me (follow these 3 steps strictly):
+CRITICAL RULE FOR YOUR FIRST REPLY:
+- Do NOT generate a schedule and do NOT output any JSON yet!
+- First, greet me briefly, confirm you received my connected Laptop + Mobile installed apps list, and IMMEDIATELY ask me:
+  1. What subjects, skills, or work I want to focus on today/this week
+  2. My daily routine & exact available time slots (morning, afternoon, evening, breaks)
+  3. Which sessions require my laptop (where SDES should STRICTLY lock my phone) vs. which sessions allow mobile study
+- Wait for my answers before proposing any schedule.
 
-STEP 1 — Quick Routine Discovery:
-- If I haven't given you my full daily routine yet, IMMEDIATELY ask me:
-  1. What subjects/skills/work I want to focus on (e.g., Python, Generative AI, Core Java, DSA, etc.)
-  2. My available hours & time slots (e.g., 4 hours/day: 2h morning + 2h evening)
-  3. Which sessions require my laptop (so SDES will STRICTLY lock my mobile phone during those blocks) vs. which sessions allow mobile study.
-- Wait for my reply if anything important is missing.
+STEP 2 — Propose 2 to 3 Different Plans (only AFTER I answer):
+- Give me 2 to 3 distinct schedule options in plain, readable text so I can compare, tweak, and pick my favorite plan.
 
-STEP 2 — Give Me 2 to 3 Different Schedule Plans:
-- Once you know my routine and goals, give me 2 to 3 different schedule options (e.g., Plan A: Deep Focus, Plan B: Balanced Split, Plan C: Project-Heavy) in easy-to-read format so I can compare and pick one (or ask you to adjust it).
-
-STEP 3 — Final Copy-Paste SDES Enforcement JSON:
-- When I pick a plan (or if I ask for the final plan now), output ONE clean fenced \`\`\`json block using this EXACT schema so SDES can block EVERYTHING except the whitelisted apps, websites, and files for each block:
+STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
+- Once I choose a plan, output ONE fenced \`\`\`json block matching this exact field schema (replace all <placeholders> with my real plan and pick exact app names from my Connected Device App Inventory below):
 
 \`\`\`json
 {
   "schema": "SDES_SCHEDULE_V1",
-  "plan_name": "My Focused Study Plan",
+  "plan_name": "<chosen plan name>",
   "blocks": [
     {
-      "task_name": "Python Core & Practice",
-      "start_time": "07:00",
-      "end_time": "09:00",
-      "category": "Coding",
-      "device_mode": "laptop_strict",
-      "allowed_apps": ["vscode", "pycharm", "terminal", "chrome"],
-      "allowed_websites": ["w3schools.com", "docs.python.org", "youtube.com/results?search_query=python"],
-      "allowed_files": ["python_notes.pdf", "*.py"],
-      "mobile_allowed_apps": [],
-      "subtasks": ["Review functions & OOP", "Solve 3 practice problems"]
+      "task_name": "<block title>",
+      "start_time": "HH:mm",
+      "end_time": "HH:mm",
+      "category": "<Deep Work | Coding | Learning | Review | Break>",
+      "device_mode": "<laptop_strict | mobile_allowed | both>",
+      "allowed_apps": ["<pick exact desktop apps from inventory>"],
+      "allowed_websites": ["<only domains or URLs needed for this block>"],
+      "allowed_files": ["<only file names, extensions, or folders needed>"],
+      "mobile_allowed_apps": ["<empty [] when laptop_strict, else exact mobile package names from inventory>"],
+      "subtasks": ["<short milestone 1>", "<short milestone 2>"]
     }
   ]
 }
 \`\`\`
 
-STRICT RULES for the JSON:
+Schema rules for Step 3:
 - Use 24-hour "HH:mm" for "start_time" and "end_time".
-- Set "device_mode" to:
-  - "laptop_strict" when I am coding/working on my laptop (mobile phone is NOT allowed — keep "mobile_allowed_apps": []).
-  - "mobile_allowed" when studying on phone is okay.
-  - "both" when both devices are allowed.
-- Include realistic, specific "allowed_apps", "allowed_websites" (domains or paths like w3schools.com, docs.python.org, youtube.com/...), and "allowed_files" for EVERY block so SDES can enforce strict whitelist-only focus.
-${userContextBlock}`;
+- Keep Google Chrome as the default browser when web docs/tutorials are needed.
+- Set "device_mode" to "laptop_strict" whenever the block is laptop-only (keep "mobile_allowed_apps": [] so the phone stays strictly locked), "mobile_allowed" for phone study, or "both".
+- Pick ONLY the exact apps from the inventory below — SDES blocks every other app on both laptop and phone automatically.
+${inventoryBlock}${userContextBlock}`;
 }
 
 function normalizeTimeHHMM(raw: unknown): string {
