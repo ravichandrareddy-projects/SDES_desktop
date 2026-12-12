@@ -1,5 +1,81 @@
 import { invoke } from "@tauri-apps/api/core";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { inTauriShell } from "./dashboard";
+
+export type HostPlatform = "windows" | "linux" | "macos" | "unknown";
+
+export function getHostPlatform(): HostPlatform {
+  if (typeof navigator === "undefined") return "unknown";
+  const ua = navigator.userAgent || "";
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "macos";
+  if (/Linux|X11/i.test(ua)) return "linux";
+  return "unknown";
+}
+
+export function getHostOsLabel(): string {
+  switch (getHostPlatform()) {
+    case "windows":
+      return "Windows";
+    case "linux":
+      return "Linux";
+    case "macos":
+      return "macOS";
+    default:
+      return "Desktop";
+  }
+}
+
+export function getHostNotificationCenterName(): string {
+  switch (getHostPlatform()) {
+    case "windows":
+      return "Windows Notification Panel";
+    case "linux":
+      return "Linux Desktop Notifications";
+    case "macos":
+      return "macOS Notification Center";
+    default:
+      return "System Notification Panel";
+  }
+}
+
+export function getHostKeyringName(): string {
+  switch (getHostPlatform()) {
+    case "windows":
+      return "Windows Credential Manager";
+    case "linux":
+      return "Linux Secret Service Keyring";
+    case "macos":
+      return "macOS Keychain";
+    default:
+      return "OS Credential Manager";
+  }
+}
+
+export function getHostFileManagerName(): string {
+  switch (getHostPlatform()) {
+    case "windows":
+      return "File Explorer";
+    case "linux":
+      return "your file manager";
+    case "macos":
+      return "Finder";
+    default:
+      return "your file manager";
+  }
+}
+
+/** Converts backend PNG raw base64 or typed data URIs (e.g. Linux SVG `data:image/svg+xml;base64,...`) to a safe img src. */
+export function toAppIconSrc(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("data:")) return trimmed;
+  if (trimmed.startsWith("PHN2") || trimmed.startsWith("PD94")) {
+    return `data:image/svg+xml;base64,${trimmed}`;
+  }
+  return `data:image/png;base64,${trimmed}`;
+}
 
 export {
   fetchDashboardSummary,
@@ -7,6 +83,7 @@ export {
   fetchSystemHealth,
   fetchHealthPollSettings,
   saveHealthPollInterval,
+  formatHealthTime,
   runningInTauri,
   inTauriShell,
   type DashboardSummary,
@@ -55,6 +132,8 @@ export interface DayScheduleBlock {
   resources: Array<{ resourceType: string; resourceValue: string; label?: string }>;
   permitted_apps: string[];
   permitted_urls: string[];
+  device_mode?: "laptop_strict" | "mobile_allowed" | "both" | string;
+  mobile_allowed_apps?: string[];
 }
 
 /* ── Focus Templates ── */
@@ -167,16 +246,30 @@ export async function getSystemSettings(): Promise<Record<string, string>> {
   return invoke<Record<string, string>>("get_system_settings");
 }
 
-export async function getLatestWorkspaceSnapshot(): Promise<{
+export interface WorkspaceSnapshotPreview {
   id: string;
   capturedAt: string;
-  payload: unknown;
-} | null> {
+  payload: {
+    openApps?: string[];
+    openFolders?: string[];
+    openTabs?: string[];
+  };
+}
+
+export interface WorkspaceResumeResult {
+  appsLaunched: number;
+  foldersLaunched: number;
+  tabsLaunched: number;
+  failures: string[];
+  message: string;
+}
+
+export async function getLatestWorkspaceSnapshot(): Promise<WorkspaceSnapshotPreview | null> {
   return invoke("get_latest_workspace_snapshot");
 }
 
-export async function resumeWorkspace(snapshotId: string): Promise<void> {
-  return invoke("cmd_resume_workspace", { snapshotId });
+export async function resumeWorkspace(snapshotId: string): Promise<WorkspaceResumeResult> {
+  return invoke<WorkspaceResumeResult>("cmd_resume_workspace", { snapshotId });
 }
 
 export async function captureWorkspace(): Promise<string> {
@@ -197,8 +290,8 @@ export async function generateSchedule(
   });
 }
 
-export async function saveScheduleBlock(block: ScheduleBlockPayload) {
-  return invoke("update_schedule_block", { block });
+export async function saveScheduleBlock(block: ScheduleBlockPayload): Promise<number> {
+  return invoke<number>("update_schedule_block", { block });
 }
 
 export async function toggleAppWhitelist(appId: number, whitelisted: boolean) {
@@ -206,27 +299,38 @@ export async function toggleAppWhitelist(appId: number, whitelisted: boolean) {
 }
 
 export async function openResourcePath(path: string) {
-  if (path.startsWith("http://") || path.startsWith("https://")) {
-    await openUrl(path);
-  } else {
-    await openPath(path);
+  const trimmed = path.trim();
+  if (!trimmed) return;
+  if (inTauriShell()) {
+    const rtype = trimmed.startsWith("http://") || trimmed.startsWith("https://") ? "website" : "folder";
+    await launchResource(rtype, trimmed);
+    return;
+  }
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    await openUrl(trimmed);
   }
 }
 
 export async function openWorkspaceResources(
   resources: Array<{ resourceType: string; resourceValue: string }>,
-) {
-  const priority = ["ide", "documentation_folder", "book_folder", "pdf_viewer", "toolchain"];
-  for (const type of priority) {
-    const match = resources.find((r) => r.resourceType === type);
-    if (match?.resourceValue) {
-      await openResourcePath(match.resourceValue);
-      return;
+  scheduleId?: number | null,
+): Promise<BatchLaunchResult> {
+  if (inTauriShell()) {
+    return launchResourcesBatch(resources, scheduleId);
+  }
+  const opened: string[] = [];
+  for (const r of resources) {
+    if (r?.resourceValue) {
+      await openResourcePath(r.resourceValue);
+      opened.push(r.resourceValue);
     }
   }
-  if (resources[0]?.resourceValue) {
-    await openResourcePath(resources[0].resourceValue);
-  }
+  return {
+    launched: opened.length,
+    skippedRunning: 0,
+    launchedLabels: opened,
+    failures: [],
+  };
 }
 
 export async function exportProductivityReport(format: "csv" | "pdf"): Promise<string> {
@@ -245,8 +349,8 @@ export async function updateSystemSetting(key: string, value: string): Promise<v
   return invoke("update_system_setting", { key, value });
 }
 
-export async function changePassword(newPassword: string): Promise<void> {
-  return invoke("change_password", { newPassword });
+export async function changePassword(newPassword: string, currentPassword?: string): Promise<void> {
+  return invoke("change_password", { newPassword, currentPassword: currentPassword ?? null });
 }
 
 export async function verifyPassword(password: string): Promise<boolean> {
@@ -295,8 +399,32 @@ export async function startFocusSession(scheduleId?: number): Promise<FocusSessi
   });
 }
 
-export async function stopFocusSession(): Promise<FocusSessionStatus> {
-  return invoke<FocusSessionStatus>("stop_focus_session");
+/** Pausing a scheduled block needs the emergency password (see `errorCode`). */
+export async function stopFocusSession(password?: string): Promise<FocusSessionStatus> {
+  return invoke<FocusSessionStatus>("stop_focus_session", { password: password ?? null });
+}
+
+/** Backend errors look like "CODE: message". Returns the CODE part (or ""). */
+export function errorCode(err: unknown): string {
+  const text = typeof err === "string" ? err : (err as { message?: string })?.message ?? String(err ?? "");
+  const m = /^([A-Z_]{4,}):/.exec(text.trim());
+  return m ? m[1] : "";
+}
+
+/** Human part of a backend error ("CODE: message" → "message"). */
+export function errorText(err: unknown): string {
+  const text = typeof err === "string" ? err : (err as { message?: string })?.message ?? String(err ?? "");
+  return text.replace(/^[A-Z_]{4,}:\s*/, "").trim();
+}
+
+export interface ExtensionStatus {
+  connected: boolean;
+  active: boolean;
+  incognitoAllowed: boolean;
+}
+
+export async function getExtensionStatus(): Promise<ExtensionStatus> {
+  return invoke<ExtensionStatus>("get_extension_status");
 }
 
 export async function getFocusSessionStatus(): Promise<FocusSessionStatus> {
@@ -351,6 +479,10 @@ export interface ForceRefreshResult {
   diskUsagePercent: number;
   uptimeSeconds: number;
   uptimeLabel: string;
+  osUptimeSeconds?: number;
+  osUptimeLabel?: string;
+  clearedFiles?: number;
+  reclaimedBytes?: number;
   lastCheckedAt: string;
 }
 
@@ -365,6 +497,10 @@ export interface ResumePreviousTaskResult {
   sessionId?: number;
   startedAt?: string;
   taskName?: string;
+  appsLaunched?: number;
+  foldersLaunched?: number;
+  tabsLaunched?: number;
+  failures?: string[];
   message: string;
   snapshotAvailable?: boolean;
 }
@@ -429,19 +565,43 @@ export async function triggerEnforcementTest(): Promise<EnforcementTestResult> {
 /* ── Browser Extension Integration ── */
 
 export async function checkBrowserExtensionConnection(): Promise<boolean> {
-  if (typeof window !== "undefined" && window.localStorage?.getItem("MOCK_EXT_CONNECTED") === "true") {
-    return true;
-  }
   return invoke<boolean>("check_extension_active");
 }
 
 /* ── Resource Launcher ── */
+
+export interface BatchLaunchResult {
+  launched: number;
+  skippedRunning: number;
+  launchedLabels: string[];
+  failures: string[];
+}
 
 export async function launchResource(
   resourceType: string,
   resourceValue: string,
 ): Promise<void> {
   return invoke("launch_resource", { resourceType, resourceValue });
+}
+
+export async function launchResourcesBatch(
+  items?: Array<{ resourceType: string; resourceValue: string }>,
+  scheduleId?: number | null,
+): Promise<BatchLaunchResult> {
+  return invoke<BatchLaunchResult>("launch_resources_batch", {
+    items: items ?? null,
+    scheduleId: scheduleId ?? null,
+  });
+}
+
+export async function sendTestOsNotification(
+  title?: string,
+  body?: string,
+): Promise<void> {
+  return invoke("send_test_os_notification", {
+    title: title ?? null,
+    body: body ?? null,
+  });
 }
 
 /* ── Mobile Companion Connection ── */
@@ -451,10 +611,52 @@ export async function launchResource(
  * within the last 15 seconds.
  */
 export async function checkMobileConnection(): Promise<boolean> {
-  if (typeof window !== "undefined" && window.localStorage?.getItem("MOCK_MOBILE_CONNECTED") === "true") {
-    return true;
-  }
   return invoke<boolean>("is_mobile_connected");
+}
+
+export interface MobilePairingInfo {
+  localIp: string;
+  candidateIps?: string[];
+  port: number;
+  token: string;
+  desktopName?: string;
+  pairingUri?: string;
+}
+
+export interface MobileConnectionStatus {
+  connected: boolean;
+  deviceName: string | null;
+  lastSyncAgoSecs: number | null;
+  blockingActive: boolean;
+}
+
+export async function getMobilePairingInfo(): Promise<MobilePairingInfo> {
+  return invoke<MobilePairingInfo>("get_mobile_pairing_info");
+}
+
+export async function getMobileConnectionStatus(): Promise<MobileConnectionStatus> {
+  return invoke<MobileConnectionStatus>("get_mobile_connection_status");
+}
+
+export interface AiBridgeBlockInput {
+  task_name: string;
+  start_time: string;
+  end_time: string;
+  device_mode?: string;
+  allowed_apps: string[];
+  allowed_websites: string[];
+  allowed_files: string[];
+  mobile_allowed_apps?: string[];
+}
+
+export async function importAiSchedulePlan(
+  blocks: AiBridgeBlockInput[],
+  replaceToday = true,
+): Promise<DayScheduleBlock[]> {
+  return invoke<DayScheduleBlock[]>("import_ai_schedule_plan", {
+    blocks,
+    replaceToday,
+  });
 }
 
 /**
@@ -487,6 +689,7 @@ export interface FileScanReport {
   roots: string[];
   totalFiles: number;
   totalBytes: number;
+  indexedCount?: number;
   categories: FileScanCategory[];
   largest: FileEntryLite[];
   junk: FileEntryLite[];
@@ -495,8 +698,37 @@ export interface FileScanReport {
   scannedAt?: string;
 }
 
-export async function startFileScan(roots?: string[]): Promise<FileScanReport> {
-  return invoke<FileScanReport>("start_file_scan", { roots: roots ?? null });
+export interface ScanRootsInfo {
+  fixedDrives: string[];
+  quickFolders: string[];
+}
+
+export async function listScanRoots(): Promise<ScanRootsInfo> {
+  return invoke<ScanRootsInfo>("list_scan_roots");
+}
+
+export async function startFileScan(options?: {
+  roots?: string[];
+  allDrives?: boolean;
+  includeDev?: boolean;
+}): Promise<FileScanReport> {
+  return invoke<FileScanReport>("start_file_scan", {
+    roots: options?.roots ?? null,
+    allDrives: options?.allDrives ?? true,
+    includeDev: options?.includeDev ?? true,
+  });
+}
+
+export async function searchScannedFiles(
+  query: string,
+  category?: string,
+  limit = 80,
+): Promise<FileEntryLite[]> {
+  return invoke<FileEntryLite[]>("search_scanned_files", {
+    query,
+    category: category ?? null,
+    limit,
+  });
 }
 
 export async function getLatestFileScanReport(): Promise<FileScanReport | null> {
@@ -505,4 +737,8 @@ export async function getLatestFileScanReport(): Promise<FileScanReport | null> 
 
 export async function cancelFileScan(): Promise<void> {
   return invoke("cancel_file_scan");
+}
+
+export async function openExtensionFolder(): Promise<string> {
+  return invoke<string>("open_extension_folder");
 }

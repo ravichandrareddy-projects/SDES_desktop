@@ -60,13 +60,13 @@ export function Ring({ pct, size, stroke, color, glow, bg = "#0f172a55", childre
 /* ─────────────────────────────────────────
    MINI HEALTH RING
 ───────────────────────────────────────── */
-export function HealthRing({ pct, label, color }: { pct: number; label: string; color: string }) {
+export function HealthRing({ pct, label, color, size = 62 }: { pct: number; label: string; color: string; size?: number }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <Ring pct={pct} size={72} stroke={6} color={color} glow={color} bg="#1e293b">
-        <span style={{ color, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontSize: 13, fontWeight: 700 }}>{pct}%</span>
+      <Ring pct={pct} size={size} stroke={6} color={color} glow={color} bg="#1e293b">
+        <span style={{ color, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontSize: 12, fontWeight: 700 }}>{pct}%</span>
       </Ring>
-      <span style={{ color: "#94a3b8", fontSize: 11, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{label}</span>
+      <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10.5, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{label}</span>
     </div>
   );
 }

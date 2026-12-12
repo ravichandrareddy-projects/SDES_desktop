@@ -8,14 +8,17 @@ import {
   MoreVertical, Edit2, Trash2, GripVertical, Info,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { toast } from "sonner";
 import { FadeIn, PulseDot, ToggleSwitch } from "../components/shared";
 import AssessmentModal from "../components/AssessmentModal";
 import ManualScheduleModal from "../components/ManualScheduleModal";
+import AiBridgeModal from "../components/AiBridgeModal";
+import { listen } from "@tauri-apps/api/event";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
 import {
   fetchDaySchedule, generateSchedule, saveScheduleBulk, getSystemScanStats,
-  saveScheduleBlock,
+  saveScheduleBlock, launchResourcesBatch, inTauriShell, errorText,
   type DayScheduleBlock, type SystemScanStats,
 } from "../lib/tauriApi";
 
@@ -98,6 +101,33 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
   const [msg, setMsg] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const [autoArrange, setAutoArrange] = useState(true);
+
+  // Auto Arrange: keep blocks in time order; switching it on also removes overlaps
+  // by moving later blocks to start after the previous one ends (same length).
+  const toMin = (t: string) => { const [h, m] = (t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+  const toHHMM = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+  useEffect(() => {
+    if (!autoArrange || blocks.length < 2) return;
+    const sorted = [...blocks].sort((a, b) => toMin(a.start_time) - toMin(b.start_time));
+    if (sorted.some((b, i) => b !== blocks[i])) setBlocks(sorted);
+  }, [autoArrange, blocks]);
+  const toggleAutoArrange = (on: boolean) => {
+    setAutoArrange(on);
+    if (!on) return;
+    let moved = 0;
+    const sorted = [...blocks].sort((a, b) => toMin(a.start_time) - toMin(b.start_time));
+    for (let i = 1; i < sorted.length; i++) {
+      const prevEnd = toMin(sorted[i - 1].end_time);
+      const start = toMin(sorted[i].start_time);
+      if (start < prevEnd) {
+        const len = Math.max(5, toMin(sorted[i].end_time) - start);
+        sorted[i] = { ...sorted[i], start_time: toHHMM(prevEnd), end_time: toHHMM(prevEnd + len) };
+        moved++;
+      }
+    }
+    setBlocks(sorted);
+    toast.success(moved ? `Arranged — moved ${moved} overlapping block${moved === 1 ? "" : "s"}. Save to keep it.` : "Blocks are in order — no overlaps.");
+  };
   const [dayView, setDayView] = useState("Day");
   const [scanStats, setScanStats] = useState<SystemScanStats | null>(null);
   const [assessmentOpen, setAssessmentOpen] = useState(false);
@@ -106,6 +136,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
 
   // Modal & Menu states for Manual Schedule CRUD
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [aiBridgeOpen, setAiBridgeOpen] = useState(false);
   const [editBlockId, setEditBlockId] = useState<number | null>(null);
   const [activeMenuBlockId, setActiveMenuBlockId] = useState<number | null>(null);
   const [deletingBlock, setDeletingBlock] = useState<DayScheduleBlock | null>(null);
@@ -132,6 +163,20 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
   };
 
   useEffect(() => { void loadBlocks(); }, [loadBlocks]);
+
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    let unlisten: (() => void) | null = null;
+    void listen("schedule-updated", () => {
+      void loadBlocks();
+      void refresh();
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [loadBlocks, refresh]);
 
   useEffect(() => {
     void getSystemScanStats()
@@ -343,21 +388,40 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                       }}
                       placeholder="Describe your learning goals and focus areas..."
                     />
-                    <button
-                      onClick={(e) => { e.stopPropagation(); void handleGenerate(); }}
-                      disabled={generating}
-                      className="sdes-btn-primary"
-                      style={{
-                        width: "100%", marginTop: 10,
-                        background: "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(139,92,246,0.2))",
-                        border: "1px solid rgba(6,182,212,0.5)",
-                        boxShadow: "0 0 20px rgba(6,182,212,0.15)",
-                      }}
-                    >
-                      {generating
-                        ? <><Loader2 size={14} style={{ animation: "rotate-ring 1s linear infinite" }} /> Generating…</>
-                        : <><Sparkles size={14} /> Generate Schedule</>}
-                    </button>
+                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setAiBridgeOpen(true);
+                        }}
+                        className="sdes-btn-primary"
+                        style={{
+                          flex: 1,
+                          background: "linear-gradient(135deg, rgba(6,182,212,0.34), rgba(139,92,246,0.28))",
+                          border: "1px solid rgba(6,182,212,0.55)",
+                          boxShadow: "0 0 20px rgba(6,182,212,0.18)",
+                          borderRadius: 12,
+                        }}
+                      >
+                        <Sparkles size={14} /> Generate with AI (5 LLMs • Free)
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); void handleGenerate(); }}
+                        disabled={generating}
+                        title="Use built-in / API key generator directly"
+                        className="sdes-btn-ghost"
+                        style={{
+                          padding: "0 12px",
+                          border: "1px solid rgba(255,255,255,0.14)",
+                          borderRadius: 12,
+                          fontSize: 11,
+                        }}
+                      >
+                        {generating
+                          ? <Loader2 size={13} style={{ animation: "rotate-ring 1s linear infinite" }} />
+                          : "API"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -369,12 +433,8 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           {/* SECTION 2: GENERATED SCHEDULE TIMELINE */}
           <motion.div variants={slideLeftBlock} initial="hidden" animate="show">
           <FadeIn delay={100}>
-            <div style={{
-              background: "#020617",
-              borderRadius: 16,
-              border: "1px solid rgba(255,255,255,0.05)",
-              padding: "24px 32px",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.4)"
+            <div className="dashboard-card" style={{
+              padding: "20px 24px",
             }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
                 <span style={{ color: "#06b6d4", fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
@@ -383,7 +443,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ color: "var(--text-muted, #64748b)", fontSize: 10, letterSpacing: "0.06em" }}>Auto Arrange</span>
-                  <ToggleSwitch enabled={autoArrange} onChange={setAutoArrange} />
+                  <ToggleSwitch enabled={autoArrange} onChange={toggleAutoArrange} />
                 </div>
                 <select style={{
                   background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
@@ -613,6 +673,24 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                onClick={() => {
+                  if (!inTauriShell()) {
+                    toast.info("Launching block resources requires the desktop app.");
+                    return;
+                  }
+                  const targetId = selectedBlockIds[0] ?? blocks[0]?.id ?? null;
+                  void launchResourcesBatch(undefined, targetId).then(
+                    (rep) => toast.success(`Launched ${rep.launched} scheduled resource(s)${rep.skippedRunning > 0 ? ` (${rep.skippedRunning} already open)` : ""}`),
+                    (e) => toast.warning(errorText(e) || "No resources configured for this block"),
+                  );
+                }}
+                className="sdes-btn-ghost"
+                style={{ padding: "8px 16px", fontSize: 11, border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4" }}
+                title="Launch apps & websites for the selected (or active) focus block"
+              >
+                Launch Resources
+              </button>
               <button
                 onClick={() => openAssessment()}
                 className="sdes-btn-ghost"
@@ -1044,6 +1122,15 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           </div>
         </div>
       )}
+      <AiBridgeModal
+        open={aiBridgeOpen}
+        onClose={() => setAiBridgeOpen(false)}
+        initialGoal={prompt}
+        onImported={async () => {
+          await loadBlocks();
+          await refresh();
+        }}
+      />
     </motion.div>
   );
 }

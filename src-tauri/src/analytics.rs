@@ -1,11 +1,12 @@
 use crate::db::DbPool;
 use chrono::{Duration, Local};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
-use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 use tauri::{AppHandle, Emitter};
 
-const FOCUS_SCORE_BASE: i32 = 100;
+const FOCUS_SCORE_BASE: i32 = 0;
+const LIVE_HEALTH_TICK_SECS: u64 = 30;
 
 static LAST_HEALTH_MONITOR_HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 
@@ -29,73 +30,66 @@ pub fn health_monitor_heartbeat_age_secs() -> u64 {
     now.saturating_sub(last)
 }
 
-/// Spawns a Tokio loop that samples CPU/memory on a user-configurable interval and emits `pc-health-update`.
-pub fn spawn_health_monitor(app: AppHandle, pool: DbPool) {
+/// Spawns a background loop that emits live `pc-health-update` events every 30s
+/// and persists snapshots to SQLite at the user-configured polling interval.
+pub fn spawn_health_monitor(
+    app: AppHandle,
+    pool: DbPool,
+    health: Arc<crate::telemetry::HealthMonitor>,
+) {
     tauri::async_runtime::spawn(async move {
-        let mut system = System::new_with_specifics(
-            RefreshKind::nothing()
-                .with_cpu(CpuRefreshKind::everything())
-                .with_memory(MemoryRefreshKind::everything()),
-        );
-        system.refresh_cpu_usage();
-        tokio::time::sleep(tokio::time::Duration::from_millis(
-            sysinfo::MINIMUM_CPU_UPDATE_INTERVAL.as_millis() as u64,
-        ))
-        .await;
-        system.refresh_cpu_usage();
-        system.refresh_memory();
-
         touch_health_monitor_heartbeat();
-
-        let mut last_cpu_refresh = Instant::now();
+        let mut last_db_persist: Option<Instant> = None;
 
         loop {
-            if last_cpu_refresh.elapsed() >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL {
-                system.refresh_cpu_usage();
-                last_cpu_refresh = Instant::now();
+            let health_ref = Arc::clone(&health);
+            let snap_res = tauri::async_runtime::spawn_blocking(move || health_ref.snapshot_fresh()).await;
+
+            match snap_res {
+                Ok(Ok(snapshot)) => {
+                    if let Ok(payload) = serde_json::to_value(&snapshot) {
+                        if let Err(err) = app.emit("pc-health-update", payload) {
+                            eprintln!("pc-health-update emit failed: {err}");
+                        }
+                    }
+                    touch_health_monitor_heartbeat();
+
+                    let pool_for_interval = pool.clone();
+                    let interval_secs = match tauri::async_runtime::spawn_blocking(move || {
+                        crate::db::read_health_poll_interval_secs(&pool_for_interval)
+                    })
+                    .await
+                    {
+                        Ok(Ok(secs)) => secs,
+                        _ => crate::db::HEALTH_POLL_DEFAULT_SECS,
+                    };
+
+                    let should_persist = last_db_persist
+                        .map(|t| t.elapsed() >= std::time::Duration::from_secs(interval_secs))
+                        .unwrap_or(true);
+                    if should_persist {
+                        let pool_persist = pool.clone();
+                        let snap_persist = snapshot.clone();
+                        let _ = tauri::async_runtime::spawn_blocking(move || {
+                            if let Err(err) =
+                                crate::telemetry::persist_health_to_db(&pool_persist, &snap_persist)
+                            {
+                                eprintln!("persist_health_to_db failed: {err}");
+                            }
+                        })
+                        .await;
+                        last_db_persist = Some(Instant::now());
+                    }
+                }
+                Ok(Err(err)) => {
+                    eprintln!("health snapshot failed: {err}");
+                }
+                Err(err) => {
+                    eprintln!("health monitor worker panicked: {err}");
+                }
             }
-            system.refresh_memory();
 
-            let cpu_usage_percent = if system.cpus().is_empty() {
-                0.0_f32
-            } else {
-                system.cpus().iter().map(|cpu| cpu.cpu_usage()).sum::<f32>()
-                    / system.cpus().len() as f32
-            };
-
-            let memory_total_bytes = system.total_memory();
-            let memory_used_bytes = system.used_memory();
-            let memory_used_percent = if memory_total_bytes == 0 {
-                0.0_f32
-            } else {
-                (memory_used_bytes as f64 / memory_total_bytes as f64 * 100.0) as f32
-            };
-
-            let payload = serde_json::json!({
-                "cpuUsagePercent": cpu_usage_percent,
-                "memoryUsedPercent": memory_used_percent,
-                "memoryTotalBytes": memory_total_bytes,
-                "memoryUsedBytes": memory_used_bytes,
-                "lastCheckedAt": Local::now().format("%I:%M %p").to_string(),
-            });
-
-            if let Err(err) = app.emit("pc-health-update", payload) {
-                eprintln!("pc-health-update emit failed: {err}");
-            }
-
-            touch_health_monitor_heartbeat();
-
-            let pool_for_interval = pool.clone();
-            let interval_secs = match tauri::async_runtime::spawn_blocking(move || {
-                crate::db::read_health_poll_interval_secs(&pool_for_interval)
-            })
-            .await
-            {
-                Ok(Ok(secs)) => secs,
-                _ => crate::db::HEALTH_POLL_DEFAULT_SECS,
-            };
-
-            tokio::time::sleep(tokio::time::Duration::from_secs(interval_secs)).await;
+            tokio::time::sleep(tokio::time::Duration::from_secs(LIVE_HEALTH_TICK_SECS)).await;
         }
     });
 }

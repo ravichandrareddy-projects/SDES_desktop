@@ -1,30 +1,129 @@
 // SDES Focus Guardian Content Script
-// Sends messages to the background script to check the current URL
+// 1. Detects initial page load and client-side SPA route transitions for enforcement.
+// 2. On the 5 supported External AI Planner sites (ChatGPT, Gemini, Grok, Claude, Kimi),
+//    detects SDES_SCHEDULE_V1 JSON blocks and injects a 1-click "Copy SDES Plan" button.
 
-function checkCurrentUrl() {
-  try {
-    chrome.runtime.sendMessage({ 
-      action: "check_url", 
-      url: window.location.href 
-    }, (response) => {
-      // Handle response if needed, or catch error if extension reloaded
-      if (chrome.runtime.lastError) {
-        // Silently catch extension context invalidated errors
+(function () {
+  let lastUrl = "";
+
+  function checkCurrentUrl() {
+    const href = window.location.href;
+    if (!href || (!href.startsWith("http://") && !href.startsWith("https://"))) {
+      return;
+    }
+    if (
+      window.location.hostname === "127.0.0.1" &&
+      window.location.port === "4721"
+    ) {
+      return;
+    }
+    if (href === lastUrl) return;
+    lastUrl = href;
+
+    try {
+      chrome.runtime.sendMessage(
+        { action: "check_url", url: href },
+        () => {
+          void chrome.runtime.lastError;
+        },
+      );
+    } catch (_) {
+      // Ignore extension context invalidation across reloads
+    }
+  }
+
+  const AI_PLANNER_HOSTS = [
+    "chatgpt.com",
+    "chat.openai.com",
+    "gemini.google.com",
+    "grok.com",
+    "claude.ai",
+    "kimi.com",
+    "kimi.moonshot.cn",
+  ];
+
+  function isAiPlannerHost() {
+    const h = (window.location.hostname || "").toLowerCase();
+    return AI_PLANNER_HOSTS.some((d) => h === d || h.endsWith("." + d));
+  }
+
+  function scanForSdesScheduleBlocks() {
+    if (!isAiPlannerHost() || !document.body) return;
+    const blocks = document.querySelectorAll("pre");
+    for (const pre of blocks) {
+      if (pre.dataset.sdesBridgeAttached === "1") continue;
+      const text = (pre.innerText || pre.textContent || "").trim();
+      if (!text.includes("SDES_SCHEDULE_V1")) continue;
+      pre.dataset.sdesBridgeAttached = "1";
+
+      const bar = document.createElement("div");
+      bar.style.cssText = [
+        "display:flex",
+        "align-items:center",
+        "justify-content:space-between",
+        "gap:10px",
+        "padding:8px 12px",
+        "margin-bottom:8px",
+        "border-radius:14px",
+        "background:linear-gradient(135deg,rgba(6,182,212,0.18),rgba(139,92,246,0.18))",
+        "border:1px solid rgba(34,211,238,0.45)",
+        "backdrop-filter:blur(12px)",
+        "color:#f8fafc",
+        "font-family:system-ui,-apple-system,sans-serif",
+        "font-size:12px",
+      ].join(";");
+
+      const label = document.createElement("span");
+      label.textContent = "SDES Schedule Plan detected";
+      label.style.fontWeight = "700";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Copy Plan for SDES";
+      btn.style.cssText = [
+        "padding:6px 12px",
+        "border-radius:999px",
+        "border:1px solid rgba(255,255,255,0.28)",
+        "background:linear-gradient(135deg,#06b6d4,#8b5cf6)",
+        "color:#ffffff",
+        "font-weight:700",
+        "font-size:11px",
+        "cursor:pointer",
+      ].join(";");
+
+      btn.addEventListener("click", async () => {
+        const latest = (pre.innerText || pre.textContent || "").trim();
+        const jsonStart = latest.indexOf("{");
+        const jsonEnd = latest.lastIndexOf("}");
+        const payload =
+          jsonStart !== -1 && jsonEnd > jsonStart
+            ? latest.slice(jsonStart, jsonEnd + 1)
+            : latest;
+        try {
+          await navigator.clipboard.writeText(payload);
+          btn.textContent = "Copied! Paste into SDES";
+          setTimeout(() => {
+            btn.textContent = "Copy Plan for SDES";
+          }, 2500);
+        } catch (_) {
+          btn.textContent = "Select & Copy Manually";
+        }
+      });
+
+      bar.appendChild(label);
+      bar.appendChild(btn);
+      if (pre.parentElement) {
+        pre.parentElement.insertBefore(bar, pre);
       }
-    });
-  } catch (err) {
-    // Catch any issues when extension context is invalidated
+    }
   }
-}
 
-// Check on load
-checkCurrentUrl();
+  checkCurrentUrl();
+  window.addEventListener("popstate", checkCurrentUrl);
+  window.addEventListener("hashchange", checkCurrentUrl);
+  setInterval(checkCurrentUrl, 1500);
 
-// Also check periodically if the URL changes (e.g., in SPA/client-side routing)
-let lastUrl = window.location.href;
-setInterval(() => {
-  if (window.location.href !== lastUrl) {
-    lastUrl = window.location.href;
-    checkCurrentUrl();
+  if (isAiPlannerHost()) {
+    setInterval(scanForSdesScheduleBlocks, 2000);
   }
-}, 2000);
+})();

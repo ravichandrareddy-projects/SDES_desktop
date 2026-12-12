@@ -10,17 +10,20 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 const DB_FILE_NAME: &str = "sdes_v3.db";
 pub const APP_DIR_NAME: &str = "SDES_V3";
 
+#[cfg(windows)]
 fn app_data_dir_windows() -> Result<PathBuf, String> {
     let app_data = std::env::var("APPDATA").map_err(|e| format!("APPDATA not set: {e}"))?;
     Ok(PathBuf::from(app_data).join(APP_DIR_NAME))
 }
 
+#[cfg(target_os = "macos")]
 fn app_data_dir_macos() -> Result<PathBuf, String> {
     dirs::home_dir()
         .ok_or_else(|| "home directory not found".to_string())
         .map(|home| home.join("Library/Application Support").join(APP_DIR_NAME))
 }
 
+#[cfg(target_os = "linux")]
 fn app_data_dir_linux() -> Result<PathBuf, String> {
     dirs::home_dir()
         .ok_or_else(|| "home directory not found".to_string())
@@ -32,11 +35,16 @@ pub fn app_data_dir() -> Result<PathBuf, String> {
     {
         app_data_dir_windows()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        // Try HOME first, fall back to dirs crate
-        #[allow(unused_imports)]
-        use dirs::home_dir;
+        app_data_dir_macos()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        app_data_dir_linux()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
         dirs::home_dir()
             .map(|home| home.join(APP_DIR_NAME))
             .ok_or_else(|| "home directory not found".to_string())
@@ -54,7 +62,12 @@ pub fn init_pool() -> Result<DbPool, String> {
     }
 
     let manager = SqliteConnectionManager::file(&path).with_init(|conn| {
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA busy_timeout = 8000;",
+        )?;
         Ok(())
     });
     let pool = Pool::builder()
@@ -77,7 +90,12 @@ pub fn init_pool_lazy() -> Result<DbPool, String> {
     }
 
     let manager = SqliteConnectionManager::file(&path).with_init(|conn| {
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA busy_timeout = 8000;",
+        )?;
         Ok(())
     });
     let pool = Pool::builder()
@@ -208,6 +226,18 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
             junk_json TEXT NOT NULL DEFAULT '[]',
             duration_ms INTEGER NOT NULL DEFAULT 0
         );
+
+        CREATE TABLE IF NOT EXISTS scanned_files (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL,
+            name TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            category TEXT NOT NULL DEFAULT 'Other',
+            modified_ts INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_scanned_files_name ON scanned_files(name);
+        CREATE INDEX IF NOT EXISTS idx_scanned_files_category ON scanned_files(category);
         ",
     )
     .map_err(|e| format!("run migrations: {e}"))?;
@@ -247,6 +277,14 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
     );
     let _ = conn.execute(
         "ALTER TABLE schedules ADD COLUMN template_id TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE schedules ADD COLUMN device_mode TEXT NOT NULL DEFAULT 'both'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE schedules ADD COLUMN mobile_allowed_apps_json TEXT NOT NULL DEFAULT '[]'",
         [],
     );
 
@@ -300,6 +338,10 @@ const ALLOWED_SYSTEM_SETTING_KEYS: &[&str] = &[
     "profile_role",
     "profile_focus_target",
     "groq_api_key",
+    "ai_provider",
+    "ai_api_key",
+    "ai_model",
+    "ai_base_url",
     "font_family",
     "background_style",
     "default_focus_mode",
@@ -319,6 +361,13 @@ const ALLOWED_SYSTEM_SETTING_KEYS: &[&str] = &[
     "notification_profile",
     "quiet_hours_start",
     "quiet_hours_end",
+    "strict_mobile_required",
+    "distraction_alerts",
+    "focus_music_track",
+    "focus_music_volume",
+    "focus_music_autoplay",
+    "auto_launch_resources",
+    "os_notifications_enabled",
 ];
 
 pub fn update_app_category(
@@ -356,6 +405,9 @@ pub fn update_system_setting(pool: &DbPool, key: &str, value: &str) -> Result<()
     if normalized_key.is_empty() {
         return Err("setting key must not be empty".to_string());
     }
+    if normalized_key == "groq_api_key" || normalized_key == "ai_api_key" {
+        return store_ai_api_key(pool, value);
+    }
     let is_allowed = ALLOWED_SYSTEM_SETTING_KEYS.contains(&normalized_key.as_str())
         || normalized_key.starts_with("theme_")
         || [
@@ -372,6 +424,7 @@ pub fn update_system_setting(pool: &DbPool, key: &str, value: &str) -> Result<()
             "app_bg_id",
             "card_radius",
             "subtext_color",
+            "glass_style",
             "glass_blur",
             "glass_opacity",
             "glass_tint",
@@ -637,6 +690,7 @@ pub fn log_block_completion_bonus(conn: &Connection, schedule_id: i64, task_name
 }
 
 pub fn read_all_system_settings(pool: &DbPool) -> Result<std::collections::HashMap<String, String>, String> {
+    migrate_legacy_ai_key_if_present(pool);
     let conn = pool.get().map_err(|e| e.to_string())?;
     let mut stmt = conn
         .prepare("SELECT key, value FROM system_settings ORDER BY key ASC")
@@ -647,7 +701,18 @@ pub fn read_all_system_settings(pool: &DbPool) -> Result<std::collections::HashM
     let mut map = std::collections::HashMap::new();
     for row in rows {
         let (k, v) = row.map_err(|e| format!("read setting row: {e}"))?;
+        // Never leak secrets over generic settings IPC; surface configured hint flags instead.
+        if matches!(k.as_str(), "groq_api_key" | "ai_api_key" | "mobile_sync_token") {
+            continue;
+        }
         map.insert(k, v);
+    }
+    if let Some(hint) = read_ai_api_key(pool).map(|s| mask_secret_hint(&s)) {
+        map.insert("ai_key_configured".to_string(), "1".to_string());
+        map.insert("ai_key_hint".to_string(), hint);
+    } else {
+        map.insert("ai_key_configured".to_string(), "0".to_string());
+        map.remove("ai_key_hint");
     }
     Ok(map)
 }
@@ -883,9 +948,194 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     result
 }
 
+const KEYRING_SERVICE: &str = "com.sdes.focus";
+const KEYRING_AI_KEY_USER: &str = "ai_api_key";
+
+pub fn mask_secret_hint(secret: &str) -> String {
+    let trimmed = secret.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 8 {
+        return "••••".to_string();
+    }
+    let prefix: String = chars.iter().take(4).collect();
+    let suffix: String = chars[chars.len().saturating_sub(4)..].iter().collect();
+    format!("{prefix}••••{suffix}")
+}
+
+fn keyring_set(entry_name: &str, value: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, entry_name)
+        .map_err(|e| format!("open keyring entry: {e}"))?;
+    if value.trim().is_empty() {
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("delete keyring credential: {e}")),
+        }
+    } else {
+        entry.set_password(value.trim()).map_err(|e| {
+            #[cfg(target_os = "linux")]
+            {
+                format!(
+                    "store credential in Linux Secret Service keyring ({e}). Ensure GNOME Keyring / org.freedesktop.secrets is running and unlocked in your desktop session."
+                )
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                format!("store credential in OS keyring: {e}")
+            }
+        })
+    }
+}
+
+fn keyring_get(entry_name: &str) -> Option<String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, entry_name).ok()?;
+    entry
+        .get_password()
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn migrate_legacy_ai_key_if_present(pool: &DbPool) {
+    let Ok(conn) = pool.get() else { return };
+    for legacy_key in ["groq_api_key", "ai_api_key"] {
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value FROM system_settings WHERE key = ?1",
+                [legacy_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(secret) = val.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            if keyring_set(KEYRING_AI_KEY_USER, &secret).is_ok() {
+                let _ = conn.execute("DELETE FROM system_settings WHERE key = ?1", [legacy_key]);
+            }
+        }
+    }
+}
+
+pub fn store_ai_api_key(pool: &DbPool, value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    keyring_set(KEYRING_AI_KEY_USER, trimmed)?;
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let _ = conn.execute(
+        "DELETE FROM system_settings WHERE key IN ('groq_api_key', 'ai_api_key')",
+        [],
+    );
+    Ok(())
+}
+
+pub fn read_ai_api_key(pool: &DbPool) -> Option<String> {
+    migrate_legacy_ai_key_if_present(pool);
+    keyring_get(KEYRING_AI_KEY_USER)
+}
+
+pub fn get_or_create_mobile_sync_token(pool: &DbPool) -> Result<String, String> {
+    if let Ok(Some(existing)) = read_system_setting(pool, "mobile_sync_token") {
+        let t = existing.trim().to_string();
+        if !t.is_empty() {
+            return Ok(t);
+        }
+    }
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).map_err(|e| format!("generate random token: {e}"))?;
+    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO system_settings (key, value, updated_at)
+         VALUES ('mobile_sync_token', ?1, datetime('now'))
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+        [&token],
+    )
+    .map_err(|e| format!("persist mobile sync token: {e}"))?;
+    Ok(token)
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     let hash = sha256(data);
     hash.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Generates an Argon2id password hash with a CSPRNG 16-byte salt.
+pub fn hash_password_salted(password: &str) -> String {
+    use argon2::password_hash::{PasswordHasher, SaltString};
+    use argon2::Argon2;
+
+    let mut salt_bytes = [0u8; 16];
+    if let Err(e) = getrandom::getrandom(&mut salt_bytes) {
+        // Unreachable on supported OS targets; keep deterministic entropy fallback rather than panicking.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let fallback = sha256(format!("{nanos}:{}:{e}", std::process::id()).as_bytes());
+        salt_bytes.copy_from_slice(&fallback[..16]);
+    }
+    let salt = SaltString::encode_b64(&salt_bytes)
+        .unwrap_or_else(|_| SaltString::from_b64("c2Rlc19zYWx0X3Yx").expect("valid static salt"));
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .unwrap_or_else(|_| format!("v2$fallback${}", sha256_hex(password.as_bytes())))
+}
+
+pub fn is_argon2_hash(stored: &str) -> bool {
+    stored.trim().starts_with("$argon2")
+}
+
+/// Constant-time / Argon2id verification supporting legacy `v2$` & unsalted SHA-256 hashes for migration.
+pub fn verify_password_hash(password: &str, stored: &str) -> bool {
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    use argon2::Argon2;
+
+    let trimmed = stored.trim();
+    if trimmed.starts_with("$argon2") {
+        let Ok(parsed) = PasswordHash::new(trimmed) else {
+            return false;
+        };
+        return Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok();
+    }
+    if let Some(rest) = trimmed.strip_prefix("v2$") {
+        let mut parts = rest.splitn(2, '$');
+        let Some(salt) = parts.next() else { return false; };
+        let Some(expected) = parts.next() else { return false; };
+        let actual = sha256_hex(format!("{salt}:{password}").as_bytes());
+        return constant_time_eq(actual.as_bytes(), expected.as_bytes());
+    }
+    let legacy = sha256_hex(password.as_bytes());
+    constant_time_eq(legacy.as_bytes(), trimmed.as_bytes())
+}
+
+/// Verifies the password and transparently upgrades legacy/SHA-256 hashes to Argon2id.
+pub fn verify_and_upgrade_password(conn: &Connection, password: &str, stored: &str) -> bool {
+    if !verify_password_hash(password, stored) {
+        return false;
+    }
+    if !is_argon2_hash(stored) {
+        let upgraded = hash_password_salted(password);
+        let _ = conn.execute(
+            "UPDATE system_status SET password_hash = ?1 WHERE id = 1",
+            [upgraded],
+        );
+    }
+    true
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 pub fn perform_factory_reset(pool: &DbPool) -> Result<(), String> {
@@ -901,10 +1151,43 @@ pub fn perform_factory_reset(pool: &DbPool) -> Result<(), String> {
         "system_settings",
         "schedule_permitted_apps",
         "schedule_permitted_urls",
+        "scanned_files",
+        "file_scan_reports",
     ];
     for table in tables {
         let _ = conn.execute(&format!("DROP TABLE IF EXISTS {table}"), []);
     }
+    let _ = keyring_set(KEYRING_AI_KEY_USER, "");
     run_migrations(&conn)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn argon2id_password_hashing_and_legacy_verification() {
+        let h1 = hash_password_salted("SdesFocus!99");
+        let h2 = hash_password_salted("SdesFocus!99");
+        assert!(h1.starts_with("$argon2id$"));
+        assert_ne!(h1, h2);
+        assert!(verify_password_hash("SdesFocus!99", &h1));
+        assert!(!verify_password_hash("wrong-pass", &h1));
+
+        let digest = sha256_hex(b"abc123:pass1234");
+        let v2 = format!("v2$abc123${digest}");
+        assert!(verify_password_hash("pass1234", &v2));
+        let legacy = sha256_hex(b"pass1234");
+        assert!(verify_password_hash("pass1234", &legacy));
+    }
+
+    #[test]
+    fn masks_secret_hints_without_leaking_middle() {
+        let masked = mask_secret_hint("sk-1234567890abcdef9876");
+        assert!(masked.starts_with("sk-1"));
+        assert!(masked.ends_with("9876"));
+        assert!(!masked.contains("abcdef"));
+        assert_eq!(mask_secret_hint("short"), "••••");
+    }
 }

@@ -336,7 +336,7 @@ Based on thorough analysis of the entire codebase (14 Rust files, 5,347 lines + 
 
 | Issue | Priority | Details |
 |-------|----------|---------|
-| **Hardcoded Groq API key** | LOW | `commands.rs` line 18 contains a hardcoded fallback Groq API key (`gsk_9Sh7R...`). This will stop working once rate-limited or revoked. The key is only used when the user hasn't provided their own, but it's a **security and cost risk**. Consider removing the fallback and requiring users to bring their own key. |
+| **Hardcoded Groq API key** | RESOLVED | Legacy fallback key removed; user keys stored in OS Credential Manager (`keyring`). |
 | **Hardcoded blocked domains** | LOW | Both `guardian.rs` (12 domains) and the frontend `ApplicationsView` have separate block lists. They should draw from a single source (the database). |
 | **No HTTPS for web enforcer** | LOW | The Axum server listens on HTTP. Browser extensions may refuse to POST to an HTTP endpoint. Consider adding a self-signed cert or documenting the requirement. |
 | **Password hashing is custom SHA-256** | LOW | The SHA-256 implementation in `db.rs` is a manual implementation without HMAC or salting. For a shipped product, consider using `argon2` or `bcrypt` via a Rust crate. The current implementation is functional but not best practice. |

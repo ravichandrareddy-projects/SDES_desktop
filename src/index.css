@@ -124,15 +124,28 @@
   }
   body {
     @apply bg-background text-foreground;
-    overflow: auto;
+    background-color: #030712;
+    overflow: hidden;
+    height: 100vh;
     min-height: 100vh;
   }
 }
 
-/* Fix app/page clipping */
-body {
-  overflow: auto;
-  min-height: 100vh;
+/* Keep viewport locked cleanly without outer right-side scrollbar */
+html, body, #root {
+  overflow: hidden;
+  height: 100%;
+}
+
+/* Hide scrollbars cleanly while preserving wheel/touch scrolling on tall views */
+.scrollbar-thin {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* =========================================================
@@ -146,12 +159,12 @@ body {
   position: relative;
   height: auto;
   box-sizing: border-box;
-  background: linear-gradient(135deg, rgba(13, 22, 38, 0.88) 0%, rgba(8, 14, 26, 0.94) 100%) !important;
-  backdrop-filter: blur(24px) saturate(190%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+  background: rgba(var(--glass-tint-rgb, 13, 22, 38), var(--glass-opacity, 0.42)) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(175%) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   border-radius: var(--card-radius, 16px) !important;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.4) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.35) !important;
   transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease !important;
 }
 
@@ -159,18 +172,29 @@ body {
 .dashboard-card:hover,
 .liquid-glass:hover {
   border-color: rgba(6, 182, 212, 0.40) !important;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 24px rgba(6, 182, 212, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52), 0 0 22px rgba(6, 182, 212, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 
 /* Plain Translucent Mode override (when selected in Settings) */
 body.glass-plain .sdes-glass,
 body.glass-plain .dashboard-card,
 body.glass-plain .liquid-glass {
-  background: rgba(10, 16, 28, 0.78) !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
+  background: rgba(var(--glass-tint-rgb, 13, 22, 38), var(--glass-opacity, 0.42)) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
   border: 1px solid rgba(255, 255, 255, 0.10) !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+
+.sdes-topbar-chip {
+  background: rgba(var(--glass-tint-rgb, 13, 22, 38), var(--glass-opacity, 0.42)) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease !important;
+}
+
+.sdes-topbar-chip:hover {
+  border-color: rgba(255, 255, 255, 0.22) !important;
 }
 
 body.glass-plain .sdes-glass:hover,
@@ -258,10 +282,10 @@ body.theme-light .sdes-topbar {
 }
 
 body .sdes-sidebar {
-  background: rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30)) !important;
+  background: rgba(var(--glass-tint-rgb, 13, 22, 38), var(--glass-opacity, 0.42)) !important;
   backdrop-filter: blur(var(--glass-blur, 16px)) !important;
   -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) !important;
-  border-right: 1px solid rgba(120, 220, 255, 0.18) !important;
+  border-right: none !important;
 }
 
 body .sdes-titlebar {
@@ -314,4 +338,13 @@ body.theme-light .sdes-tab.active {
   color: var(--tab-active-color, #06b6d4) !important;
   background: rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.1) !important;
   border-color: rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.3) !important;
+}
+
+/* WebKitGTK / non-composited Linux fallback when backdrop-filter is unavailable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sdes-glass,
+  .dashboard-card,
+  .liquid-glass {
+    background: rgba(var(--glass-tint-rgb, 13, 22, 38), 0.88) !important;
+  }
 }

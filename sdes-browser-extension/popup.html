@@ -2,81 +2,93 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>SDES Controller</title>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <title>SDES Guardian Controller</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
+
     body {
-      width: 240px;
+      width: 268px;
       margin: 0;
       padding: 16px;
-      background: #0d0e12;
+      background: #0b0f1a;
       color: #e2e8f0;
-      font-family: 'Rajdhani', sans-serif;
-      box-sizing: border-box;
-      border: 1px solid #1f2937;
+      font-family: 'Rajdhani', 'Segoe UI', 'Noto Sans', system-ui, sans-serif;
+      border: 1px solid #1e293b;
       overflow: hidden;
     }
-    
+
     .container {
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 16px;
+      gap: 12px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      object-fit: cover;
     }
 
     h1 {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 15px;
+      font-family: 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+      font-size: 14px;
       margin: 0;
-      color: #06b6d4;
+      color: #22d3ee;
       text-transform: uppercase;
-      letter-spacing: 1.5px;
-      text-shadow: 0 0 8px rgba(6, 182, 212, 0.5);
+      letter-spacing: 1.3px;
     }
 
     .subtitle {
       font-size: 10px;
-      color: #64748b;
+      color: #94a3b8;
       text-transform: uppercase;
       letter-spacing: 1px;
-      margin-top: -10px;
+      margin-top: 2px;
+      text-align: left;
     }
 
     .toggle-container {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
-      margin: 8px 0;
+      gap: 10px;
+      margin: 4px 0;
     }
 
     .status-badge {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 13px;
-      font-weight: bold;
+      font-size: 12px;
+      font-weight: 700;
       padding: 4px 14px;
-      border-radius: 4px;
+      border-radius: 999px;
       text-transform: uppercase;
       letter-spacing: 1px;
-      transition: all 0.3s ease;
+      transition: all 0.25s ease;
     }
 
     .status-badge.active {
       color: #22c55e;
-      background: rgba(34, 197, 148, 0.1);
-      box-shadow: 0 0 10px rgba(34, 197, 148, 0.2);
-      border: 1px solid rgba(34, 197, 148, 0.3);
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
     }
 
     .status-badge.inactive {
       color: #ef4444;
-      background: rgba(239, 68, 68, 0.1);
-      box-shadow: 0 0 10px rgba(239, 68, 68, 0.2);
-      border: 1px solid rgba(239, 68, 68, 0.3);
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
     }
 
-    /* Toggle Switch */
     .switch {
       position: relative;
       display: inline-block;
@@ -93,12 +105,9 @@
     .slider {
       position: absolute;
       cursor: pointer;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      inset: 0;
       background-color: #1e293b;
-      transition: .4s;
+      transition: 0.3s;
       border-radius: 30px;
       border: 1px solid #334155;
     }
@@ -111,24 +120,54 @@
       left: 3px;
       bottom: 3px;
       background-color: #64748b;
-      transition: .4s;
+      transition: 0.3s;
       border-radius: 50%;
     }
 
     input:checked + .slider {
-      background-color: #22c55e;
-      border-color: #16a34a;
+      background-color: #16a34a;
+      border-color: #22c55e;
     }
 
     input:checked + .slider:before {
       transform: translateX(26px);
       background-color: #ffffff;
-      box-shadow: 0 0 8px rgba(34, 197, 148, 0.8);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+    }
+
+    .notes {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .note {
+      font-size: 11px;
+      line-height: 1.4;
+      padding: 7px 9px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #94a3b8;
+      text-align: left;
+    }
+
+    .note.ok {
+      color: #4ade80;
+      border-color: rgba(34, 197, 94, 0.32);
+      background: rgba(34, 197, 94, 0.08);
+    }
+
+    .note.warn {
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.08);
     }
 
     .footer {
       font-size: 10px;
-      color: #475569;
+      color: #64748b;
       border-top: 1px solid #1e293b;
       padding-top: 8px;
       width: 100%;
@@ -137,9 +176,14 @@
 </head>
 <body>
   <div class="container">
-    <h1>SDES Guardian</h1>
-    <div class="subtitle">Focus Extension</div>
-    
+    <div class="brand-row">
+      <img class="brand-icon" src="icons/icon48.png" alt="SDES">
+      <div>
+        <h1>SDES Guardian</h1>
+        <div class="subtitle">Focus Extension v1.2</div>
+      </div>
+    </div>
+
     <div class="toggle-container">
       <div id="status-badge" class="status-badge active">Active</div>
       <label class="switch">
@@ -147,9 +191,14 @@
         <span class="slider"></span>
       </label>
     </div>
-    
+
+    <div class="notes">
+      <div id="desktop-status" class="note">Desktop app: checking…</div>
+      <div id="incognito-status" class="note">Private/Incognito: checking…</div>
+    </div>
+
     <div class="footer">
-      Strict Discipline Enforcer System
+      Strict Discipline Enforcement System
     </div>
   </div>
   <script src="popup.js"></script>

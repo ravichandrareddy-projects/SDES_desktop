@@ -1,0 +1,15 @@
+You are testing SDES (Strict Discipline Enforcement System), a Tauri 2 desktop app (Rust backend in src-tauri/, React UI in src/) plus a Chrome MV3 extension (sdes-browser-extension/). Its job is to stop a student from escaping a scheduled focus block. Treat "the student escapes enforcement" as the main impact, alongside normal data-leak and code-execution bugs.
+
+Focus on, in this order:
+1. Local HTTP/WebSocket server (src-tauri/src/web_enforcer.rs, port 4721, bound to 0.0.0.0):
+   - Can anything other than the browser extension on the same computer call /api/check-url, /api/extension-heartbeat or /api/ws? (expected: 403 for non-loopback callers and for non-extension Origin headers)
+   - Can /api/mobile-sync (intentionally reachable on the LAN for the phone) leak more than today's schedule?
+   - CORS: can a normal website read or write anything?
+2. URL allow-list matching (pattern_allows / is_always_allowed in web_enforcer.rs): find any URL to a non-allowed site (instagram.com, youtube.com/shorts, reddit.com) that is ALLOWED when the allow-list is only "python.org". Try userinfo (user@host), IDN/punycode, trailing dots, ports, IPv6, percent-encoding, data:/blob:/javascript: URLs, and search-engine pages (google.com/search with image/video tabs).
+3. Guardian process enforcement (src-tauri/src/guardian.rs, process_policy.rs): ways to keep a blocked app running (renaming the .exe to a protected name like explorer.exe or code.exe, running from a different path, child processes, UWP apps), and ways to stop SDES itself. NOTE: the built-in task manager is intentionally allowed while ALLOW_TASK_MANAGER_FOR_TESTING = true in process_policy.rs (testing builds) — report it only as a reminder; look for other ways.
+4. Tauri commands (src-tauri/src/commands.rs): can enforcement be weakened during a focus block without the emergency password? (stop_focus_session, update_system_setting, change_password, factory_reset). Check the password hashing (unsalted SHA-256) and suggest a stronger scheme.
+5. Browser extension: fail-open paths (desktop app closed, extension disabled, incognito, other browsers without the extension, Firefox build).
+6. Secrets: any API key, token or personal data in the repo, its zip files, or git history.
+
+For each finding give: file + line, a concrete reproduction, severity, and a fix.
+Do NOT attack anything outside this repository and 127.0.0.1.

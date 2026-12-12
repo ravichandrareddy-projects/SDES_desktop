@@ -21,40 +21,40 @@ import {
   Activity,
   Clock,
   Star,
+  Check,
+  X,
+  Copy,
+  Download,
+  FolderInput,
 } from "lucide-react";
-import { useDemoMode } from "../context/DemoModeContext";
+import { toast } from "sonner";
 import {
   fetchInstalledApps,
   toggleAppWhitelist,
   updateAppCategory,
   runSystemDiscovery,
+  inTauriShell,
+  toAppIconSrc,
 } from "../lib/tauriApi";
 
-interface TableApp {
-  name: string;
-  icon?: typeof Code2;
-  iconUrl?: string;
-  category: string;
-  categoryType: "productive" | "distracting" | "neutral";
-  status: "active" | "blocked" | "closed";
-  statusLabel: string;
-  focusTime: string;
-  usagePercent: number;
-  productivity: "high" | "medium" | "low";
-}
+const popoverStyle: React.CSSProperties = {
+  position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 60, minWidth: 170, padding: 6,
+  borderRadius: 10, background: "rgba(8,15,35,0.97)", border: "1px solid rgba(255,255,255,0.1)",
+  boxShadow: "0 12px 32px rgba(0,0,0,0.45)", backdropFilter: "blur(18px)",
+  display: "flex", flexDirection: "column", gap: 2,
+};
+const popoverItem: React.CSSProperties = {
+  display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 7, fontSize: 12,
+  color: "#cbd5e1", background: "transparent", border: "none", textAlign: "left", cursor: "pointer", width: "100%",
+  whiteSpace: "nowrap",
+};
+const isWindowsHost = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+const GROUP_COLORS = ["#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#22c55e", "#64748b", "#ec4899", "#3b82f6"];
 
 interface CategorySegment {
   label: string;
   value: number;
   color: string;
-}
-
-interface TopApp {
-  name: string;
-  icon?: typeof Code2;
-  iconUrl?: string;
-  time: string;
-  percent: number;
 }
 
 const tabs = [
@@ -65,38 +65,12 @@ const tabs = [
   "App Groups",
 ] as const;
 
-const tableApps: TableApp[] = [
-  { name: "Visual Studio Code", iconUrl: "https://img.icons8.com/color/48/visual-studio-code-2019.png", category: "Development", categoryType: "productive", status: "active", statusLabel: "Active", focusTime: "3h 15m", usagePercent: 42, productivity: "high" },
-  { name: "PyCharm", iconUrl: "https://img.icons8.com/color/48/pycharm.png", category: "Development", categoryType: "productive", status: "active", statusLabel: "Active", focusTime: "2h 10m", usagePercent: 28, productivity: "high" },
-  { name: "Google Chrome", iconUrl: "https://img.icons8.com/color/48/chrome--v1.png", category: "Browser", categoryType: "neutral", status: "active", statusLabel: "Active", focusTime: "1h 05m", usagePercent: 14, productivity: "medium" },
-  { name: "Notion", iconUrl: "https://img.icons8.com/fluency/48/notion.png", category: "Productivity", categoryType: "productive", status: "active", statusLabel: "Running", focusTime: "45m", usagePercent: 10, productivity: "high" },
-  { name: "Discord", iconUrl: "https://img.icons8.com/color/48/discord-logo.png", category: "Communication", categoryType: "distracting", status: "blocked", statusLabel: "Blocked", focusTime: "0m", usagePercent: 0, productivity: "low" },
-  { name: "Instagram", iconUrl: "https://img.icons8.com/color/48/instagram-new--v1.png", category: "Social Media", categoryType: "distracting", status: "blocked", statusLabel: "Blocked", focusTime: "0m", usagePercent: 0, productivity: "low" },
-  { name: "YouTube", iconUrl: "https://img.icons8.com/color/48/youtube-play.png", category: "Entertainment", categoryType: "distracting", status: "blocked", statusLabel: "Blocked", focusTime: "0m", usagePercent: 0, productivity: "low" },
-  { name: "Spotify", iconUrl: "https://img.icons8.com/color/48/spotify--v1.png", category: "Entertainment", categoryType: "neutral", status: "closed", statusLabel: "Closed", focusTime: "0m", usagePercent: 0, productivity: "medium" },
-];
-
-const categorySegmentsList: CategorySegment[] = [
-  { label: "Development", value: 28, color: "#06b6d4" },
-  { label: "Productivity", value: 22, color: "#3b82f6" },
-  { label: "Communication", value: 16, color: "#8b5cf6" },
-  { label: "Entertainment", value: 14, color: "#a855f7" },
-  { label: "Web Browsers", value: 10, color: "#f59e0b" },
-  { label: "Others", value: 10, color: "#ec4899" },
-];
-
-const topAppsList: TopApp[] = [
-  { name: "Visual Studio Code", iconUrl: "https://img.icons8.com/color/48/visual-studio-code-2019.png", time: "3h 15m", percent: 85 },
-  { name: "PyCharm", iconUrl: "https://img.icons8.com/color/48/pycharm.png", time: "2h 10m", percent: 72 },
-  { name: "Notion", iconUrl: "https://img.icons8.com/fluency/48/notion.png", time: "45m", percent: 45 },
-  { name: "Obsidian", iconUrl: "https://img.icons8.com/fluency/48/obsidian.png", time: "30m", percent: 30 },
-  { name: "Microsoft Word", iconUrl: "https://img.icons8.com/color/48/ms-word.png", time: "25m", percent: 25 },
-];
-
 const AVAILABLE_CATEGORIES = [
   "Development",
+  "Office",
   "Productivity",
   "Communication",
+  "Media",
   "Entertainment",
   "Utilities",
   "Design",
@@ -126,7 +100,6 @@ const BRAND_LOGOS: Array<{ keywords: string[]; url: string }> = [
   { keywords: ["sublime"], url: "https://img.icons8.com/color/48/sublime-text.png" },
   { keywords: ["intellij", "idea"], url: "https://img.icons8.com/color/48/intellij-idea.png" },
   { keywords: ["android", "studio64"], url: "https://img.icons8.com/color/48/android-studio.png" },
-  { keywords: ["obsidian"], url: "https://img.icons8.com/fluency/48/obsidian.png" },
   { keywords: ["word", "winword"], url: "https://img.icons8.com/color/48/ms-word.png" },
   { keywords: ["excel"], url: "https://img.icons8.com/color/48/ms-excel.png" },
   { keywords: ["powerpoint", "powerpnt"], url: "https://img.icons8.com/color/48/ms-powerpoint.png" },
@@ -173,6 +146,44 @@ function getAppIcon(category: string, exeName: string) {
   if (cat.includes("design") || cat.includes("media")) return Image;
   
   return Terminal;
+}
+
+function AppLogoImg({
+  iconUrl,
+  FallbackIcon,
+  alt,
+  size = 32,
+  iconSize = 15,
+}: {
+  iconUrl?: string;
+  FallbackIcon: typeof Code2;
+  alt: string;
+  size?: number;
+  iconSize?: number;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [iconUrl]);
+
+  if (iconUrl && !imgFailed) {
+    return (
+      <img
+        onError={() => setImgFailed(true)}
+        src={iconUrl}
+        alt={alt}
+        style={{ width: size, height: size, objectFit: "contain", flexShrink: 0, borderRadius: size >= 24 ? 6 : 3 }}
+      />
+    );
+  }
+  return (
+    <div
+      className="bg-white/5 border border-white/10 flex items-center justify-center shrink-0"
+      style={{ width: size, height: size, borderRadius: size >= 24 ? 7 : 4 }}
+    >
+      <FallbackIcon size={iconSize} className="text-cyan-400" />
+    </div>
+  );
 }
 
 function DonutChart({ segments, size = 100, stroke = 14, centerText }: { segments: CategorySegment[]; size?: number; stroke?: number; centerText?: string | number }) {
@@ -227,10 +238,10 @@ function StatusDot({ color }: { color: string }) {
 }
 
 const glassCardStyle: React.CSSProperties = {
-  background: "rgba(10, 20, 35, 0.45)",
-  backdropFilter: "blur(24px) saturate(180%)",
-  WebkitBackdropFilter: "blur(24px) saturate(180%)",
-  borderRadius: 16,
+  background: "rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30))",
+  backdropFilter: "blur(var(--glass-blur, 16px)) saturate(180%)",
+  WebkitBackdropFilter: "blur(var(--glass-blur, 16px)) saturate(180%)",
+  borderRadius: "var(--card-radius, 16px)",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   boxShadow: "0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15)",
 };
@@ -267,8 +278,6 @@ interface ApplicationsViewProps {
 }
 
 export default function ApplicationsView({ onNavigate: _onNavigate }: ApplicationsViewProps) {
-  const { isDemoMode } = useDemoMode();
-  
   // State variables
   const [activeTab, setActiveTab] = useState<string>("Overview");
   const [search, setSearch] = useState("");
@@ -278,6 +287,14 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
   const [apps, setApps] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   
+  // Overview toolbar / row menus / groups
+  const [overviewFilter, setOverviewFilter] = useState<"all" | "allowed" | "restricted">("all");
+  const [openMenu, setOpenMenu] = useState<string | null>(null); // "filter" | "more" | `row:<id>`
+  const [groupModal, setGroupModal] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupAllowed, setGroupAllowed] = useState(true);
+  const [groupPicks, setGroupPicks] = useState<Set<string>>(new Set());
+
   // System Scan State
   const [discovering, setDiscovering] = useState(false);
   const [discoveryResult, setDiscoveryResult] = useState<string | null>(null);
@@ -289,16 +306,30 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
   const [ruleError, setRuleError] = useState("");
   const [ruleSuccess, setRuleSuccess] = useState("");
 
-  // Load apps from SQLite backend or Mock Data
+  // Load apps from SQLite backend
+  const [autoBackfilled, setAutoBackfilled] = useState(false);
   const loadApps = async () => {
-    if (isDemoMode) {
-      setApps(tableApps);
+    if (!inTauriShell()) {
+      setApps([]);
       return;
     }
     setLoading(true);
     try {
       const res = await fetchInstalledApps();
       setApps(res || []);
+      // Auto-upgrade legacy DB rows missing native desktop icons
+      if (
+        !autoBackfilled &&
+        res &&
+        res.length > 0 &&
+        res.filter((a: any) => a.iconBase64 || a.icon_base64).length < res.length * 0.4
+      ) {
+        setAutoBackfilled(true);
+        void runSystemDiscovery()
+          .then(() => fetchInstalledApps())
+          .then((fresh) => { if (fresh) setApps(fresh); })
+          .catch(() => {});
+      }
     } catch (err) {
       console.error("Failed to fetch installed apps:", err);
     } finally {
@@ -308,11 +339,21 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
 
   useEffect(() => {
     loadApps();
-  }, [isDemoMode]);
+  }, []);
+
+  // Close open menus when clicking elsewhere
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest(".sdes-popover") && !t.closest("[data-menu-toggle]")) setOpenMenu(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [openMenu]);
 
   // Live System scan / Discovery triggers
   const handleScanSystem = async () => {
-    if (isDemoMode) return;
     setDiscovering(true);
     setDiscoveryResult(null);
     try {
@@ -330,21 +371,6 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
 
   // Toggle whitelist shield (allow / block app)
   const handleToggleRestriction = async (app: any) => {
-    if (isDemoMode) {
-      setApps(prev => prev.map(a => {
-        if (a.name === app.name) {
-          const isBlocked = a.status === "blocked";
-          return {
-            ...a,
-            status: isBlocked ? "active" : "blocked",
-            statusLabel: isBlocked ? "Active" : "Blocked",
-            categoryType: isBlocked ? "productive" : "distracting"
-          };
-        }
-        return a;
-      }));
-      return;
-    }
     try {
       const newWhitelistedState = !app.isWhitelisted;
       await toggleAppWhitelist(app.id, newWhitelistedState);
@@ -355,12 +381,42 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
     }
   };
 
+  const MOVE_TO_CATEGORIES = ["Development", "Office", "Productivity", "Education", "Communication", "Media", "Entertainment", "Design", "Games", "Utilities"];
+
+  const exportAppList = () => {
+    const rows = [["Name", "Process", "Category", "Status"], ...mappedApps.map(a => [a.name, a.exeName, a.category, a.isWhitelisted ? "Allowed" : "Restricted"])];
+    const csv = rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `sdes-apps-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    URL.revokeObjectURL(url);
+    toast.success("App list exported");
+  };
+
+  const copyProcessName = async (exe: string) => {
+    try { await navigator.clipboard.writeText(exe); toast.success(`Copied ${exe}`); }
+    catch { toast.info(exe); }
+  };
+
+  const createGroup = async () => {
+    const name = groupName.trim();
+    if (!name) { toast.error("Give the group a name"); return; }
+    if (groupPicks.size === 0) { toast.error("Pick at least one app"); return; }
+    const picked = mappedApps.filter(a => groupPicks.has(String(a.id)));
+    try {
+      for (const app of picked) {
+        await updateAppCategory(app.exeName, name, groupAllowed);
+      }
+      await loadApps();
+      toast.success(`Group "${name}" created with ${picked.length} app${picked.length === 1 ? "" : "s"}`);
+      setGroupModal(false); setGroupName(""); setGroupPicks(new Set());
+    } catch (e) {
+      toast.error(`Could not create group: ${e}`);
+    }
+  };
+
   // Update app category
   const handleCategoryChange = async (app: any, newCategory: string) => {
-    if (isDemoMode) {
-      setApps(prev => prev.map(a => a.name === app.name ? { ...a, category: newCategory } : a));
-      return;
-    }
     try {
       await updateAppCategory(app.exeName, newCategory, app.isWhitelisted);
       setApps(prev => prev.map(a => a.id === app.id ? { ...a, category: newCategory } : a));
@@ -385,24 +441,6 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       return;
     }
     
-    if (isDemoMode) {
-      const newMockApp: TableApp = {
-        name: exe.split(".")[0],
-        icon: Terminal,
-        category: newRuleCategory,
-        categoryType: newRuleWhitelisted ? "productive" : "distracting",
-        status: newRuleWhitelisted ? "active" : "blocked",
-        statusLabel: newRuleWhitelisted ? "Active" : "Blocked",
-        focusTime: "0h 00m",
-        usagePercent: 0,
-        productivity: newRuleWhitelisted ? "high" : "low"
-      };
-      setApps(prev => [newMockApp, ...prev]);
-      setRuleSuccess(`Mock rule added for ${exe}!`);
-      setNewRuleExe("");
-      return;
-    }
-    
     try {
       await updateAppCategory(exe, newRuleCategory, newRuleWhitelisted);
       const res = await fetchInstalledApps();
@@ -415,49 +453,31 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
     }
   };
 
-  // Map backend raw list and mock list to a unified UI structure
+  // Map backend raw list to unified UI structure
   const mappedApps = useMemo(() => {
     return apps.map((app: any) => {
-      if (isDemoMode) {
-        return {
-          id: app.name || app.id || "mock-id",
-          name: app.name || app.displayName || app.exeName || "Unknown",
-          exeName: (app.name || app.exeName || "unknown").toLowerCase().replace(/ /g, "") + ".exe",
-          icon: app.icon || Code2,
-          iconUrl: app.iconUrl,
-          category: app.category,
-          categoryType: app.categoryType,
-          isWhitelisted: app.status !== "blocked",
-          status: app.status,
-          statusLabel: app.statusLabel,
-          focusTime: app.focusTime || "0h 00m",
-          usagePercent: app.usagePercent || 0,
-          productivity: app.productivity || "medium"
-        };
-      } else {
-        const isWhitelisted = app.isWhitelisted;
-        const base64Icon = app.iconBase64 || app.icon_base64 || app.iconData;
-        const directUrl = app.iconUrl || app.icon_url;
-        const brandLogo = getBrandIconUrl(app.exeName, app.displayName || app.name);
-        
-        return {
-          id: app.id || app.exeName,
-          name: app.displayName || app.name || app.exeName,
-          exeName: app.exeName,
-          icon: getAppIcon(app.category || "", app.exeName || ""),
-          iconUrl: base64Icon ? `data:image/png;base64,${base64Icon}` : (directUrl || brandLogo),
-          category: app.category || "Uncategorized",
-          categoryType: isWhitelisted ? "productive" : "distracting",
-          isWhitelisted: isWhitelisted,
-          status: isWhitelisted ? "active" : "blocked",
-          statusLabel: isWhitelisted ? "Allowed" : "Restricted",
-          focusTime: isWhitelisted ? "1h 45m" : "0h 00m",
-          usagePercent: isWhitelisted ? 28 : 0,
-          productivity: isWhitelisted ? "high" : "low"
-        };
-      }
+      const isWhitelisted = app.isWhitelisted;
+      const base64Icon = app.iconBase64 || app.icon_base64 || app.iconData;
+      const directUrl = app.iconUrl || app.icon_url;
+      const brandLogo = getBrandIconUrl(app.exeName, app.displayName || app.name);
+      
+      return {
+        id: app.id || app.exeName,
+        name: app.displayName || app.name || app.exeName,
+        exeName: app.exeName,
+        icon: getAppIcon(app.category || "", app.exeName || ""),
+        iconUrl: toAppIconSrc(base64Icon) || (directUrl || brandLogo),
+        category: app.category || "Uncategorized",
+        categoryType: isWhitelisted ? "productive" : "distracting",
+        isWhitelisted: isWhitelisted,
+        status: isWhitelisted ? "active" : "blocked",
+        statusLabel: isWhitelisted ? "Allowed" : "Restricted",
+        focusTime: "—",
+        usagePercent: 0,
+        productivity: isWhitelisted ? "high" : "low"
+      };
     });
-  }, [apps, isDemoMode]);
+  }, [apps]);
 
   // Filter and sort applications
   const filteredApps = useMemo(() => {
@@ -486,31 +506,25 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
 
   // Dynamic KPI Card Calculations
   const dynamicKpiCards = useMemo(() => {
-    if (isDemoMode) {
-      return [
-        { value: "256", label: "Total Software", sub: "Installed", trend: "Registry & Store", icon: Grid3X3, color: "#3b82f6" },
-        { value: "198", label: "Win32 Executables", sub: "Standard .exe files", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" },
-        { value: "58", label: "Windows UWP Apps", sub: "Windows Store packages", trend: "Modern platform", icon: Globe, color: "#a855f7" },
-        { value: "18", label: "Active Applications", sub: "Running now", trend: "Currently monitored", icon: Activity, color: "#2dd4bf" },
-        { value: "24", label: "Distractions Blocked", sub: "Focus session violations", trend: "Enforced", icon: Shield, color: "#ef4444" },
-      ];
-    }
     const totalApps = apps.length;
     const uwpCount = apps.filter(a => (a.category || "").toLowerCase() === "uwp").length;
     const win32Count = totalApps - uwpCount;
     const activeCount = apps.filter(a => a.status === "active" || a.status === "Allowed").length;
     return [
       { value: String(totalApps), label: "Total Software", sub: "Installed", trend: "Registry & Store", icon: Grid3X3, color: "#3b82f6" },
-      { value: String(win32Count), label: "Win32 Executables", sub: "Standard .exe files", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" },
-      { value: String(uwpCount), label: "Windows UWP Apps", sub: "Windows Store packages", trend: "Modern platform", icon: Globe, color: "#a855f7" },
+      isWindowsHost
+        ? { value: String(win32Count), label: "Win32 Executables", sub: "Standard .exe files", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" }
+        : { value: String(win32Count), label: "Desktop Apps", sub: "Installed applications", trend: "Classic desktop", icon: FileSpreadsheet, color: "#38bdf8" },
+      isWindowsHost
+        ? { value: String(uwpCount), label: "Windows UWP Apps", sub: "Windows Store packages", trend: "Modern platform", icon: Globe, color: "#a855f7" }
+        : { value: String(uwpCount), label: "Store Apps", sub: "Store / sandboxed packages", trend: "Modern platform", icon: Globe, color: "#a855f7" },
       { value: String(activeCount), label: "Active Applications", sub: "Running now", trend: "Currently monitored", icon: Activity, color: "#2dd4bf" },
       { value: "0", label: "Distractions Blocked", sub: "Focus session violations", trend: "Enforced", icon: Shield, color: "#ef4444" },
     ];
-  }, [apps, isDemoMode]);
+  }, [apps]);
 
   // Dynamic Category chart segments
   const dynamicCategories = useMemo(() => {
-    if (isDemoMode) return categorySegmentsList;
     if (apps.length === 0) return [];
     const counts: Record<string, number> = {};
     apps.forEach(a => {
@@ -525,39 +539,91 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       value: Math.round((count / total) * 100),
       color: colors[idx % colors.length]
     })).sort((a, b) => b.value - a.value).slice(0, 6);
-  }, [apps, isDemoMode]);
+  }, [apps]);
 
   // Dynamic Top productive apps
   const dynamicTopApps = useMemo(() => {
-    if (isDemoMode) return topAppsList;
-    const whitelisted = apps.filter(a => a.isWhitelisted);
-    const displayList = whitelisted.length > 0 ? whitelisted : apps;
-    const mockPercents = [85, 72, 60, 45, 32];
-    const mockTimes = ["4h 15m", "3h 10m", "2h 45m", "1h 30m", "0h 50m"];
-    return displayList.slice(0, 5).map((app, idx) => ({
-      name: app.displayName || app.exeName,
-      icon: getAppIcon(app.category, app.exeName),
-      time: mockTimes[idx % mockTimes.length],
-      percent: mockPercents[idx % mockPercents.length]
+    const whitelisted = mappedApps.filter(a => a.isWhitelisted);
+    const displayList = whitelisted.length > 0 ? whitelisted : mappedApps;
+    // Per-app usage time isn't recorded yet, so show allow status instead of made-up hours.
+    return displayList.slice(0, 5).map((app) => ({
+      name: app.name,
+      icon: app.icon,
+      iconUrl: app.iconUrl,
+      time: app.isWhitelisted ? "Allowed" : "Restricted",
+      percent: app.isWhitelisted ? 100 : 15,
     }));
-  }, [apps, isDemoMode]);
+  }, [mappedApps]);
+
+  // App groups = apps grouped by category (create a group = move apps into a new category)
+  const realGroups = useMemo(() => {
+    const byCat: Record<string, any[]> = {};
+    mappedApps.forEach(a => { (byCat[a.category || "Uncategorized"] ||= []).push(a); });
+    return Object.entries(byCat)
+      .sort((x, y) => y[1].length - x[1].length)
+      .map(([name, list], i) => {
+        const allowed = list.filter(a => a.isWhitelisted).length;
+        return {
+          name,
+          count: `${list.length} App${list.length === 1 ? "" : "s"}`,
+          status: allowed === list.length ? "Whitelisted" : allowed === 0 ? "Restricted on Focus" : `${allowed} allowed · ${list.length - allowed} restricted`,
+          color: GROUP_COLORS[i % GROUP_COLORS.length],
+          description: list.slice(0, 5).map(a => a.name).join(", ") + (list.length > 5 ? ` +${list.length - 5} more` : ""),
+        };
+      });
+  }, [mappedApps]);
 
   return (
     <div className="flex flex-col gap-4 px-4 py-4 overflow-auto h-full scrollbar-thin">
+      {groupModal && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setGroupModal(false)}>
+          <div className="dashboard-card" style={{ ...glassCardStyle, width: 460, maxHeight: "80vh", padding: 22, display: "flex", flexDirection: "column", gap: 12 }} onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center">
+              <span className="text-white text-sm font-bold tracking-[0.1em]">CREATE APP GROUP</span>
+              <button onClick={() => setGroupModal(false)} className="text-slate-400 hover:text-white"><X size={16} /></button>
+            </div>
+            <input autoFocus value={groupName} onChange={e => setGroupName(e.target.value)} placeholder="Group name, e.g. Coding Tools"
+              className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm text-white outline-none focus:border-cyan-500/50" />
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={groupAllowed} onChange={e => setGroupAllowed(e.target.checked)} />
+              Allow these apps during focus blocks (untick to restrict them)
+            </label>
+            <div className="text-[11px] text-slate-400">Pick apps ({groupPicks.size} selected)</div>
+            <div className="flex flex-col gap-1 overflow-auto scrollbar-thin" style={{ maxHeight: 280 }}>
+              {mappedApps.map(a => {
+                const key = String(a.id);
+                const on = groupPicks.has(key);
+                return (
+                  <label key={key} className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/5 cursor-pointer text-xs text-slate-200">
+                    <input type="checkbox" checked={on} onChange={() => setGroupPicks(prev => { const n = new Set(prev); if (n.has(key)) { n.delete(key); } else { n.add(key); } return n; })} />
+                    <AppLogoImg iconUrl={a.iconUrl} FallbackIcon={a.icon} alt={a.name} size={18} iconSize={11} />
+                    <span className="truncate">{a.name}</span>
+                    <span className="ml-auto text-[10px] text-slate-500">{a.category}</span>
+                  </label>
+                );
+              })}
+              {mappedApps.length === 0 && <div className="text-xs text-slate-500 py-4 text-center">No apps yet — run a scan from the Installed Apps tab.</div>}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button className="sdes-btn-ghost" onClick={() => setGroupModal(false)}>Cancel</button>
+              <button className="sdes-btn-primary" onClick={() => void createGroup()}>Create group</button>
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* ── Header ── */}
       <div className="flex justify-between items-start">
         <div>
           <h1 className="text-white text-xl font-bold tracking-wider" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATIONS</h1>
           <p className="text-slate-400 text-sm mt-1">
-            {isDemoMode ? "[DEMO MODE] Browse mock application metrics" : "Manage system executable whitelist policies"}
+            Manage system executable whitelist policies
           </p>
         </div>
         
-        {/* Real-time Scan controls */}
+        {/* Real-time Scan controls (always accessible from header) */}
         <div className="flex items-center gap-3">
-          {activeTab === "Installed Apps" && !isDemoMode && (
-            <button
+          <button
               onClick={handleScanSystem}
               disabled={discovering}
               className="flex items-center gap-2 bg-cyan-500/15 border border-cyan-500/30 rounded-lg px-4 py-1.5 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/25 transition-all disabled:opacity-50"
@@ -565,16 +631,15 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
               {discovering ? (
                 <>
                   <Loader2 size={13} className="animate-spin" />
-                  Scanning System...
+                  Scanning Desktop Apps...
                 </>
               ) : (
                 <>
                   <RotateCw size={13} />
-                  Scan System for Apps
+                  Scan All Desktop Apps
                 </>
               )}
             </button>
-          )}
           {discoveryResult && (
             <span className="text-[11px] text-green-400 font-medium animate-pulse" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
               {discoveryResult}
@@ -668,30 +733,55 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                         <option>Category</option>
                       </select>
                     </div>
-                    <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition-colors text-xs text-slate-300">
-                      <Sliders size={13} />
-                      Filter
-                    </button>
-                    <button className="w-7 h-7 rounded-lg flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300">
-                      <span className="mb-2.5 tracking-widest leading-none">...</span>
-                    </button>
+                    <div className="relative">
+                      <button data-menu-toggle onClick={() => setOpenMenu(openMenu === "filter" ? null : "filter")}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors text-xs ${overviewFilter !== "all" ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300" : "border-white/10 bg-white/5 hover:bg-white/10 text-slate-300"}`}>
+                        <Sliders size={13} />
+                        Filter{overviewFilter !== "all" ? `: ${overviewFilter === "allowed" ? "Allowed" : "Restricted"}` : ""}
+                      </button>
+                      {openMenu === "filter" && (
+                        <div className="sdes-popover" style={popoverStyle}>
+                          {([["all", "All apps"], ["allowed", "Allowed only"], ["restricted", "Restricted only"]] as const).map(([v, label]) => (
+                            <button key={v} style={popoverItem} onClick={() => { setOverviewFilter(v); setOpenMenu(null); }}>
+                              {overviewFilter === v ? <Check size={12} /> : <span style={{ width: 12 }} />} {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <button title="More actions" data-menu-toggle onClick={() => setOpenMenu(openMenu === "more" ? null : "more")}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300">
+                        <span className="mb-2.5 tracking-widest leading-none">...</span>
+                      </button>
+                      {openMenu === "more" && (
+                        <div className="sdes-popover" style={popoverStyle}>
+                          <button style={popoverItem} onClick={() => { setOpenMenu(null); void handleScanSystem(); setActiveTab("Installed Apps"); }}><RotateCw size={12} /> Rescan installed apps</button>
+                          <button style={popoverItem} onClick={() => { setOpenMenu(null); exportAppList(); }}><Download size={12} /> Export list (CSV)</button>
+                          <button style={popoverItem} onClick={() => { setOpenMenu(null); setActiveTab("App Rules"); }}><Shield size={12} /> Add a custom rule</button>
+                          <button style={popoverItem} onClick={() => { setOpenMenu(null); setActiveTab("Installed Apps"); }}><Grid3X3 size={12} /> Show all apps</button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {/* Table Header */}
-                <div className="grid grid-cols-12 gap-2 text-slate-400 text-xs font-semibold border-b border-white/10" style={{ padding: "12px 20px", letterSpacing: "0.02em" }}>
-                  <span className="col-span-3">Application</span>
-                  <span className="col-span-2">Status</span>
-                  <span className="col-span-2">Category</span>
-                  <span className="col-span-1">Focus Time</span>
-                  <span className="col-span-2 text-center">Usage</span>
-                  <span className="col-span-1 text-center">Productivity</span>
-                  <span className="col-span-1 text-right">Action</span>
+                <div className="grid text-slate-400 text-xs font-semibold border-b border-white/10" style={{ gridTemplateColumns: "2.2fr 0.9fr 1.1fr 1.15fr 1.35fr 1.1fr 0.8fr", gap: 10, padding: "12px 20px", letterSpacing: "0.02em", alignItems: "center" }}>
+                  <span className="truncate">Application</span>
+                  <span className="truncate">Status</span>
+                  <span className="truncate">Category</span>
+                  <span className="whitespace-nowrap">Focus Time</span>
+                  <span className="text-center truncate">Usage</span>
+                  <span className="text-center truncate">Productivity</span>
+                  <span className="text-right truncate">Action</span>
                 </div>
 
                 {/* Table Body */}
                 <div className="flex flex-col pt-2" style={{ paddingLeft: "8px", paddingRight: "8px" }}>
-                  {mappedApps.slice(0, 8).map((app) => {
+                  {mappedApps
+                    .filter(a => overviewFilter === "all" || (overviewFilter === "allowed" ? a.isWhitelisted : !a.isWhitelisted))
+                    .slice(0, 8).map((app) => {
                     const statusColor = app.status === "active" ? "#22c55e" : app.status === "blocked" ? "#ef4444" : "#64748b";
                     
                     const prodPillBg = app.productivity === "high" ? "rgba(34,197,94,0.15)" : app.productivity === "low" ? "rgba(239,68,68,0.15)" : "rgba(245,158,11,0.15)";
@@ -703,18 +793,12 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                     return (
                       <div
                         key={app.id}
-                        className="grid grid-cols-12 gap-2 border-b border-white/5 hover:bg-white/5 transition-colors items-center"
-                        style={{ padding: "16px 20px" }}
+                        className="grid border-b border-white/5 hover:bg-white/5 transition-colors items-center"
+                        style={{ gridTemplateColumns: "2.2fr 0.9fr 1.1fr 1.15fr 1.35fr 1.1fr 0.8fr", gap: 10, padding: "14px 20px" }}
                       >
                         {/* Application */}
-                        <div className="col-span-3 flex items-center gap-3 min-w-0">
-                          {app.iconUrl ? (
-                            <img src={app.iconUrl} alt={app.name} className="w-8 h-8 object-contain shrink-0" />
-                          ) : (
-                            <div className="w-8 h-8 shrink-0 flex items-center justify-center bg-white/5 rounded-md border border-white/10">
-                              <AppIcon size={16} className="text-cyan-400" />
-                            </div>
-                          )}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <AppLogoImg iconUrl={app.iconUrl} FallbackIcon={AppIcon} alt={app.name} size={32} iconSize={16} />
                           <div className="flex flex-col gap-1 min-w-0">
                             <span className="text-slate-200 text-sm font-semibold truncate leading-none" title={app.name}>{app.name}</span>
                             <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -726,43 +810,64 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                         </div>
 
                         {/* Status */}
-                        <div className="col-span-2 flex items-center gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
                           <StatusDot color={statusColor} />
-                          <span className="text-slate-300 text-sm" style={{ color: statusColor }}>{app.statusLabel}</span>
+                          <span className="text-slate-300 text-sm truncate" style={{ color: statusColor }}>{app.statusLabel}</span>
                         </div>
 
                         {/* Category */}
-                        <span className="col-span-2 text-slate-300 text-sm truncate">{app.category}</span>
+                        <span className="text-slate-300 text-sm truncate">{app.category}</span>
 
                         {/* Focus Time */}
-                        <span className="col-span-1 text-slate-200 text-sm">{app.focusTime}</span>
+                        <span className="text-slate-200 text-sm whitespace-nowrap">{app.focusTime}</span>
 
                         {/* Usage */}
-                        <div className="col-span-2 flex items-center gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
                           <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                             <div
                               className="h-full rounded-full transition-all duration-500"
                               style={{ width: `${app.usagePercent}%`, background: "#06b6d4" }}
                             />
                           </div>
-                          <span className="text-slate-400 text-xs w-8 text-right font-medium">{app.usagePercent}%</span>
+                          <span className="text-slate-400 text-xs w-8 text-right font-medium shrink-0">{app.usagePercent}%</span>
                         </div>
 
                         {/* Productivity */}
-                        <div className="col-span-1 flex justify-center items-center">
+                        <div className="flex justify-center items-center">
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: 700, padding: "0 10px", minHeight: "22px", borderRadius: "5px", background: prodPillBg, color: prodPillColor, border: `1px solid ${prodPillColor}`, letterSpacing: "0.05em", whiteSpace: "nowrap", minWidth: "45px" }}>
                             {prodPillText}
                           </div>
                         </div>
 
                         {/* Action */}
-                        <div className="col-span-1 flex justify-end items-center gap-1.5 pr-2">
-                          <button className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white border border-transparent hover:border-white/10 transition-colors bg-transparent">
-                            <Shield size={12} />
+                        <div className="flex justify-end items-center gap-1.5 pr-1">
+                          <button
+                            title={app.isWhitelisted ? "Allowed — click to restrict" : "Restricted — click to allow"}
+                            onClick={() => { void handleToggleRestriction(app); toast.success(`${app.name} ${app.isWhitelisted ? "restricted" : "allowed"}`); }}
+                            className="w-6 h-6 rounded flex items-center justify-center border border-transparent hover:border-white/10 transition-colors bg-transparent"
+                            style={{ color: app.isWhitelisted ? "#22c55e" : "#ef4444" }}>
+                            {app.isWhitelisted ? <ShieldCheck size={12} /> : <ShieldOff size={12} />}
                           </button>
-                          <button className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white border border-transparent hover:border-white/10 transition-colors bg-transparent">
-                            <span className="mb-2 leading-none">...</span>
-                          </button>
+                          <div className="relative">
+                            <button title="More" data-menu-toggle onClick={() => setOpenMenu(openMenu === `row:${app.id}` ? null : `row:${app.id}`)}
+                              className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white border border-transparent hover:border-white/10 transition-colors bg-transparent">
+                              <span className="mb-2 leading-none">...</span>
+                            </button>
+                            {openMenu === `row:${app.id}` && (
+                              <div className="sdes-popover" style={{ ...popoverStyle, minWidth: 190 }}>
+                                <button style={popoverItem} onClick={() => { setOpenMenu(null); void handleToggleRestriction(app); }}>
+                                  {app.isWhitelisted ? <ShieldOff size={12} /> : <ShieldCheck size={12} />} {app.isWhitelisted ? "Restrict app" : "Allow app"}
+                                </button>
+                                <div style={{ fontSize: 10, color: "#64748b", padding: "6px 10px 2px", letterSpacing: "0.06em" }}>MOVE TO CATEGORY</div>
+                                {MOVE_TO_CATEGORIES.map(c => (
+                                  <button key={c} style={popoverItem} onClick={() => { setOpenMenu(null); void handleCategoryChange(app, c); toast.success(`${app.name} → ${c}`); }}>
+                                    {app.category === c ? <Check size={12} /> : <FolderInput size={12} />} {c}
+                                  </button>
+                                ))}
+                                <button style={popoverItem} onClick={() => { setOpenMenu(null); void copyProcessName(app.exeName); }}><Copy size={12} /> Copy process name</button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -794,7 +899,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                     <span style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATION CATEGORIES</span>
                   </div>
                   <div className="flex items-start gap-4">
-                    <DonutChart segments={dynamicCategories} size={90} stroke={14} centerText={isDemoMode ? 142 : undefined} />
+                    <DonutChart segments={dynamicCategories} size={90} stroke={14} />
                     <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                       {dynamicCategories.map((seg) => (
                         <div key={seg.label} className="flex items-center justify-between">
@@ -826,16 +931,10 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                   </div>
                   <div className="flex flex-col gap-3">
                     {dynamicTopApps.map((app, idx) => {
-                      const AppIcon = app.icon as any;
+                      const AppIcon = (app.icon || Code2) as any;
                       return (
                         <div key={idx} className="flex items-center gap-3">
-                          {(app as any).iconUrl ? (
-                            <img src={(app as any).iconUrl} alt={app.name} className="w-4 h-4 object-contain shrink-0" />
-                          ) : (
-                            <div className="w-4 h-4 flex items-center justify-center shrink-0">
-                              <AppIcon size={14} className="text-cyan-400" />
-                            </div>
-                          )}
+                          <AppLogoImg iconUrl={(app as any).iconUrl} FallbackIcon={AppIcon} alt={app.name} size={18} iconSize={12} />
                           <span className="text-slate-200 text-xs font-semibold flex-1 min-w-0 truncate">{app.name}</span>
                           <div className="w-20 h-1.5 rounded-full bg-white/5 overflow-hidden shrink-0">
                             <div
@@ -965,20 +1064,14 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                     ) : (
                       filteredApps.map((app) => {
                         const statusColor = app.isWhitelisted ? "#22c55e" : "#ef4444";
-                        const AppIcon = app.icon;
+                        const AppIcon = app.icon || Code2;
                         
                         return (
                           <tr key={app.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
                             {/* App details */}
                             <td style={{ padding: "8px 12px" }}>
                               <div className="flex items-center gap-2.5 min-w-0">
-                                {app.iconUrl ? (
-                                  <img src={app.iconUrl} alt={app.name} className="w-8 h-8 object-contain shrink-0" />
-                                ) : (
-                                  <div className="w-8 h-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-                                    <AppIcon size={14} className="text-slate-400" />
-                                  </div>
-                                )}
+                                <AppLogoImg iconUrl={app.iconUrl} FallbackIcon={AppIcon} alt={app.name} size={32} iconSize={14} />
                                 <div className="min-w-0">
                                   <div className="text-slate-200 text-sm font-semibold truncate">{app.name}</div>
                                   <div className="text-[10px] text-slate-500 truncate">{app.exeName}</div>
@@ -1168,7 +1261,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                       className="bg-white/5 border border-white/5 rounded-xl p-3 flex justify-between items-center"
                     >
                       <div className="flex items-center gap-3">
-                        <app.icon size={14} className="text-slate-400" />
+                        <AppLogoImg iconUrl={app.iconUrl} FallbackIcon={app.icon} alt={app.name} size={24} iconSize={13} />
                         <div>
                           <div className="text-slate-200 text-xs font-semibold">{app.name}</div>
                           <div className="text-[10px] text-slate-500">{app.exeName}</div>
@@ -1268,27 +1361,20 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
           {/* ──────────────── APP GROUPS TAB ──────────────── */}
           {activeTab === "App Groups" && (
             <div className="flex flex-col gap-6">
-              <div className="dashboard-card p-6" style={glassCardStyle}>
+              <div className="dashboard-card p-6" style={{ ...glassCardStyle, padding: 24 }}>
                 <div className="flex flex-wrap justify-between items-center gap-4 mb-4 border-b border-white/10 pb-4">
                   <div>
                     <h2 className="text-white text-sm font-bold tracking-[0.12em] uppercase" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>APPLICATION GROUPS</h2>
                     <p className="text-slate-400 text-xs mt-1">Group applications together to apply blanket focus rules and execution limits.</p>
                   </div>
-                  <button className="sdes-btn-primary py-2 px-4 text-xs font-bold">
+                  <button className="sdes-btn-primary py-2 px-4 text-xs font-bold" onClick={() => { setGroupModal(true); setGroupName(""); setGroupPicks(new Set()); }}>
                     <Plus size={14} /> Create App Group
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
-                  {[
-                    { name: "Development Tools", count: "12 Apps", status: "Whitelisted", color: "#06b6d4", description: "IDE, Compilers, Command Line, Git & Terminal tools" },
-                    { name: "Communication Suite", count: "8 Apps", status: "Restricted on Focus", color: "#8b5cf6", description: "Slack, Discord, Teams, Email clients & Chat" },
-                    { name: "Web Browsers", count: "5 Apps", status: "Time Limited (2h/day)", color: "#f59e0b", description: "Chrome, Edge, Firefox, Brave, Opera" },
-                    { name: "Media & Entertainment", count: "14 Apps", status: "Blocked Always", color: "#ef4444", description: "Spotify, VLC, Steam, Games & Streaming" },
-                    { name: "Office & Productivity", count: "9 Apps", status: "Whitelisted", color: "#22c55e", description: "Notion, Word, Excel, Obsidian, PDF Viewers" },
-                    { name: "System Utilities", count: "18 Apps", status: "System Neutral", color: "#64748b", description: "Explorer, Task Manager, Settings, Drivers" },
-                  ].map(group => (
-                    <div key={group.name} className="dashboard-card p-5 flex flex-col justify-between hover:border-cyan-500/40 transition-all" style={glassCardStyle}>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4" style={{ gap: 16, marginTop: 16 }}>
+                  {realGroups.map(group => (
+                    <div key={group.name} className="dashboard-card p-5 flex flex-col justify-between hover:border-cyan-500/40 transition-all" style={{ ...glassCardStyle, padding: 18, minHeight: 130 }}>
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <span className="text-sm font-bold text-white">{group.name}</span>
@@ -1300,7 +1386,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
                       </div>
                       <div className="flex items-center justify-between border-t border-white/5 pt-3">
                         <span className="text-[11px] font-medium text-slate-300">{group.status}</span>
-                        <button className="text-xs font-bold text-cyan-400 hover:underline">Manage Group →</button>
+                        <button className="text-xs font-bold text-cyan-400 hover:underline" onClick={() => { setCategoryFilter(group.name); setSearch(""); setActiveTab("Installed Apps"); }}>Manage Group →</button>
                       </div>
                     </div>
                   ))}

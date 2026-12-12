@@ -32,6 +32,8 @@ export interface DashboardScheduleItem {
   status: string;
   remaining: string | null;
   scheduleId: number;
+  /** Seconds until the block starts (0 when started/past). */
+  startsInSeconds?: number;
 }
 
 export interface DashboardResourceItem {
@@ -52,6 +54,14 @@ export interface DashboardProductivityStats {
   };
 }
 
+export interface WorkspaceSnapshotPreview {
+  id: string;
+  capturedAt: string;
+  openApps: string[];
+  openFolders: string[];
+  openTabs: string[];
+}
+
 export interface DashboardSummary {
   focusScore: number;
   focusLabel: string;
@@ -69,6 +79,8 @@ export interface DashboardSummary {
   productivityStats: DashboardProductivityStats;
   sessionItems: DashboardResourceItem[];
   recommendedResources: DashboardResourceItem[];
+  resumeItems?: DashboardResourceItem[];
+  latestSnapshot?: WorkspaceSnapshotPreview | null;
   upcomingSchedule: DashboardScheduleItem[];
   healthRestartLimitHours?: number;
   dailyGoalMinutes?: number;
@@ -93,7 +105,21 @@ export interface SystemHealthSnapshot {
   diskUsagePercent: number;
   uptimeSeconds: number;
   uptimeLabel: string;
+  osUptimeSeconds?: number;
+  osUptimeLabel?: string;
+  clearedFiles?: number;
+  reclaimedBytes?: number;
   lastCheckedAt: string;
+}
+
+/** Formats RFC 3339 timestamps cleanly and preserves legacy pre-formatted clock strings. */
+export function formatHealthTime(raw?: string | null): string {
+  if (!raw) return "—";
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return raw;
 }
 
 export function runningInTauri(): boolean {

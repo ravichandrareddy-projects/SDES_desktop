@@ -21,9 +21,9 @@ To load the extension locally for testing and development:
    ```
 3. Toggle the **Developer mode** switch in the top-right corner to **ON**.
 4. Click the **Load unpacked** button in the top-left menu.
-5. Select the `sdes-browser-extension` folder:
+5. In the **SDES V3 Desktop App**, click **Open Extension Folder** (in Onboarding Step 4) or select your extracted `sdes-browser-extension` folder directly:
    ```text
-   C:\sdes\SDES_New_Build_with_WebWrappers\sdes-browser-extension
+   <repo-or-install-dir>/sdes-browser-extension
    ```
 6. The extension is now active and running!
 
@@ -129,3 +129,21 @@ You can configure Chrome to auto-update the extension by hosting a release manif
    - To release an update, package your extension as a `.crx` file, rename it, and upload it along with the updated version number in `update.xml` to your repository.
    - Chrome will periodically check the hosted `update.xml` and automatically download and install new versions.
 
+
+## Required setting: Allow in Incognito (v1.1.0+)
+
+SDES only trusts a browser when the extension can also see incognito windows.
+
+- **Chrome / Edge / Brave:** Extensions → SDES Focus Guardian → Details → turn on **Allow in Incognito** (Edge: "Allow in InPrivate").
+- If it's off, SDES closes the browser during focus blocks (the popup shows a yellow warning).
+
+## Firefox build
+
+Firefox uses a different background setup. To load it:
+1. Copy this folder, rename `manifest.firefox.json` to `manifest.json` (replacing the Chrome one).
+2. Firefox → `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json`.
+3. Extensions → SDES → **Run in Private Windows: Allow**.
+
+## If the desktop app is closed during a focus block
+
+The extension remembers when the current block ends and keeps blocking non-allowed sites until then.

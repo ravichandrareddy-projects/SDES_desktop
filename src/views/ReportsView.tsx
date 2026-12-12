@@ -15,9 +15,12 @@ import {
   AreaChart, Area,
 } from "recharts";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
+import ReportTabs, { rangeDates, type ReportData } from "./reports/ReportTabs";
+
+const RANGE_OPTIONS = ["Last 7 days", "Last 30 days", "This month"] as const;
 
 interface ReportsViewProps {
-  showDemo?: boolean;
   onNavigate?: (view: string) => void;
 }
 
@@ -26,89 +29,28 @@ const TABS = [
   "Distractions", "Applications", "Websites", "System", "AI Insights",
 ] as const;
 
-const DEMO_KPIS = [
-  { icon: Clock, title: "Total Focus Time", value: "32h 45m", trend: "+18%", up: true, color: "#06b6d4", sparkline: [12, 18, 10, 24, 16, 14, 22] },
-  { icon: Calendar, title: "Focus Score", value: "86%", trend: "+12%", up: true, color: "#a855f7", sparkline: [62, 68, 58, 72, 70, 76, 86] },
-  { icon: Star, title: "Tasks Completed", value: "42", trend: "+24%", up: true, color: "#22c55e", sparkline: [3, 6, 4, 8, 5, 7, 9] },
-  { icon: CheckCircle2, title: "Distractions Blocked", value: "124", trend: "-8%", up: false, color: "#f59e0b", sparkline: [22, 18, 16, 20, 14, 12, 22] },
+const EMPTY_KPIS = [
+  { icon: Clock, title: "Total Focus Time", value: "0h 0m", trend: "--", up: true, color: "#06b6d4", sparkline: [] as number[] },
+  { icon: Calendar, title: "Focus Score", value: "0%", trend: "--", up: true, color: "#a855f7", sparkline: [] as number[] },
+  { icon: Star, title: "Tasks Completed", value: "0", trend: "--", up: true, color: "#22c55e", sparkline: [] as number[] },
+  { icon: CheckCircle2, title: "Distractions Blocked", value: "0", trend: "--", up: true, color: "#f59e0b", sparkline: [] as number[] },
 ];
 
-const DEMO_FOCUS_TREND = [
-  { day: "20 May", hours: 6.5, label: "6h 30m" },
-  { day: "21 May", hours: 8.75, label: "8h 45m" },
-  { day: "22 May", hours: 4.25, label: "4h 15m" },
-  { day: "23 May", hours: 9.0, label: "9h 00m" },
-  { day: "24 May", hours: 7.33, label: "7h 20m" },
-  { day: "25 May", hours: 5.75, label: "5h 45m" },
-  { day: "26 May", hours: 8.5, label: "8h 30m" },
+const EMPTY_TIME_DIST = [
+  { label: "Deep Focus", value: 0, color: "#06b6d4" },
+  { label: "Light Focus", value: 0, color: "#a855f7" },
+  { label: "Learning", value: 0, color: "#22c55e" },
+  { label: "Breaks", value: 0, color: "#f59e0b" },
 ];
 
-const DEMO_TIME_DIST = [
-  { label: "Deep Focus", value: 45, color: "#06b6d4" },
-  { label: "Light Focus", value: 25, color: "#a855f7" },
-  { label: "Learning", value: 15, color: "#22c55e" },
-  { label: "Breaks", value: 15, color: "#f59e0b" },
+const EMPTY_DISTRACTIONS = [
+  { label: "Websites", count: 0, pct: 0, color: "#06b6d4" },
+  { label: "Applications", count: 0, pct: 0, color: "#a855f7" },
+  { label: "Social Media", count: 0, pct: 0, color: "#f59e0b" },
+  { label: "Other", count: 0, pct: 0, color: "var(--text-muted, #64748b)" },
 ];
 
-const DEMO_SCORE_TREND = [
-  { day: "20 May", score: 72 },
-  { day: "21 May", score: 78 },
-  { day: "22 May", score: 65 },
-  { day: "23 May", score: 82 },
-  { day: "24 May", score: 80 },
-  { day: "25 May", score: 76 },
-  { day: "26 May", score: 86 },
-];
-
-const DEMO_PRODUCTIVITY = [
-  { label: "Focused Time", value: "26h 20m" },
-  { label: "Productive Tasks", value: "42 tasks" },
-  { label: "Distractions", value: "124 blocked" },
-  { label: "Break Time", value: "6h 25m" },
-];
-
-const DEMO_TASKS = [
-  { name: "Architecture Design", time: "8h 45m", pct: 26 },
-  { name: "Code Review", time: "6h 30m", pct: 20 },
-  { name: "Database Optimization", time: "5h 15m", pct: 16 },
-  { name: "API Integration", time: "4h 45m", pct: 14 },
-  { name: "UI Components", time: "4h 00m", pct: 12 },
-];
-
-const DEMO_WEBSITES = [
-  { name: "youtube.com", count: 18, pct: 32 },
-  { name: "instagram.com", count: 12, pct: 21 },
-  { name: "x.com", count: 9, pct: 16 },
-  { name: "reddit.com", count: 7, pct: 12 },
-];
-
-const DEMO_DISTRACTIONS = [
-  { label: "Websites", count: 58, pct: 47, color: "#06b6d4" },
-  { label: "Applications", count: 34, pct: 27, color: "#a855f7" },
-  { label: "Social Media", count: 22, pct: 18, color: "#f59e0b" },
-  { label: "Other", count: 10, pct: 8, color: "var(--text-muted, #64748b)" },
-];
-
-const DEMO_INSIGHTS = [
-  { type: "success", text: "Your focus score improved 14% this week. Morning sessions show 23% higher productivity." },
-  { type: "warning", text: "YouTube remains your top distraction. Consider adding it to the restricted list." },
-  { type: "success", text: "You maintained a 7-day streak. Consistency builds neural pathways for deep work." },
-];
-
-const DEMO_HEATMAP = (() => {
-  const rows: number[][] = [];
-  for (let d = 0; d < 7; d++) {
-    const row: number[] = [];
-    for (let h = 0; h < 24; h++) {
-      if (h < 6 || h >= 23) row.push(0);
-      else if (h >= 9 && h <= 12) row.push(Math.random() > 0.3 ? 3 + Math.floor(Math.random() * 2) : 1);
-      else if (h >= 14 && h <= 17) row.push(Math.random() > 0.4 ? 2 + Math.floor(Math.random() * 2) : 0);
-      else row.push(Math.random() > 0.5 ? 1 : 0);
-    }
-    rows.push(row);
-  }
-  return rows;
-})();
+const EMPTY_HEATMAP = Array.from({ length: 7 }, () => Array(24).fill(0) as number[]);
 
 const glassCardStyle: CSSProperties = {
   background: "rgba(255,255,255,0.05)",
@@ -306,7 +248,7 @@ const rSlideUp = {
   static: { y: 0, opacity: 1 },
 } as const;
 
-export default function ReportsView({ showDemo = false, onNavigate }: ReportsViewProps) {
+export default function ReportsView({ onNavigate }: ReportsViewProps) {
   const { analytics, summary } = useTelemetry();
   const { prefs } = useAnimations();
   const rAnim = prefs.globalMotion && prefs.reportsMotion ? "show" : "static";
@@ -316,7 +258,13 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
   const lastWeek = new Date(today);
   lastWeek.setDate(today.getDate() - 6);
   const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  const [dateRange, setDateRange] = useState(`${fmt(lastWeek)} - ${fmt(today)}`);
+  const [rangeKey, setRangeKey] = useState<string>("Last 7 days");
+  const dateRange = (() => {
+    const { from, to } = rangeDates(rangeKey);
+    const parse = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+    return `${fmt(parse(from))} - ${fmt(parse(to))}`;
+  })();
+  void lastWeek;
   const [focusTrendRange, setFocusTrendRange] = useState("7 Days");
   const [scoreTrendRange, setScoreTrendRange] = useState("7 Days");
 
@@ -324,21 +272,6 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
   const dailyFocus = analytics?.dailyFocus ?? [];
 
   const data = useMemo(() => {
-    if (showDemo) {
-      return {
-        kpis: DEMO_KPIS,
-        focusTrend: DEMO_FOCUS_TREND,
-        timeDist: DEMO_TIME_DIST,
-        scoreTrend: DEMO_SCORE_TREND,
-        productivity: DEMO_PRODUCTIVITY,
-        tasks: DEMO_TASKS,
-        websites: DEMO_WEBSITES,
-        distractions: DEMO_DISTRACTIONS,
-        insights: DEMO_INSIGHTS,
-        heatmap: DEMO_HEATMAP,
-      };
-    }
-
     const hasData = !!stats;
     const fmtTime = (minutes: number) => {
       const h = Math.floor(minutes / 60);
@@ -353,7 +286,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
           hours: d.hours,
           label: fmtTime(d.hours * 60),
         }))
-        : DEMO_FOCUS_TREND.map(() => ({ day: "", hours: 0, label: "0h 0m" }));
+        : [];
 
       const getSessionDuration = (s: any) => {
         if (!s.startTime || !s.endTime) return 45;
@@ -390,7 +323,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
         { label: "Light Focus", value: Math.round((light / totalDur) * 100), color: "#a855f7" },
         { label: "Learning", value: Math.round((learn / totalDur) * 100), color: "#22c55e" },
         { label: "Breaks", value: Math.round((brk / totalDur) * 100), color: "#f59e0b" },
-      ] : DEMO_TIME_DIST.map(d => ({ ...d, value: 0 }));
+      ] : EMPTY_TIME_DIST;
 
       // 2. Distractions Overview Ring (distractions)
       let webCount = 0;
@@ -416,7 +349,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
         { label: "Applications", count: appCount, pct: Math.round((appCount / totalDist) * 100), color: "#a855f7" },
         { label: "Social Media", count: socialCount, pct: Math.round((socialCount / totalDist) * 100), color: "#f59e0b" },
         { label: "Other", count: otherCount, pct: Math.round((otherCount / totalDist) * 100), color: "var(--text-muted, #64748b)" },
-      ] : DEMO_DISTRACTIONS.map(d => ({ ...d, count: 0, pct: 0 }));
+      ] : EMPTY_DISTRACTIONS;
 
       // 3. Top Distracting Websites
       const websitesList = (analytics?.distractionSites ?? [])
@@ -514,15 +447,19 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
     }
 
     return null;
-  }, [showDemo, stats, dailyFocus, analytics]);
+  }, [stats, dailyFocus, analytics]);
 
   const handleExport = useCallback(async () => {
     try {
-      await invoke("export_analytics_report");
+      const path = await invoke<string>("export_analytics_report");
+      toast.success("Report exported", { description: path, duration: 8000 });
     } catch {
       try {
-        await exportProductivityReport("pdf");
-      } catch {}
+        const path = await exportProductivityReport("pdf");
+        toast.success("Report exported", { description: path, duration: 8000 });
+      } catch (e) {
+        toast.error(`Export failed: ${e}`);
+      }
     }
   }, []);
 
@@ -542,6 +479,20 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
                   <span>{dateRange}</span>
                   <ChevronDown size={10} />
                 </button>
+                {showDatePicker && (
+                  <div style={{
+                    position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 50,
+                    background: "rgba(8,15,35,0.95)", backdropFilter: "blur(24px)",
+                    border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: 8, minWidth: 200,
+                  }}>
+                    {RANGE_OPTIONS.map((r) => (
+                      <div key={r} onClick={() => { setRangeKey(r); setShowDatePicker(false); }}
+                        style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer", color: rangeKey === r ? "#06b6d4" : "#94a3b8", fontSize: 12, fontWeight: 600 }}>
+                        {r}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <button onClick={handleExport} className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/10 hover:bg-white/5 text-slate-400 hover:text-white text-xs font-semibold transition-all">
                 <Download size={12} />
@@ -569,11 +520,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
             </button>
           ))}
         </div>
-        <div className="flex flex-col items-center justify-center py-20">
-          <Info size={32} style={{ color: "#334155", marginBottom: 12 }} />
-          <p style={{ color: "var(--text-muted, #475569)", fontSize: 14, fontWeight: 600, letterSpacing: "0.04em" }}>Coming Soon</p>
-          <p style={{ color: "#334155", fontSize: 11, marginTop: 4 }}>This section is under development</p>
-        </div>
+        <ReportTabs tab={activeTab} data={data as ReportData | null} range={rangeKey} onNavigate={onNavigate} />
       </motion.div>
     );
   }
@@ -603,12 +550,12 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
                   background: "rgba(8,15,35,0.95)", backdropFilter: "blur(24px)",
                   border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: 8, minWidth: 200,
                 }}>
-                  {["18 May - 24 May 2026", "20 May - 26 May 2026", "25 May - 31 May 2026", "This Month"].map((r) => (
+                  {RANGE_OPTIONS.map((r) => (
                     <div
                       key={r}
-                      onClick={() => { setDateRange(r); setShowDatePicker(false); }}
+                      onClick={() => { setRangeKey(r); setShowDatePicker(false); }}
                       style={{
-                        padding: "8px 12px", borderRadius: 8, cursor: "pointer", color: dateRange === r ? "#06b6d4" : "#94a3b8",
+                        padding: "8px 12px", borderRadius: 8, cursor: "pointer", color: rangeKey === r ? "#06b6d4" : "#94a3b8",
                         fontSize: 12, fontWeight: 600, transition: "all 0.15s",
                       }}
                       onMouseEnter={e => { e.currentTarget.style.background = "rgba(6,182,212,0.1)"; }}
@@ -659,7 +606,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
       <motion.div variants={rDropDown} initial="hidden" animate="show">
       <FadeIn delay={60}>
         <div className="grid grid-cols-4 gap-4 w-full">
-          {(data?.kpis ?? DEMO_KPIS).map((kpi, i) => (
+          {(data?.kpis ?? EMPTY_KPIS).map((kpi, i) => (
             <div
               key={i}
               className="dashboard-card" style={{ ...glassCardStyle, padding: 14, display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative", overflow: "hidden" }}
@@ -712,9 +659,9 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
                 </button>
               </div>
             </div>
-            {(data?.focusTrend ?? DEMO_FOCUS_TREND).some(d => d.hours > 0) ? (
+            {(data?.focusTrend ?? []).some(d => d.hours > 0) ? (
               <ResponsiveContainer width="100%" height={190}>
-                <BarChart data={data?.focusTrend ?? DEMO_FOCUS_TREND} barCategoryGap="20%">
+                <BarChart data={data?.focusTrend ?? []} barCategoryGap="20%">
                   <defs>
                     <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#06b6d4" stopOpacity={1} />
@@ -746,14 +693,14 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
             </div>
             <div className="flex items-start gap-4">
               <NeonDonut
-                segments={data?.timeDist ?? DEMO_TIME_DIST}
-                total={showDemo ? "32h 45m" : (stats?.totalFocusTime || "0h 0m")}
+                segments={data?.timeDist ?? EMPTY_TIME_DIST}
+                total={stats?.totalFocusTime || "0h 0m"}
                 centerLabel="Total"
                 size={130}
                 stroke={16}
               />
               <div className="flex flex-col gap-2 flex-1 pt-2">
-                {(data?.timeDist ?? DEMO_TIME_DIST).map((seg, i) => (
+                {(data?.timeDist ?? EMPTY_TIME_DIST).map((seg, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <div style={{ width: 8, height: 8, borderRadius: "50%", background: seg.color, boxShadow: `0 0 6px ${seg.color}` }} />
                     <span style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 10, fontWeight: 600, flex: 1, letterSpacing: "0.04em" }}>{seg.label}</span>
@@ -780,13 +727,13 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
             </div>
             <div className="flex items-center gap-3">
               <DistractionsRing
-                segments={data?.distractions ?? DEMO_DISTRACTIONS}
-                total={(data?.distractions ?? DEMO_DISTRACTIONS).reduce((s, d) => s + d.count, 0)}
+                segments={data?.distractions ?? EMPTY_DISTRACTIONS}
+                total={(data?.distractions ?? EMPTY_DISTRACTIONS).reduce((s, d) => s + d.count, 0)}
                 size={110}
                 stroke={14}
               />
               <div className="flex flex-col gap-1.5 flex-1">
-                {(data?.distractions ?? DEMO_DISTRACTIONS).map((d, i) => (
+                {(data?.distractions ?? EMPTY_DISTRACTIONS).map((d, i) => (
                   <div key={i} className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <div style={{ width: 6, height: 6, borderRadius: "50%", background: d.color }} />
@@ -809,15 +756,15 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
               <span style={sectionHeaderStyle}>MOST DISTRACTING WEBSITES</span>
             </div>
             <div className="flex flex-col gap-2.5">
-              {(data?.websites ?? DEMO_WEBSITES).length > 0 ? (
-                (data?.websites ?? DEMO_WEBSITES).map((site, i) => {
+              {(data?.websites ?? []).length > 0 ? (
+                (data?.websites ?? []).map((site, i) => {
                   const favicons: Record<string, string> = {
                     "youtube.com": "Y", "instagram.com": "I", "x.com": "X", "reddit.com": "R",
                   };
                   const colors: Record<string, string> = {
                     "youtube.com": "#ff0000", "instagram.com": "#e4405f", "x.com": "#1da1f2", "reddit.com": "#ff4500",
                   };
-                  const maxCount = Math.max(...(data?.websites ?? DEMO_WEBSITES).map(s => s.count));
+                  const maxCount = Math.max(...(data?.websites ?? []).map(s => s.count));
                   return (
                     <div key={i}>
                       <div className="flex items-center gap-2 mb-1">
@@ -865,7 +812,7 @@ export default function ReportsView({ showDemo = false, onNavigate }: ReportsVie
                 ))}
               </div>
               <div className="flex-1">
-                <HeatmapGrid data={data?.heatmap ?? DEMO_HEATMAP} />
+                <HeatmapGrid data={data?.heatmap ?? EMPTY_HEATMAP} />
               </div>
             </div>
             <div className="flex items-center justify-end gap-[3px] mt-2">

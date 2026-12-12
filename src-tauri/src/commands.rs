@@ -1,6 +1,8 @@
 use crate::analytics;
 use crate::db::{self, DbPool};
 use crate::guardian;
+use crate::launcher;
+use crate::notifications;
 use crate::reports;
 use crate::scanner;
 use crate::scheduler::{self, ScheduleBlock};
@@ -9,15 +11,53 @@ use crate::telemetry::{self, HealthMonitor, HealthSnapshot};
 use crate::workspace;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::Path;
-use tauri::{Emitter, State};
+use std::sync::Arc;
+use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     pub db: DbPool,
-    pub health: HealthMonitor,
+    pub health: Arc<HealthMonitor>,
 }
 
-const DEFAULT_GROQ_API_KEY: &str = "YOUR_GROQ_API_KEY";
+static PWD_ATTEMPT_STATE: std::sync::OnceLock<std::sync::Mutex<(u32, Option<std::time::Instant>)>> =
+    std::sync::OnceLock::new();
+
+fn pwd_state_mutex() -> &'static std::sync::Mutex<(u32, Option<std::time::Instant>)> {
+    PWD_ATTEMPT_STATE.get_or_init(|| std::sync::Mutex::new((0, None)))
+}
+
+fn check_password_rate_limit() -> Result<(), String> {
+    let mut guard = pwd_state_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(until) = guard.1 {
+        let now = std::time::Instant::now();
+        if now < until {
+            let secs = (until - now).as_secs().max(1);
+            return Err(format!("PASSWORD_LOCKED: Too many failed password attempts. Try again in {secs}s."));
+        }
+        guard.0 = 0;
+        guard.1 = None;
+    }
+    Ok(())
+}
+
+fn record_password_attempt(success: bool) {
+    let mut guard = pwd_state_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if success {
+        guard.0 = 0;
+        guard.1 = None;
+    } else {
+        guard.0 = guard.0.saturating_add(1);
+        if guard.0 >= 5 {
+            guard.1 = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,9 +88,9 @@ pub struct FocusSessionStatus {
     pub message: String,
 }
 
-fn read_live_health(state: &AppState) -> Result<HealthSnapshot, String> {
-    let snapshot = state.health.snapshot()?;
-    telemetry::persist_health_to_db(&state.db, &snapshot)?;
+fn read_live_health_with(db: &DbPool, health: &HealthMonitor) -> Result<HealthSnapshot, String> {
+    let snapshot = health.snapshot_fresh()?;
+    telemetry::persist_health_to_db(db, &snapshot)?;
     Ok(snapshot)
 }
 
@@ -93,11 +133,23 @@ pub fn check_init_status(state: State<AppState>) -> Result<InitStatus, String> {
 }
 
 #[tauri::command]
-pub fn trigger_system_discovery(state: State<AppState>) -> Result<DiscoveryResult, String> {
-    let count = scanner::scan_and_persist(&state.db)?;
+pub async fn trigger_system_discovery(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DiscoveryResult, String> {
+    let pool = state.db.clone();
+    let count = tauri::async_runtime::spawn_blocking(move || scanner::scan_and_persist(&pool))
+        .await
+        .map_err(|e| format!("system discovery task failed: {e}"))??;
+    notifications::send_os_notification(
+        &app,
+        Some(&state.db),
+        "Application Discovery Complete",
+        &format!("Indexed {count} installed desktop applications."),
+    );
     Ok(DiscoveryResult {
         apps_discovered: count,
-        message: format!("Discovery complete: {count} applications indexed."),
+        message: format!("Discovery complete: {count} desktop applications indexed."),
     })
 }
 
@@ -105,8 +157,12 @@ pub fn trigger_system_discovery(state: State<AppState>) -> Result<DiscoveryResul
 pub async fn cmd_get_current_system_health(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let snapshot = read_live_health(&state)?;
-    Ok(serde_json::to_value(snapshot).map_err(|e| e.to_string())?)
+    let db = state.db.clone();
+    let health = Arc::clone(&state.health);
+    let snapshot = tauri::async_runtime::spawn_blocking(move || read_live_health_with(&db, &health))
+        .await
+        .map_err(|e| format!("system health task failed: {e}"))??;
+    serde_json::to_value(snapshot).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -168,12 +224,14 @@ pub async fn get_recent_violations(
 
 #[tauri::command]
 pub async fn start_focus_session(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     schedule_id: Option<i64>,
 ) -> Result<FocusSessionStatus, String> {
-    // ── Strict Mobile Enforcement ──────────────────────────────────────────
-    // A focus session cannot begin unless the Android companion app is live.
-    if !crate::web_enforcer::is_mobile_connected() {
+    // ── Strict Mobile Enforcement (opt-in: Settings → "Require phone to start") ──
+    // The phone companion is optional; only enforce when the user switched it on.
+    let mobile_required = db::read_setting_flag(&state.db, "strict_mobile_required", false);
+    if mobile_required && !crate::web_enforcer::is_mobile_connected() {
         return Err(
             "STRICT_MOBILE_REQUIRED: Mobile companion app is not connected. \
              Please open the SDES app on your phone and pair it to your PC \
@@ -185,22 +243,126 @@ pub async fn start_focus_session(
     let pool = state.db.clone();
     let session = tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
-        guardian::start_session(&conn, schedule_id)
+        let target_id = match schedule_id {
+            Some(id) => Some(id),
+            None => match guardian::find_active_schedule_id(&conn) {
+                Some(active) => Some(active),
+                None => {
+                    // Immediate manual session starting right at exact current time (25 min block)
+                    let now = chrono::Local::now();
+                    let date_stamp = now.format("%Y-%m-%d").to_string();
+                    let start = now.format("%H:%M").to_string();
+                    let end_dt = now + chrono::Duration::minutes(25);
+                    let end = if end_dt.date_naive() == now.date_naive() {
+                        end_dt.format("%H:%M").to_string()
+                    } else {
+                        "23:59".to_string()
+                    };
+                    let block = ScheduleBlock {
+                        id: None,
+                        task_name: "Quick Focus Session".to_string(),
+                        start_time: start,
+                        end_time: end,
+                        date_stamp,
+                        status: "scheduled".to_string(),
+                        template_id: None,
+                    };
+                    let (new_id, _) = scheduler::persist_block(&conn, &block)?;
+                    Some(new_id)
+                }
+            },
+        };
+        guardian::start_session(&conn, target_id)
     })
     .await
     .map_err(|e| format!("start focus session task failed: {e}"))??;
 
+    let task_label = session
+        .task_name
+        .clone()
+        .unwrap_or_else(|| "Focus Session".to_string());
+    let launched = if let Some(sid) = session.schedule_id {
+        guardian::maybe_auto_launch_schedule_resources(&app, &state.db, sid, &task_label)
+    } else {
+        0
+    };
+    let body = if launched > 0 {
+        format!("{task_label} started — auto-launched {launched} resource(s).")
+    } else {
+        format!("{task_label} started — Guardian enforcement active.")
+    };
+    notifications::send_os_notification(&app, Some(&state.db), "Focus Session Started", &body);
+
     Ok(session_to_status(
         session,
-        "Guardian enforcement is now active for this focus session.",
+        &body,
+    ))
+}
+
+/// Stored emergency-password hash, if the user configured one.
+fn stored_password_hash(conn: &rusqlite::Connection) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT password_hash FROM system_status WHERE id = 1", [], |row| row.get::<_, Option<String>>(0))
+        .optional()
+        .ok()
+        .flatten()
+        .flatten()
+        .filter(|h| !h.trim().is_empty())
+}
+
+/// True while a scheduled (non-break) focus block is running right now.
+fn in_scheduled_focus_block(conn: &rusqlite::Connection) -> bool {
+    let session_active = guardian::read_session_public(conn).map(|s| s.is_active).unwrap_or(false);
+    session_active && guardian::find_active_schedule_id(conn).is_some()
+}
+
+/// Pausing during a scheduled block needs the emergency password.
+/// Error codes the UI understands: NO_EMERGENCY_PASSWORD, PASSWORD_REQUIRED, WRONG_PASSWORD.
+fn check_emergency_password(conn: &rusqlite::Connection, password: Option<&str>) -> Result<(), String> {
+    check_password_rate_limit()?;
+    let Some(hash) = stored_password_hash(conn) else {
+        return Err("NO_EMERGENCY_PASSWORD: Pausing or altering an active focus block needs an emergency password. Set one in Settings → Security.".to_string());
+    };
+    match password.map(str::trim).filter(|p| !p.is_empty()) {
+        None => Err("PASSWORD_REQUIRED: Enter your emergency password to modify this focus block.".to_string()),
+        Some(p) if db::verify_and_upgrade_password(conn, p, &hash) => {
+            record_password_attempt(true);
+            Ok(())
+        }
+        Some(_) => {
+            record_password_attempt(false);
+            Err("WRONG_PASSWORD: That password is not correct.".to_string())
+        }
+    }
+}
+
+fn require_unlocked_or_password(
+    conn: &rusqlite::Connection,
+    password: Option<&str>,
+    action_desc: &str,
+) -> Result<(), String> {
+    if !in_scheduled_focus_block(conn) {
+        return Ok(());
+    }
+    if password.map(str::trim).filter(|p| !p.is_empty()).is_some() {
+        return check_emergency_password(conn, password);
+    }
+    Err(format!(
+        "LOCKED_DURING_FOCUS: {action_desc} is locked during an active focus block."
     ))
 }
 
 #[tauri::command]
-pub async fn stop_focus_session(state: State<'_, AppState>) -> Result<FocusSessionStatus, String> {
+pub async fn stop_focus_session(
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Result<FocusSessionStatus, String> {
     let pool = state.db.clone();
     let session = tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
+        if in_scheduled_focus_block(&conn) {
+            check_emergency_password(&conn, password.as_deref())?;
+        }
         guardian::stop_session(&conn)
     })
     .await
@@ -210,6 +372,66 @@ pub async fn stop_focus_session(state: State<'_, AppState>) -> Result<FocusSessi
         session,
         "Guardian enforcement halted.",
     ))
+}
+
+/// Connection details for the browser extension (shown in the sidebar).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionStatus {
+    pub connected: bool,
+    pub active: bool,
+    pub incognito_allowed: bool,
+}
+
+#[tauri::command]
+pub fn get_extension_status() -> ExtensionStatus {
+    use std::sync::atomic::Ordering;
+    let last = crate::web_enforcer::LAST_EXTENSION_PING.load(Ordering::SeqCst);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let connected = last != 0 && now.saturating_sub(last) < 8;
+    ExtensionStatus {
+        connected,
+        active: connected && crate::web_enforcer::EXTENSION_ACTIVE.load(Ordering::SeqCst),
+        incognito_allowed: connected && crate::web_enforcer::INCOGNITO_ALLOWED.load(Ordering::SeqCst),
+    }
+}
+
+/// During a focus block, settings may only get stricter. Returns an error for changes
+/// that would weaken enforcement (lower block level, longer grace, startup off, ...).
+fn reject_weakening_during_focus(conn: &rusqlite::Connection, pool: &db::DbPool, key: &str, value: &str) -> Result<(), String> {
+    if !in_scheduled_focus_block(conn) {
+        return Ok(());
+    }
+    let k = key.trim().to_ascii_lowercase();
+    let v = value.trim().to_ascii_lowercase();
+    let is_off = matches!(v.as_str(), "0" | "false" | "off" | "no" | "");
+    let rank = |lvl: &str| match lvl {
+        "off" | "disabled" => 0,
+        "light" | "low" => 1,
+        "strict" | "hardcore" => 3,
+        _ => 2,
+    };
+    let weakens = match k.as_str() {
+        "distraction_block_level" => {
+            let current = db::read_system_setting(pool, "distraction_block_level").ok().flatten().unwrap_or_else(|| "moderate".into());
+            rank(&v) < rank(&current.to_ascii_lowercase())
+        }
+        "grace_period" => {
+            let current = db::read_setting_u64(pool, "grace_period", 15, 3, 300);
+            v.parse::<u64>().map(|n| n > current).unwrap_or(true)
+        }
+        "startup_enabled" | "enforcement_password" | "distraction_alerts" => is_off,
+        "strict_mobile_required" => is_off,
+        _ => false,
+    };
+    if weakens {
+        Err("LOCKED_DURING_FOCUS: You can't loosen enforcement during a focus block. Change this during a break or after the block.".to_string())
+    } else {
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -239,19 +461,15 @@ pub async fn generate_ai_schedule(
     break_minutes: Option<u32>,
 ) -> Result<Vec<scheduler::ScheduleBlock>, String> {
     let pool = state.db.clone();
-    let api_key = {
-        let pool_clone = pool.clone();
+    {
+        let pool_check = pool.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            db::read_system_setting(&pool_clone, "groq_api_key")
+            let conn = pool_check.get().map_err(|e| e.to_string())?;
+            require_unlocked_or_password(&conn, None, "Replacing today's schedule via AI")
         })
         .await
-        .map_err(|e| format!("database read task failed: {e}"))??
-    };
-
-    let api_key = match api_key {
-        Some(key) if !key.trim().is_empty() => key.trim().to_string(),
-        _ => DEFAULT_GROQ_API_KEY.to_string(),
-    };
+        .map_err(|e| format!("schedule lock check failed: {e}"))??;
+    }
 
     let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
 
@@ -294,49 +512,19 @@ Rules:
 7. All returned text must be in valid JSON format. Return ONLY the JSON object.");
 
     let user_message = format!(
-        "Goals: {}. Focus Hours: {}. Subjects: {}. Break duration: {} minutes.", 
+        "Goals: {}. Focus Hours: {}. Subjects: {}. Break duration: {} minutes.",
         goals,
         hours,
-        subjects.as_deref().unwrap_or("none"), 
+        subjects.as_deref().unwrap_or("none"),
         break_minutes.unwrap_or(15)
     );
 
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://api.groq.com/openai/v1/chat/completions")
-        .header("Authorization", format!("Bearer {api_key}"))
-        .header("Content-Type", "application/json")
-        .json(&serde_json::json!({
-            "model": "llama-3.1-8b-instant",
-            "messages": [
-                { "role": "system", "content": system_prompt },
-                { "role": "user", "content": user_message }
-            ],
-            "temperature": 0.2,
-            "response_format": { "type": "json_object" }
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("HTTP request failed: {e}"))?;
-
-    if !response.status().is_success() {
-        let err_text = response.text().await.unwrap_or_default();
-        return Err(format!("Groq API returned error: {err_text}"));
-    }
-
-    let res_body: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| format!("failed to parse JSON response body: {e}"))?;
-
-    let text = res_body["choices"][0]["message"]["content"]
-        .as_str()
-        .ok_or_else(|| "missing content in OpenAI response".to_string())?;
+    let text = crate::ai_client::complete_json(&pool, &system_prompt, &user_message).await?;
 
     // Fallback: inject date_stamp into each block if the AI omitted it
     let patched_text = {
-        let mut raw: serde_json::Value = serde_json::from_str(text)
-            .map_err(|e| format!("failed to parse Groq JSON: {e}\nRaw output: {text}"))?;
+        let mut raw: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|e| format!("failed to parse AI schedule JSON: {e}\nRaw output: {text}"))?;
         if let Some(arr) = raw.get_mut("schedule").and_then(|v| v.as_array_mut()) {
             for item in arr.iter_mut() {
                 if let Some(obj) = item.as_object_mut() {
@@ -346,16 +534,16 @@ Rules:
                 }
             }
         }
-        serde_json::to_string(&raw).unwrap_or_else(|_| text.to_string())
+        serde_json::to_string(&raw).unwrap_or_else(|_| text.clone())
     };
 
     #[derive(serde::Deserialize)]
-    struct GroqResponseWrapper {
+    struct AiScheduleResponseWrapper {
         schedule: Vec<scheduler::ScheduleBlock>,
     }
 
-    let parsed: GroqResponseWrapper = serde_json::from_str(&patched_text)
-        .map_err(|e| format!("failed to deserialize Groq response: {e}\nRaw output: {text}"))?;
+    let parsed: AiScheduleResponseWrapper = serde_json::from_str(&patched_text)
+        .map_err(|e| format!("failed to deserialize AI schedule response: {e}\nRaw output: {text}"))?;
 
     let blocks = parsed.schedule;
     let date_stamp = today_str;
@@ -395,11 +583,21 @@ Rules:
 pub async fn update_schedule_block(
     state: State<'_, AppState>,
     block: ScheduleBlock,
-) -> Result<(), String> {
+) -> Result<i64, String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || scheduler::update_block(&pool, block))
-        .await
-        .map_err(|e| format!("schedule update task failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            if let (Some(edit_id), Some(active_id)) = (block.id, guardian::find_active_schedule_id(&conn)) {
+                if edit_id == active_id && guardian::read_session_public(&conn).map(|s| s.is_active).unwrap_or(false) {
+                    return Err("LOCKED_DURING_FOCUS: Active focus block cannot be modified while running.".to_string());
+                }
+            }
+        }
+        scheduler::update_block(&pool, block)
+    })
+    .await
+    .map_err(|e| format!("schedule update task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -471,6 +669,7 @@ pub async fn modify_focus_score(
 
 #[tauri::command]
 pub async fn complete_schedule_block(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     duration_minutes: i32,
     task_type: String,
@@ -482,6 +681,13 @@ pub async fn complete_schedule_block(
     })
     .await
     .map_err(|e| format!("complete schedule block task failed: {e}"))??;
+
+    notifications::send_os_notification(
+        &app,
+        Some(&state.db),
+        "Focus Block Completed",
+        &format!("'{task_type}' finished ({duration_minutes}m). Focus Score: {new_score}."),
+    );
 
     Ok(serde_json::json!({
         "focusScore": new_score,
@@ -497,9 +703,15 @@ pub async fn set_app_whitelist(
     whitelisted: bool,
 ) -> Result<(), String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || analytics::set_app_whitelist(&pool, app_id, whitelisted))
-        .await
-        .map_err(|e| format!("whitelist task failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        if whitelisted {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            require_unlocked_or_password(&conn, None, "Whitelisting additional apps")?;
+        }
+        analytics::set_app_whitelist(&pool, app_id, whitelisted)
+    })
+    .await
+    .map_err(|e| format!("whitelist task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -512,13 +724,19 @@ pub async fn cmd_capture_workspace(state: State<'_, AppState>) -> Result<String,
 
 #[tauri::command]
 pub async fn cmd_resume_workspace(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     snapshot_id: String,
-) -> Result<(), String> {
+) -> Result<serde_json::Value, String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || workspace::resume_workspace(&pool, &snapshot_id))
-        .await
-        .map_err(|e| format!("resume workspace task failed: {e}"))?
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        workspace::resume_workspace_detailed(&pool, &snapshot_id)
+    })
+    .await
+    .map_err(|e| format!("resume workspace task failed: {e}"))??;
+
+    notifications::send_os_notification(&app, Some(&state.db), "Workspace Restored", &report.message);
+    serde_json::to_value(&report).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -532,6 +750,15 @@ pub async fn export_productivity_report(
         .map_err(|e| format!("export productivity report task failed: {e}"))?
 }
 
+/// Reports page "Export Report": writes the PDF report and returns its path.
+#[tauri::command]
+pub async fn export_analytics_report(state: State<'_, AppState>) -> Result<String, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || reports::export_productivity_report(&pool, "pdf"))
+        .await
+        .map_err(|e| format!("export analytics report task failed: {e}"))?
+}
+
 #[tauri::command]
 pub async fn update_app_category(
     state: State<'_, AppState>,
@@ -541,6 +768,10 @@ pub async fn update_app_category(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if is_whitelisted {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            require_unlocked_or_password(&conn, None, "Whitelisting applications")?;
+        }
         db::update_app_category(&pool, &exe_name, &category, is_whitelisted)
     })
     .await
@@ -577,6 +808,10 @@ pub async fn update_system_setting(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            reject_weakening_during_focus(&conn, &pool, &key, &value)?;
+        }
         db::update_system_setting(&pool, &key, &value)?;
         match key.trim().to_ascii_lowercase().as_str() {
             "startup_enabled" => {
@@ -604,6 +839,7 @@ pub async fn verify_password(
 ) -> Result<bool, String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        check_password_rate_limit()?;
         let conn = pool.get().map_err(|e| e.to_string())?;
         let stored: Option<String> = conn
             .query_row(
@@ -619,8 +855,9 @@ pub async fn verify_password(
         if stored.is_empty() {
             return Ok(true);
         }
-        let hashed = db::sha256_hex(password.as_bytes());
-        Ok(hashed == stored)
+        let ok = db::verify_and_upgrade_password(&conn, &password, &stored);
+        record_password_attempt(ok);
+        Ok(ok)
     })
     .await
     .map_err(|e| format!("verify password task failed: {e}"))?
@@ -630,11 +867,24 @@ pub async fn verify_password(
 pub async fn change_password(
     state: State<'_, AppState>,
     new_password: String,
+    current_password: Option<String>,
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
-        let hashed = db::sha256_hex(new_password.as_bytes());
+        if new_password.trim().len() < 4 {
+            return Err("PASSWORD_TOO_SHORT: Use at least 4 characters.".to_string());
+        }
+        if let Some(existing) = stored_password_hash(&conn) {
+            check_password_rate_limit()?;
+            let given = current_password.as_deref().unwrap_or("").trim().to_string();
+            if !db::verify_password_hash(&given, &existing) {
+                record_password_attempt(false);
+                return Err("WRONG_PASSWORD: Current password is not correct.".to_string());
+            }
+            record_password_attempt(true);
+        }
+        let hashed = db::hash_password_salted(new_password.trim());
         conn.execute(
             "UPDATE system_status SET password_hash = ?1 WHERE id = 1",
             [hashed],
@@ -654,6 +904,12 @@ pub async fn factory_reset(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            if in_scheduled_focus_block(&conn) {
+                return Err("LOCKED_DURING_FOCUS: Data can't be deleted during a focus block.".to_string());
+            }
+        }
         db::perform_factory_reset(&pool)?;
         Ok::<(), String>(())
     })
@@ -688,19 +944,6 @@ pub async fn assess_workspace_with_ai(
     scanned_apps: Vec<String>,
 ) -> Result<WorkspaceAssessment, String> {
     let pool = state.db.clone();
-    let api_key = {
-        let pool_clone = pool.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            db::read_system_setting(&pool_clone, "groq_api_key")
-        })
-        .await
-        .map_err(|e| format!("database read task failed: {e}"))??
-    };
-
-    let api_key = match api_key {
-        Some(key) if !key.trim().is_empty() => key.trim().to_string(),
-        _ => DEFAULT_GROQ_API_KEY.to_string(),
-    };
 
     if scanned_apps.is_empty() {
         return Ok(WorkspaceAssessment {
@@ -733,79 +976,75 @@ Return ONLY valid JSON.";
         scanned_apps
     );
 
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://api.groq.com/openai/v1/chat/completions")
-        .header("Authorization", format!("Bearer {api_key}"))
-        .header("Content-Type", "application/json")
-        .json(&serde_json::json!({
-            "model": "llama-3.1-8b-instant",
-            "messages": [
-                { "role": "system", "content": system_prompt },
-                { "role": "user", "content": user_message }
-            ],
-            "temperature": 0.2,
-            "response_format": { "type": "json_object" }
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("HTTP request failed: {e}"))?;
+    let text = crate::ai_client::complete_json(&pool, system_prompt, &user_message).await?;
 
-    if !response.status().is_success() {
-        let err_text = response.text().await.unwrap_or_default();
-        return Err(format!("Groq API returned error: {err_text}"));
-    }
-
-    let res_body: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| format!("failed to parse JSON response body: {e}"))?;
-
-    let text = res_body["choices"][0]["message"]["content"]
-        .as_str()
-        .ok_or_else(|| "missing content in OpenAI response".to_string())?;
-
-    let assessment: WorkspaceAssessment = serde_json::from_str(text)
-        .map_err(|e| format!("failed to deserialize Groq response: {e}\nRaw output: {text}"))?;
+    let assessment: WorkspaceAssessment = serde_json::from_str(&text)
+        .map_err(|e| format!("failed to deserialize AI workspace response: {e}\nRaw output: {text}"))?;
 
     Ok(assessment)
 }
 
-/// Force-refresh system health, attempt to clear temp cache, emit pc-health-update event.
+/// Force-refresh system health, clear stale temporary files (>10 min old), and emit pc-health-update event.
 #[tauri::command]
 pub async fn force_system_refresh(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let snapshot = read_live_health(&state)?;
+    let db = state.db.clone();
+    let health = Arc::clone(&state.health);
 
-    // Attempt to clear temporary system cache / memory
-    let temp_dirs = get_temp_dirs();
-    for dir_str in &temp_dirs {
-        let dir = Path::new(dir_str);
-        if dir.exists() {
+    let payload = tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let mut seen_dirs = HashSet::new();
+        let mut cleared_files: u64 = 0;
+        let mut reclaimed_bytes: u64 = 0;
+        let stale_cutoff = std::time::Duration::from_secs(600);
+
+        for dir_str in get_temp_dirs() {
+            let dir = Path::new(&dir_str);
+            if !dir.exists() {
+                continue;
+            }
+            let key = std::fs::canonicalize(dir)
+                .unwrap_or_else(|_| dir.to_path_buf())
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            if !seen_dirs.insert(key) {
+                continue;
+            }
             if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten().take(50) {
+                for entry in entries.flatten().take(100) {
                     let path = entry.path();
-                    if path.is_file() {
-                        let _ = std::fs::remove_file(&path);
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let Ok(meta) = entry.metadata() else {
+                        continue;
+                    };
+                    let is_stale = meta
+                        .modified()
+                        .ok()
+                        .and_then(|m| m.elapsed().ok())
+                        .map(|age| age >= stale_cutoff)
+                        .unwrap_or(false);
+                    if is_stale && std::fs::remove_file(&path).is_ok() {
+                        cleared_files += 1;
+                        reclaimed_bytes = reclaimed_bytes.saturating_add(meta.len());
                     }
                 }
             }
         }
-    }
 
-    // Emit event to frontend
-    let payload = serde_json::json!({
-        "cpuUsagePercent": snapshot.cpu_usage_percent,
-        "memoryUsedPercent": snapshot.memory_used_percent,
-        "memoryTotalBytes": snapshot.memory_total_bytes,
-        "memoryUsedBytes": snapshot.memory_used_bytes,
-        "diskUsagePercent": snapshot.disk_usage_percent,
-        "uptimeSeconds": snapshot.uptime_seconds,
-        "uptimeLabel": snapshot.uptime_label,
-        "lastCheckedAt": snapshot.last_checked_at,
-    });
+        let snapshot = read_live_health_with(&db, &health)?;
+        let mut val = serde_json::to_value(&snapshot).map_err(|e| e.to_string())?;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("clearedFiles".to_string(), serde_json::json!(cleared_files));
+            obj.insert("reclaimedBytes".to_string(), serde_json::json!(reclaimed_bytes));
+        }
+        Ok(val)
+    })
+    .await
+    .map_err(|e| format!("force system refresh task failed: {e}"))??;
+
     let _ = app.emit("pc-health-update", payload.clone());
 
     Ok(payload)
@@ -829,24 +1068,29 @@ fn get_temp_dirs() -> Vec<String> {
     }
     #[cfg(target_os = "linux")]
     {
-        vec![
+        let mut dirs_list = vec![
             std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_string()),
             "/tmp".to_string(),
-            std::env::var("XDG_CACHE_HOME").unwrap_or_else(|_| "$HOME/.cache".to_string()),
-        ]
+        ];
+        if let Some(cache) = dirs::cache_dir() {
+            dirs_list.push(cache.to_string_lossy().into_owned());
+        } else if let Ok(xdg_cache) = std::env::var("XDG_CACHE_HOME") {
+            dirs_list.push(xdg_cache);
+        }
+        dirs_list
     }
 }
 
-/// Resume the most recently ended focus session: restore workspace & re-open resources.
+/// Resume the most recently saved workspace & session: restores all saved apps, folders, and browser tabs.
 #[tauri::command]
 pub async fn resume_previous_task(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let payload = tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
         let conn = pool.get().map_err(|e| e.to_string())?;
 
-        // Find the most recently ended session
         let session_row: Option<(i64, String, Option<String>)> = conn
             .query_row(
                 "SELECT fs.id, fs.started_at, s.task_name
@@ -867,36 +1111,56 @@ pub async fn resume_previous_task(
             .optional()
             .map_err(|e| format!("query last session: {e}"))?;
 
-        let (session_id, started_at, task_name) = match session_row {
-            Some(s) => s,
-            None => {
-                // Fallback: try the latest workspace snapshot
-                let snap = workspace::get_latest_workspace_snapshot(&pool)?;
-                return Ok(serde_json::json!({
-                    "restored": false,
-                    "message": "No previous ended session found. Try Resume Workspace below.",
-                    "snapshotAvailable": snap.is_some(),
-                }));
-            }
-        };
-
-        // Try to restore workspace from latest snapshot
         let snap = workspace::get_latest_workspace_snapshot(&pool)?;
         if let Some(snapshot) = snap {
             let snap_id = snapshot["id"].as_str().unwrap_or("0");
-            let _ = workspace::resume_workspace(&pool, snap_id);
+            let report = workspace::resume_workspace_detailed(&pool, snap_id)?;
+            let (session_id, started_at, task_name) = match session_row {
+                Some((id, s, t)) => (Some(id), Some(s), t.unwrap_or_else(|| "Previous Session".to_string())),
+                None => (None, None, "Saved Workspace".to_string()),
+            };
+            return Ok(serde_json::json!({
+                "restored": true,
+                "snapshotAvailable": true,
+                "sessionId": session_id,
+                "startedAt": started_at,
+                "taskName": task_name,
+                "appsLaunched": report.apps_launched,
+                "foldersLaunched": report.folders_launched,
+                "tabsLaunched": report.tabs_launched,
+                "failures": report.failures,
+                "message": report.message,
+            }));
+        }
+
+        if let Some((session_id, started_at, task_name)) = session_row {
+            return Ok(serde_json::json!({
+                "restored": false,
+                "snapshotAvailable": false,
+                "sessionId": session_id,
+                "startedAt": started_at,
+                "taskName": task_name.unwrap_or_else(|| "Previous Session".to_string()),
+                "message": "No captured workspace snapshot found yet.",
+            }));
         }
 
         Ok(serde_json::json!({
-            "restored": true,
-            "sessionId": session_id,
-            "startedAt": started_at,
-            "taskName": task_name.unwrap_or_else(|| "Previous Session".to_string()),
-            "message": "Previous task resources restored. Timer reset for a fresh session.",
+            "restored": false,
+            "snapshotAvailable": false,
+            "message": "No previous workspace snapshot found.",
         }))
     })
     .await
-    .map_err(|e| format!("resume previous task failed: {e}"))?
+    .map_err(|e| format!("resume previous task failed: {e}"))??;
+
+    if payload["restored"].as_bool().unwrap_or(false) {
+        let msg = payload["message"]
+            .as_str()
+            .unwrap_or("Previous workspace restored.");
+        notifications::send_os_notification(&app, Some(&state.db), "Workspace Restored", msg);
+    }
+
+    Ok(payload)
 }
 
 /// Get details about the most recently ended focus session.
@@ -986,6 +1250,7 @@ pub async fn save_schedule_bulk(
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
+        require_unlocked_or_password(&conn, None, "Replacing today's schedule")?;
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         conn.execute("BEGIN TRANSACTION", [])
             .map_err(|e| format!("begin transaction: {e}"))?;
@@ -1039,44 +1304,18 @@ pub async fn save_manual_assessment(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            if in_scheduled_focus_block(&conn) && guardian::find_active_schedule_id(&conn) == Some(schedule_id) {
+                return Err("LOCKED_DURING_FOCUS: Active focus block allowlist cannot be expanded while running.".to_string());
+            }
+        }
         db::save_schedule_permitted_apps(&pool, schedule_id, &apps)?;
         db::save_schedule_permitted_urls(&pool, schedule_id, &urls)?;
 
         // ── Sync whitelist into assigned_resources so Dashboard "Recommended Resources" card populates ──
         let conn = pool.get().map_err(|e| e.to_string())?;
-        conn.execute(
-            "DELETE FROM assigned_resources WHERE schedule_id = ?1",
-            [schedule_id],
-        )
-        .map_err(|e| format!("clear assigned resources: {e}"))?;
-
-        for app_exe in &apps {
-            let trimmed = app_exe.trim();
-            if trimmed.is_empty() { continue; }
-            // Try to get the install path from installed_apps for nicer labels
-            let resource_val: String = conn
-                .query_row(
-                    "SELECT COALESCE(install_path, exe_name) FROM installed_apps WHERE LOWER(exe_name) = LOWER(?1) LIMIT 1",
-                    [trimmed],
-                    |row| row.get(0),
-                )
-                .unwrap_or_else(|_| trimmed.to_string());
-            conn.execute(
-                "INSERT INTO assigned_resources (schedule_id, resource_type, resource_value) VALUES (?1, 'app', ?2)",
-                rusqlite::params![schedule_id, resource_val],
-            )
-            .map_err(|e| format!("insert assigned app resource: {e}"))?;
-        }
-
-        for url in &urls {
-            let trimmed = url.trim();
-            if trimmed.is_empty() { continue; }
-            conn.execute(
-                "INSERT INTO assigned_resources (schedule_id, resource_type, resource_value) VALUES (?1, 'website', ?2)",
-                rusqlite::params![schedule_id, trimmed],
-            )
-            .map_err(|e| format!("insert assigned url resource: {e}"))?;
-        }
+        scheduler::sync_assigned_resources_from_allowlist(&conn, schedule_id, &apps, &urls)?;
 
         Ok(())
     })
@@ -1110,6 +1349,7 @@ pub async fn trigger_enforcement_test(
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = pool.get().map_err(|e| e.to_string())?;
+        require_unlocked_or_password(&conn, None, "Starting enforcement test override")?;
 
         // 1. Create a temporary "Enforcement Test" schedule block for RIGHT NOW
         let now = chrono::Local::now();
@@ -1138,10 +1378,35 @@ pub async fn trigger_enforcement_test(
         // 4. Force-emit a guardian heartbeat so the watchdog stays happy
         guardian::touch_guardian_heartbeat();
 
-        // 5. Spawn notepad.exe as the test "distraction"
-        let child = std::process::Command::new("notepad.exe")
-            .spawn()
-            .map_err(|e| format!("failed to spawn notepad.exe: {e}"))?;
+        // 5. Spawn a safe platform test "distraction"
+        #[cfg(windows)]
+        let (launched_name, child) = (
+            "notepad.exe",
+            std::process::Command::new("notepad.exe")
+                .spawn()
+                .map_err(|e| format!("failed to spawn notepad.exe: {e}"))?,
+        );
+        #[cfg(not(windows))]
+        let (launched_name, child) = {
+            let candidates = [
+                "gnome-text-editor",
+                "gedit",
+                "kwrite",
+                "kate",
+                "mousepad",
+                "xclock",
+            ];
+            let mut spawned = None;
+            for bin in candidates {
+                if let Ok(c) = std::process::Command::new(bin).spawn() {
+                    spawned = Some((bin, c));
+                    break;
+                }
+            }
+            spawned.ok_or_else(|| {
+                "No safe Linux test editor found (tried gnome-text-editor, gedit, kwrite, kate, mousepad, xclock). Launch any distraction app manually to verify Guardian termination.".to_string()
+            })?
+        };
         let pid = child.id();
 
         // 6. Emit a confirmation event
@@ -1151,7 +1416,7 @@ pub async fn trigger_enforcement_test(
                 "schedule_id": schedule_id,
                 "test_pid": pid,
                 "message": format!(
-                    "Enforcement test live — notepad.exe (PID {pid}) will be detected within ~5s, warned for 15s, then terminated."
+                    "Enforcement test live — {launched_name} (PID {pid}) will be detected within ~5s, warned for 15s, then terminated."
                 ),
             }),
         );
@@ -1160,7 +1425,7 @@ pub async fn trigger_enforcement_test(
             "success": true,
             "scheduleId": schedule_id,
             "testPid": pid,
-            "message": format!("Enforcement test triggered. Notepad.exe spawned (PID {pid}). Guardian will detect it within ~5s, show a 15s warning overlay, then terminate the process. Focus score will be docked accordingly."),
+            "message": format!("Enforcement test triggered. {launched_name} spawned (PID {pid}). Guardian will detect it within ~5s, show a 15s warning overlay, then terminate the process. Focus score will be docked accordingly."),
         }))
     })
     .await
@@ -1176,15 +1441,8 @@ pub async fn get_active_processes() -> Result<Vec<String>, String> {
         let mut processes = std::collections::HashSet::new();
         for process in system.processes().values() {
             let name = process.name().to_string_lossy().into_owned();
-            if !name.trim().is_empty() 
-                && !name.eq_ignore_ascii_case("svchost.exe") 
-                && !name.eq_ignore_ascii_case("conhost.exe")
-                && !name.eq_ignore_ascii_case("sdes.exe")
-                && !name.eq_ignore_ascii_case("sdes_v3.exe")
-                && !name.eq_ignore_ascii_case("tauri-app.exe")
-                && !name.eq_ignore_ascii_case("explorer.exe")
-                && !name.eq_ignore_ascii_case("runtimebroker.exe")
-            {
+            let key = crate::process_policy::process_key(&name);
+            if !name.trim().is_empty() && !crate::process_policy::is_os_protected(&key) {
                 processes.insert(name);
             }
         }
@@ -1198,16 +1456,37 @@ pub async fn get_active_processes() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 pub async fn cmd_cache_and_restart(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     cache: bool,
+    password: Option<String>,
 ) -> Result<(), String> {
+    {
+        let pool_check = state.db.clone();
+        let pwd = password.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let conn = pool_check.get().map_err(|e| e.to_string())?;
+            require_unlocked_or_password(&conn, pwd.as_deref(), "Restarting computer")
+        })
+        .await
+        .map_err(|e| format!("restart lock check failed: {e}"))??;
+    }
     if cache {
         let pool = state.db.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::workspace::capture_workspace(&pool))
-            .await
-            .map_err(|e| format!("capture workspace task failed: {e}"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = crate::workspace::capture_workspace_if_meaningful(&pool)?;
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|e| format!("capture workspace task failed: {e}"))??;
+        notifications::send_os_notification(
+            &app,
+            Some(&state.db),
+            "Workspace Saved Before Restart",
+            "Your running apps and browser tabs were saved for automatic resume.",
+        );
     }
-    
+
     // Reboot the PC
     #[cfg(windows)]
     {
@@ -1216,53 +1495,125 @@ pub async fn cmd_cache_and_restart(
             .spawn()
             .map_err(|e| format!("failed to execute shutdown command: {e}"))?;
     }
-    
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("systemctl")
+            .arg("reboot")
+            .spawn()
+            .or_else(|_| std::process::Command::new("loginctl").arg("reboot").spawn());
+        status.map_err(|e| format!("failed to trigger Linux system reboot (systemctl/loginctl): {e}"))?;
+    }
+
     Ok(())
 }
-/// Launch a resource: open a URL in the default browser or spawn an application executable.
+
+/// Launch a single resource securely: opens validated http/https URLs or approved applications/folders.
 #[tauri::command]
 pub async fn launch_resource(
+    state: State<'_, AppState>,
     resource_type: String,
     resource_value: String,
 ) -> Result<(), String> {
-    let rtype = resource_type.to_lowercase();
-    let val = resource_value.trim().to_string();
-    if val.is_empty() {
-        return Err("resource_value is empty".to_string());
-    }
-
+    let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if rtype == "website" || val.starts_with("http://") || val.starts_with("https://") {
-            // Ensure the value is a proper URL
-            let url = if val.starts_with("http") {
-                val.clone()
-            } else {
-                format!("https://{}", val)
-            };
-            #[cfg(windows)]
-            {
-                std::process::Command::new("cmd")
-                    .args(["/c", "start", "", &url])
-                    .spawn()
-                    .map_err(|e| format!("failed to open URL: {e}"))?;
-            }
-            #[cfg(not(windows))]
-            {
-                std::process::Command::new("xdg-open")
-                    .arg(&url)
-                    .spawn()
-                    .map_err(|e| format!("failed to open URL: {e}"))?;
-            }
-        } else {
-            // Treat as an executable path or name
-            std::process::Command::new(&val)
-                .spawn()
-                .map_err(|e| format!("failed to launch '{}': {e}", val))?;
-        }
-        Ok(())
+        launcher::launch_resource_item(Some(&pool), &resource_type, &resource_value)
     })
     .await
     .map_err(|e| format!("launch resource task failed: {e}"))?
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceLaunchInput {
+    pub resource_type: String,
+    pub resource_value: String,
+}
+
+/// Batch-launch all recommended / scheduled resources (apps, folders, URLs, videos) in parallel.
+#[tauri::command]
+pub async fn launch_resources_batch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    items: Option<Vec<ResourceLaunchInput>>,
+    schedule_id: Option<i64>,
+) -> Result<launcher::BatchLaunchReport, String> {
+    let pool = state.db.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || -> Result<launcher::BatchLaunchReport, String> {
+        let targets = if let Some(list) = items {
+            if !list.is_empty() {
+                list.into_iter()
+                    .map(|i| (i.resource_type, i.resource_value))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+
+        let resolved_targets = if !targets.is_empty() {
+            targets
+        } else {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            let sid = match schedule_id {
+                Some(id) => Some(id),
+                None => guardian::find_active_schedule_id(&conn).or_else(|| {
+                    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                    let now_hhmm = chrono::Local::now().format("%H:%M").to_string();
+                    conn.query_row(
+                        "SELECT id FROM schedules WHERE date_stamp = ?1 AND status != 'break' AND start_time >= ?2 ORDER BY start_time ASC LIMIT 1",
+                        rusqlite::params![today, now_hhmm],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .ok()
+                }),
+            };
+            match sid {
+                Some(id) => scheduler::collect_block_launch_targets(&conn, id)?,
+                None => Vec::new(),
+            }
+        };
+
+        if resolved_targets.is_empty() {
+            return Err("No scheduled or recommended resources available to launch.".to_string());
+        }
+
+        Ok(launcher::launch_resources_batch(Some(&pool), resolved_targets, true))
+    })
+    .await
+    .map_err(|e| format!("batch launch task failed: {e}"))??;
+
+    if report.launched > 0 {
+        notifications::send_os_notification(
+            &app,
+            Some(&state.db),
+            "Resources Launched",
+            &format!("Launched {} scheduled resource(s).", report.launched),
+        );
+    }
+
+    Ok(report)
+}
+
+/// Immediately sends an external OS notification to test the laptop's Notification Panel.
+#[tauri::command]
+pub async fn send_test_os_notification(
+    app: tauri::AppHandle,
+    title: Option<String>,
+    body: Option<String>,
+) -> Result<(), String> {
+    let t = title
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "SDES V3 Notification Active".to_string());
+    let b = body
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "External Windows Notification Panel alerts are working cleanly.".to_string());
+
+    tauri::async_runtime::spawn_blocking(move || notifications::send_os_notification_now(&app, &t, &b))
+        .await
+        .map_err(|e| format!("test notification failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1281,16 +1632,136 @@ pub fn check_extension_active() -> bool {
     now.saturating_sub(last) < 8
 }
 
+fn is_virtual_interface_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.contains("vethernet")
+        || n.contains("wsl")
+        || n.contains("hyper-v")
+        || n.contains("docker")
+        || n.contains("vbox")
+        || n.contains("virtual")
+        || n.contains("vmware")
+        || n.starts_with("virbr")
+        || n.starts_with("br-")
+        || n.starts_with("veth")
+        || n.starts_with("tun")
+        || n.starts_with("tap")
+        || n.contains("tailscale")
+        || n.contains("zerotier")
+        || n.contains("loopback")
+        || n == "lo"
+}
+
+fn score_lan_ipv4(iface: &str, ip: std::net::Ipv4Addr) -> i32 {
+    if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+        return -100;
+    }
+    let oct = ip.octets();
+    let mut score = if oct[0] == 192 && oct[1] == 168 {
+        100
+    } else if oct[0] == 10 {
+        80
+    } else if oct[0] == 172 && (16..=31).contains(&oct[1]) {
+        40
+    } else {
+        10
+    };
+    let lower = iface.to_ascii_lowercase();
+    if lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("wlan") || lower.starts_with("wl") {
+        score += 30;
+    } else if lower.contains("ethernet") || lower.starts_with("eth") || lower.starts_with("enp") || lower.starts_with("eno") {
+        score += 20;
+    }
+    if is_virtual_interface_name(&lower) {
+        score -= 90;
+    }
+    score
+}
+
+/// Discovers the best LAN IPv4 address (preferring Wi-Fi/Ethernet over WSL/Hyper-V/Docker)
+/// along with all reachable candidate LAN IPv4 addresses on Windows and Linux.
+pub fn discover_lan_ips() -> (String, Vec<String>) {
+    let mut scored: Vec<(i32, String)> = Vec::new();
+    if let Ok(ifaces) = local_ip_address::list_afinet_netifas() {
+        for (name, ip) in ifaces {
+            if let std::net::IpAddr::V4(v4) = ip {
+                let s = score_lan_ipv4(&name, v4);
+                if s > -50 {
+                    let ip_str = v4.to_string();
+                    if !scored.iter().any(|(_, existing)| existing == &ip_str) {
+                        scored.push((s, ip_str));
+                    }
+                }
+            }
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut candidates: Vec<String> = scored.into_iter().map(|(_, ip)| ip).collect();
+
+    if let Ok(primary) = local_ip_address::local_ip() {
+        if let std::net::IpAddr::V4(v4) = primary {
+            let s = v4.to_string();
+            if !v4.is_loopback() && !candidates.contains(&s) {
+                candidates.push(s);
+            }
+        }
+    }
+
+    let best = candidates
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    (best, candidates)
+}
+
 #[tauri::command]
 pub fn is_mobile_connected() -> bool {
     crate::web_enforcer::is_mobile_connected()
 }
 
 #[tauri::command]
+pub fn get_mobile_connection_status() -> serde_json::Value {
+    crate::web_enforcer::mobile_connection_status()
+}
+
+#[tauri::command]
 pub fn get_local_ip() -> Result<String, String> {
-    local_ip_address::local_ip()
-        .map(|ip| ip.to_string())
-        .map_err(|e| e.to_string())
+    let (best, _) = discover_lan_ips();
+    Ok(best)
+}
+
+#[tauri::command]
+pub async fn get_mobile_pairing_info(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let pool = state.db.clone();
+    let (local_ip, candidate_ips) = discover_lan_ips();
+    let token = tauri::async_runtime::spawn_blocking(move || db::get_or_create_mobile_sync_token(&pool))
+        .await
+        .map_err(|e| format!("pairing token task failed: {e}"))??;
+    let desktop_name = crate::web_enforcer::desktop_device_name();
+    let pairing_uri = format!("sdes://pair?host={local_ip}&port=4721&token={token}");
+    Ok(serde_json::json!({
+        "localIp": local_ip,
+        "candidateIps": candidate_ips,
+        "port": 4721,
+        "token": token,
+        "desktopName": desktop_name,
+        "pairingUri": pairing_uri,
+    }))
+}
+
+#[tauri::command]
+pub async fn import_ai_schedule_plan(
+    state: State<'_, AppState>,
+    blocks: Vec<scheduler::AiBridgeScheduleBlock>,
+    replace_today: Option<bool>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let pool = state.db.clone();
+    let replace = replace_today.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        scheduler::import_ai_schedule_plan(&pool, blocks, replace)
+    })
+    .await
+    .map_err(|e| format!("import AI schedule task failed: {e}"))?
 }
 
 /* ═══════════ SCHEDULE: HISTORY / TEMPLATES / ALLOWLISTS ═══════════ */
@@ -1323,8 +1794,16 @@ pub async fn set_block_allowlist(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            if in_scheduled_focus_block(&conn) && guardian::find_active_schedule_id(&conn) == Some(schedule_id) {
+                return Err("LOCKED_DURING_FOCUS: Active focus block allowlist cannot be modified while running.".to_string());
+            }
+        }
         db::save_schedule_permitted_apps(&pool, schedule_id, &apps)?;
         db::save_schedule_permitted_urls(&pool, schedule_id, &urls)?;
+        let conn = pool.get().map_err(|e| e.to_string())?;
+        scheduler::sync_assigned_resources_from_allowlist(&conn, schedule_id, &apps, &urls)?;
         Ok(())
     })
     .await
@@ -1339,14 +1818,21 @@ pub async fn apply_template_to_block(
 ) -> Result<(), String> {
     let pool = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        {
+            let conn = pool.get().map_err(|e| e.to_string())?;
+            if in_scheduled_focus_block(&conn) && guardian::find_active_schedule_id(&conn) == Some(schedule_id) {
+                return Err("LOCKED_DURING_FOCUS: Active focus block template cannot be changed while running.".to_string());
+            }
+        }
         let tpl = crate::templates::get_template(&template_id)?;
-        // Record the template on the block + seed its allowlists (enforcement reads these LIVE)
+        // Record the template on the block + seed its allowlists (enforcement & Recommended Resources read these LIVE)
         let conn = pool.get().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE schedules SET template_id = ?1 WHERE id = ?2",
             rusqlite::params![template_id, schedule_id],
         )
         .map_err(|e| format!("tag block with template: {e}"))?;
+        scheduler::sync_assigned_resources_from_allowlist(&conn, schedule_id, &tpl.apps, &tpl.websites)?;
         drop(conn);
         db::save_schedule_permitted_apps(&pool, schedule_id, &tpl.apps)?;
         db::save_schedule_permitted_urls(&pool, schedule_id, &tpl.websites)?;
@@ -1356,20 +1842,61 @@ pub async fn apply_template_to_block(
     .map_err(|e| format!("apply template task failed: {e}"))?
 }
 
-/* ═══════════ FILE SCANNER ═══════════ */
+/* ═══════════ FILE SCANNER & ONBOARDING HELPERS ═══════════ */
+
+#[tauri::command]
+pub async fn list_scan_roots() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(crate::file_scanner::list_scan_roots)
+        .await
+        .map_err(|e| format!("list scan roots failed: {e}"))
+}
 
 #[tauri::command]
 pub async fn start_file_scan(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
     roots: Option<Vec<String>>,
+    all_drives: Option<bool>,
+    include_dev: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let pool = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::file_scanner::run_scan(&pool, app_handle, roots.unwrap_or_default())
+    let app_for_scan = app_handle.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        crate::file_scanner::run_scan(
+            &pool,
+            app_for_scan,
+            roots.unwrap_or_default(),
+            all_drives.unwrap_or(true),
+            include_dev.unwrap_or(true),
+        )
     })
     .await
-    .map_err(|e| format!("file scan task failed: {e}"))?
+    .map_err(|e| format!("file scan task failed: {e}"))??;
+
+    let total_files = report["totalFiles"].as_u64().unwrap_or(0);
+    notifications::send_os_notification(
+        &app_handle,
+        Some(&state.db),
+        "Laptop File Scan Complete",
+        &format!("Indexed {total_files} file(s) across selected drives."),
+    );
+
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn search_scanned_files(
+    state: State<'_, AppState>,
+    query: String,
+    category: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<crate::file_scanner::FileEntryLite>, String> {
+    let pool = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_scanner::search_scanned_files(&pool, &query, category.as_deref(), limit.unwrap_or(80))
+    })
+    .await
+    .map_err(|e| format!("search scanned files task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1386,4 +1913,36 @@ pub async fn get_latest_file_scan_report(
 pub async fn cancel_file_scan() -> Result<(), String> {
     crate::file_scanner::cancel_file_scan();
     Ok(())
+}
+
+/// Reveals/opens the bundled `sdes-browser-extension` folder in the OS file manager for unpacked install.
+#[tauri::command]
+pub async fn open_extension_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let resource_dir = app.path().resource_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut candidates = Vec::new();
+        if let Some(res) = resource_dir {
+            candidates.push(res.join("sdes-browser-extension"));
+            candidates.push(res.join("_up_").join("sdes-browser-extension"));
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.join("sdes-browser-extension"));
+            candidates.push(cwd.join("..").join("sdes-browser-extension"));
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            for anc in exe.ancestors().take(6) {
+                candidates.push(anc.join("sdes-browser-extension"));
+            }
+        }
+        for path in candidates {
+            if path.is_dir() && path.join("manifest.json").is_file() {
+                let s = path.to_string_lossy().to_string();
+                launcher::launch_folder_safe(&s)?;
+                return Ok(s);
+            }
+        }
+        Err("sdes-browser-extension folder was not found next to the application executable.".to_string())
+    })
+    .await
+    .map_err(|e| format!("open extension folder task failed: {e}"))?
 }

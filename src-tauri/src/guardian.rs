@@ -4,11 +4,12 @@ use rusqlite::Connection;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sysinfo::{ProcessesToUpdate, System};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use crate::process_policy;
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
@@ -18,92 +19,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, EnumChildWindows,
 };
 
-#[cfg(target_os = "macos")]
-use std::ffi::c_void;
-
-#[cfg(target_os = "macos")]
-use std::os::raw::c_ulong;
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    fn CGWindowListCopyWindowInfo(
-        options: u32,
-        place: u64,
-    ) -> *mut c_void;
-}
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    fn CFDictionaryGetValue(
-        dictionary: *const c_void,
-        key: *const c_void,
-    ) -> *const c_void;
-}
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    fn CFStringGetCString(
-        string: *const c_void,
-        buffer: *mut u8,
-        buffer_size: usize,
-        encoding: u32,
-    ) -> bool;
-}
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    fn CFRelease(_: *const c_void);
-}
-
-#[cfg(target_os = "macos")]
-const kCGWindowListOptionOnScreenOnly: u32 = 1 << 0;
-
-#[cfg(target_os = "macos")]
-const kCGWindowListOptionDefault: u32 = 0;
-
-#[cfg(target_os = "macos")]
-const kCGNullWindowID: u64 = 0;
-
-
-
-#[cfg(target_os = "linux")]
-fn proc_based_pids(pids: &mut HashSet<u32>) -> () {
-    // Read /proc directory to find PIDs
-    if let Ok(entries) = std::fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name_str = match name.to_str() {
-                Some(s) => s,
-                None => continue,
-            };
-
-            // Skip non-numeric directories
-            if !name_str.parse::<u64>().is_ok() {
-                continue;
-            }
-
-            let pid = name_str.parse::<u32>().unwrap_or(0);
-            if pid == 0 || pid <= 4 {
-                continue;
-            }
-
-            // Check /proc/[pid]/cmdline for the process name
-            let cmdline_path = format!("/proc/{}/cmdline", name_str);
-            if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
-                // Check if process has an X11 display (indicator of visible window)
-                let has_display = cmdline.contains("DISPLAY=") || 
-                    std::env::var("DISPLAY").is_ok();
-                
-                if has_display {
-                    pids.insert(pid);
-                }
-            }
-        }
-    }
-}
+// Linux / macOS: SDES only acts on apps it discovered in the app scan (.desktop files,
+// /Applications bundles) plus browsers and tamper tools. It never guesses from
+// "has a window", which previously closed the desktop shell and display server.
 
 const GUARDIAN_TICK_SECS: u64 = 5;
-const SCHEDULE_SYNC_TICKS: u64 = 12; // 12 × 5s = 60s
+const SCHEDULE_SYNC_TICKS: u64 = 1; // Check every 5s tick so blocks start/end cleanly on time
+static LAST_AUTO_LAUNCHED_SCHEDULE_ID: AtomicI64 = AtomicI64::new(0);
 const DEFAULT_GRACE_PERIOD_SECS: u64 = 15;
 const VIOLATION_SCORE_DELTA: i32 = 0;
 const BLOCK_COMPLETION_BONUS: i32 = 5;
@@ -159,6 +81,8 @@ impl EnforcementSettings {
 }
 
 /// Hardcoded, unbreakable system infrastructure — always permitted during enforcement.
+/// Original Windows list, kept for reference. Live rules: `process_policy.rs`.
+#[allow(dead_code)]
 const SYSTEM_INFRASTRUCTURE_WHITELIST: &[&str] = &[
     "sdes.exe",
     "sdes_v3.exe",
@@ -219,40 +143,27 @@ static GUARDIAN_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SYSTEM_MONITOR: OnceLock<Mutex<System>> = OnceLock::new();
 
 
-pub fn friendly_process_name(process_name: &str) -> &str {
-    match process_name {
-        "chrome.exe" => "Google Chrome",
-        "msedge.exe" => "Microsoft Edge",
-        "brave.exe" => "Brave Browser",
-        "firefox.exe" => "Mozilla Firefox",
-        "opera.exe" => "Opera Browser",
-        "vivaldi.exe" => "Vivaldi Browser",
-        "code.exe" => "VS Code",
-        "idea64.exe" => "IntelliJ IDEA",
-        "devenv.exe" => "Visual Studio",
-        _ => process_name,
-    }
+pub fn friendly_process_name(process_name: &str) -> String {
+    let key = process_policy::process_key(process_name);
+    let friendly = process_policy::display_name_for(&key);
+    if friendly == key { process_name.to_string() } else { friendly.to_string() }
 }
 
 fn is_browser(process_name: &str) -> bool {
-    let lower = process_name.to_lowercase();
-    matches!(
-        lower.as_str(),
-        "chrome.exe"
-            | "msedge.exe"
-            | "brave.exe"
-            | "firefox.exe"
-            | "opera.exe"
-            | "vivaldi.exe"
-    )
+    process_policy::is_browser(&process_policy::process_key(process_name))
 }
 
+/// The extension counts only if it pinged in the last 8s, is switched on, AND has
+/// "Allow in Incognito" enabled — otherwise an incognito window has no URL checks.
 fn check_browser_extension() -> bool {
     let last = crate::web_enforcer::LAST_EXTENSION_PING.load(Ordering::SeqCst);
     if last == 0 {
         return false;
     }
     if !crate::web_enforcer::EXTENSION_ACTIVE.load(Ordering::SeqCst) {
+        return false;
+    }
+    if !crate::web_enforcer::INCOGNITO_ALLOWED.load(Ordering::SeqCst) {
         return false;
     }
     let now = std::time::SystemTime::now()
@@ -502,7 +413,52 @@ fn schedule_tick_maintenance(app: &AppHandle, pool: &DbPool) -> Result<(), Strin
     Ok(())
 }
 
-/// Every minute: auto start/stop focus sessions based on the live schedule.
+pub fn maybe_auto_launch_schedule_resources(
+    app: &AppHandle,
+    pool: &DbPool,
+    schedule_id: i64,
+    task_name: &str,
+) -> usize {
+    if !db::read_setting_flag(pool, "auto_launch_resources", true) {
+        return 0;
+    }
+    let prev = LAST_AUTO_LAUNCHED_SCHEDULE_ID.swap(schedule_id, Ordering::SeqCst);
+    if prev == schedule_id {
+        return 0;
+    }
+
+    let targets = match pool
+        .get()
+        .map_err(|e| e.to_string())
+        .and_then(|conn| crate::scheduler::collect_block_launch_targets(&conn, schedule_id))
+    {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("[SDES Guardian] collect auto-launch targets failed: {err}");
+            return 0;
+        }
+    };
+
+    if targets.is_empty() {
+        return 0;
+    }
+
+    let report = crate::launcher::launch_resources_batch(Some(pool), targets, true);
+    if report.launched > 0 {
+        let _ = app.emit(
+            "resources-auto-launched",
+            json!({
+                "scheduleId": schedule_id,
+                "taskName": task_name,
+                "launched": report.launched,
+                "labels": report.launched_labels,
+            }),
+        );
+    }
+    report.launched
+}
+
+/// Every guardian tick: auto start/stop focus sessions based on the live schedule.
 fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
     let session = read_session(&conn)?;
@@ -511,33 +467,78 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     match active_block {
         Some(schedule_id) if !session.is_active => {
             let updated = start_session(&conn, Some(schedule_id))?;
+            drop(conn);
+            let title_name = updated
+                .task_name
+                .clone()
+                .unwrap_or_else(|| "Focus Session".to_string());
+            let launched = maybe_auto_launch_schedule_resources(app, pool, schedule_id, &title_name);
+            let msg = if launched > 0 {
+                format!("{title_name} started — launched {launched} resource(s).")
+            } else {
+                format!("{title_name} started — enforcement active.")
+            };
             let _ = app.emit(
                 "focus-session-started",
                 json!({
                     "schedule_id": schedule_id,
-                    "task_name": updated.task_name,
-                    "message": "Focus block started — enforcement active.",
+                    "task_name": title_name,
+                    "message": msg,
                 }),
+            );
+            crate::notifications::send_os_notification(
+                app,
+                Some(pool),
+                "Focus Block Started",
+                &msg,
             );
         }
         Some(schedule_id) if session.schedule_id != Some(schedule_id) => {
             let updated = start_session(&conn, Some(schedule_id))?;
+            drop(conn);
+            let title_name = updated
+                .task_name
+                .clone()
+                .unwrap_or_else(|| "Focus Session".to_string());
+            let launched = maybe_auto_launch_schedule_resources(app, pool, schedule_id, &title_name);
+            let msg = if launched > 0 {
+                format!("Switched to {title_name} — launched {launched} resource(s).")
+            } else {
+                format!("Switched to {title_name} — enforcement active.")
+            };
             let _ = app.emit(
                 "focus-session-started",
                 json!({
                     "schedule_id": schedule_id,
-                    "task_name": updated.task_name,
-                    "message": "Switched to current focus block.",
+                    "task_name": title_name,
+                    "message": msg,
                 }),
+            );
+            crate::notifications::send_os_notification(
+                app,
+                Some(pool),
+                "Focus Block Switched",
+                &msg,
             );
         }
         None if session.is_active => {
-            award_block_completion_if_clean(&conn, &session)?;
+            let ended_name = session
+                .task_name
+                .clone()
+                .unwrap_or_else(|| "Focus Block".to_string());
+            let new_score = award_block_completion_if_clean(&conn, &session)?;
             stop_session(&conn)?;
+            LAST_AUTO_LAUNCHED_SCHEDULE_ID.store(0, Ordering::SeqCst);
             clear_pending_grace();
             let _ = app.emit(
                 "focus-session-stopped",
                 json!({ "message": "No active schedule — SDES sleeping, enforcement paused." }),
+            );
+            crate::notifications::send_os_notification(
+                app,
+                Some(pool),
+                "Focus Block Completed",
+                &format!("'{ended_name}' finished cleanly. Focus Score: {new_score}."),
             );
         }
         _ => {}
@@ -546,7 +547,7 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     Ok(())
 }
 
-fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionState) -> Result<(), String> {
+fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionState) -> Result<i32, String> {
     let schedule_id = session.schedule_id.unwrap_or(0);
     let task_name = session.task_name.as_deref().unwrap_or("Focus Block");
     if schedule_id > 0 {
@@ -558,8 +559,9 @@ fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionStat
         eprintln!(
             "[SDES Guardian] Block '{task_name}' completed cleanly — +{BLOCK_COMPLETION_BONUS} (score: {new_score})"
         );
+        return Ok(new_score);
     }
-    Ok(())
+    db::read_focus_score_from_conn(conn)
 }
 
 pub fn start_session(conn: &Connection, schedule_id: Option<i64>) -> Result<FocusSessionState, String> {
@@ -615,8 +617,8 @@ pub fn read_session_public(conn: &Connection) -> Result<FocusSessionState, Strin
     .map_err(|e| format!("read focus session: {e}"))
 }
 
+#[cfg(windows)]
 fn get_visible_window_pids() -> HashSet<u32> {
-    #[cfg(windows)]
     {
         // Existing Windows implementation (unchanged from previous)
         struct WindowCollector {
@@ -709,119 +711,55 @@ fn get_visible_window_pids() -> HashSet<u32> {
         collector.pids
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        let mut pids = HashSet::new();
-        
-        // Call CGWindowListCopyWindowInfo to get all on-screen windows
-        let options = kCGWindowListOptionOnScreenOnly;
-        let windows: *mut c_void = unsafe {
-            CGWindowListCopyWindowInfo(options, kCGNullWindowID)
-        };
-        
-        if !windows.is_null() {
-            // The result is a CFArray of CFDictionary entries
-            let count = unsafe { objc_msg_send::<id>(windows, "count") };
-            
-            for i in 0..count {
-                let window_dict: *mut c_void = unsafe {
-                    objc_msg_send::<id>(windows, "objectAtIndex:", i)
-                };
-                
-                if window_dict.is_null() {
-                    continue;
-                }
-                
-                // Get the owner PID from the dictionary
-                let pid: u32 = unsafe {
-                    let key = "kCGWindowOwnerPID\0" as *const u8 as *const c_void;
-                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
-                    if !value.is_null() {
-                        // The value is an NSNumber, extract the integer value
-                        let number: id = unsafe { *(value as *const id) };
-                        let pid_val: i64 = unsafe { objc_msg_send(number, "integerValue") };
-                        pid_val as u32
-                    } else {
-                        0
-                    }
-                };
-                
-                if pid > 0 && pid < 65536 {
-                    pids.insert(pid);
-                }
-            }
-        }
-        
-        // Release the CGWindowList copy
-        unsafe { CFRelease(windows) };
-        
-        pids
-    }
+}
 
-    #[cfg(target_os = "linux")]
+/// Linux / macOS: process keys of apps found by the app scanner.
+#[cfg(not(windows))]
+fn known_app_keys(conn: &Connection) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT exe_name FROM installed_apps") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for exe in rows.flatten() {
+                keys.insert(process_policy::process_key(&exe));
+            }
+        }
+    }
+    keys
+}
+
+/// SDES's own helper processes (WebView2 / WebKit renderers) must never be closed.
+fn own_descendants(system: &System, own_pid: u32) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    for (pid, proc_) in system.processes() {
+        let mut cur = proc_.parent();
+        let mut hops = 0;
+        while let Some(parent) = cur {
+            if parent.as_u32() == own_pid {
+                out.insert(pid.as_u32());
+                break;
+            }
+            hops += 1;
+            if hops > 16 { break; }
+            cur = system.process(parent).and_then(|p| p.parent());
+        }
+    }
+    out
+}
+
+/// Best name for a process: full executable name when available (Linux truncates
+/// `name()` to 15 characters), otherwise the reported name.
+fn process_display_raw(process: &sysinfo::Process) -> String {
+    #[cfg(not(windows))]
     {
-        // Linux: try xlsclients first, fall back to /proc scanning
-        let mut pids = HashSet::new();
-        
-        let output = std::process::Command::new("xlsclients")
-            .args(["-tree"])
-            .output();
-        
-        match &output {
-            Ok(output) => {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                if stdout.trim().is_empty() {
-                    eprintln!("[SDES Guardian] xlsclients returned empty (likely Wayland). Falling back to /proc.");
-                    proc_based_pids(&mut pids);
-                } else {
-                    for line in stdout.lines() {
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.len() >= 2 {
-                        if let Some(pid_str) = parts.get(1) {
-                            if let Ok(pid) = pid_str.parse::<u32>() {
-                                if pid > 4 {
-                                    pids.insert(pid);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            }
-            Err(e) => {
-                eprintln!("[SDES Guardian] xlsclients failed: {}. Falling back to /proc.", e);
-                // xlsclients not available, use /proc-based approach
-                if let Ok(entries) = std::fs::read_dir("/proc") {
-                    for entry in entries.flatten() {
-                        let name = entry.file_name();
-                        let name_str = match name.to_str() {
-                            Some(s) => s,
-                            None => continue,
-                        };
-                        
-                        if !name_str.parse::<u64>().is_ok() {
-                            continue;
-                        }
-                        
-                        let pid = name_str.parse::<u32>().unwrap_or(0);
-                        if pid == 0 || pid <= 4 {
-                            continue;
-                        }
-                        
-                        // Check /proc/[pid]/cmdline for DISPLAY env var indicator
-                        let cmdline_path = format!("/proc/{}/cmdline", name_str);
-                        if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
-                            // A process with DISPLAY set likely has a visible window
-                            if cmdline.contains("DISPLAY") || std::env::var("DISPLAY").is_ok() {
-                                pids.insert(pid);
-                            }
-                        }
-                    }
+        if let Some(exe) = process.exe() {
+            if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
+                if !name.is_empty() {
+                    return name.to_string();
                 }
             }
         }
-        pids
     }
+    process.name().to_string_lossy().to_string()
 }
 
 fn get_app_display_info(conn: &Connection, exe_name: &str) -> (String, Option<String>) {
@@ -880,7 +818,10 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
 
     let db_permitted = build_database_permitted_set(&conn, schedule_id)?;
     let own_pid = sysinfo::get_current_pid().map_err(|e| e.to_string())?.as_u32();
+    #[cfg(windows)]
     let visible_pids = get_visible_window_pids();
+    #[cfg(not(windows))]
+    let known_apps = known_app_keys(&conn);
 
     let was_empty = {
         if let Ok(map) = pending_grace_map().lock() {
@@ -892,46 +833,65 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
 
     let mut system_guard = get_system_monitor().lock().map_err(|e| format!("lock system monitor: {e}"))?;
     system_guard.refresh_processes(ProcessesToUpdate::All, true);
+    let own_children = own_descendants(&system_guard, own_pid);
 
     let mut seen_pids = HashSet::new();
 
     for (pid, process) in system_guard.processes() {
         let pid_u32 = pid.as_u32();
-        if pid_u32 == own_pid || pid_u32 <= 4 {
+        if pid_u32 == own_pid || pid_u32 <= 4 || own_children.contains(&pid_u32) {
             continue;
         }
 
-        let process_name = normalize_exe_name(&process.name().to_string_lossy());
+        let process_name = normalize_exe_name(&process_display_raw(process));
         if process_name.is_empty() {
             continue;
         }
+        let key = process_policy::process_key(&process_name);
 
         seen_pids.insert(pid_u32);
 
-        let mut is_permitted = is_system_infrastructure_process(&process_name)
-            || is_database_permitted_process(&process_name, &db_permitted);
-
-        if is_browser(&process_name) {
-            // If the browser is explicitly in the permitted DB set, always allow it
-            if is_database_permitted_process(&process_name, &db_permitted) {
-                is_permitted = true;
-            } else if check_browser_extension() {
-                // Browser not explicitly permitted but extension is active and controlling it
-                is_permitted = true;
-            } else {
-                is_permitted = false;
-            }
-        }
-
-        if is_permitted {
+        let explicitly_permitted = db_permitted.contains(&key);
+        if process_policy::is_os_protected_with_path(&key, process.exe()) || explicitly_permitted {
             remove_pending_grace(pid_u32);
             continue;
         }
 
-        // Only target processes with visible interactive windows.
-        // Ignore background processes like compiler toolchains.
-        let has_visible_window = visible_pids.contains(&pid_u32);
-        if !has_visible_window {
+        // Task Manager & friends: closed at once (they could end SDES during the grace period).
+        if process_policy::is_tamper_tool(&key) {
+            if settings.block_level != BlockLevel::Light && process.kill() {
+                let _ = db::log_enforcement_violation(&conn, &process_name, VIOLATION_SCORE_DELTA);
+                remove_pending_grace(pid_u32);
+                let _ = app.emit(
+                    "enforcement-violation",
+                    json!({
+                        "process_name": friendly_process_name(&process_name),
+                        "score_delta": VIOLATION_SCORE_DELTA,
+                        "schedule_id": schedule_id,
+                        "task_name": session.task_name,
+                        "reason": "Process tools are locked during a focus block.",
+                    }),
+                );
+                continue;
+            }
+        }
+
+        if is_browser(&process_name) && check_browser_extension() {
+            // Browser is supervised by the connected extension (incognito included).
+            remove_pending_grace(pid_u32);
+            continue;
+        }
+
+        // Only act on real user-facing apps:
+        // Windows → owns a visible titled window; Linux/macOS → app found by the
+        // app scanner, a browser, or a tamper tool. Background tools are never touched.
+        #[cfg(windows)]
+        let is_candidate = visible_pids.contains(&pid_u32) || process_policy::is_tamper_tool(&key);
+        #[cfg(not(windows))]
+        let is_candidate = known_apps.contains(&key)
+            || process_policy::is_browser(&key)
+            || process_policy::is_tamper_tool(&key);
+        if !is_candidate {
             continue;
         }
 
@@ -1042,8 +1002,9 @@ fn handle_violating_process(
                 db::log_enforcement_violation(conn, process_name, VIOLATION_SCORE_DELTA)?;
             remove_pending_grace(pid_u32);
 
+            let friendly = friendly_process_name(process_name);
             let payload = json!({
-                "process_name": friendly_process_name(process_name),
+                "process_name": friendly,
                 "score_delta": VIOLATION_SCORE_DELTA,
                 "focus_score": new_score,
                 "schedule_id": schedule_id,
@@ -1051,6 +1012,13 @@ fn handle_violating_process(
             });
             app.emit("enforcement-violation", payload)
                 .map_err(|e| format!("emit enforcement-violation: {e}"))?;
+            let state_ref = app.try_state::<crate::commands::AppState>();
+            crate::notifications::send_os_notification(
+                app,
+                state_ref.as_ref().map(|s| &s.db),
+                "Distraction Closed",
+                &format!("Closed {friendly} during your focus block."),
+            );
         }
         return Ok(());
     }
@@ -1087,13 +1055,12 @@ fn prune_stale_grace(seen_pids: &HashSet<u32>) {
     }
 }
 
+#[allow(dead_code)]
 fn is_system_infrastructure_process(process_name: &str) -> bool {
-    let process_name_lower = process_name.to_lowercase();
-    SYSTEM_INFRASTRUCTURE_WHITELIST
-        .iter()
-        .any(|&allowed| process_name_lower == normalize_exe_name(allowed).to_lowercase())
+    process_policy::is_os_protected(&process_policy::process_key(process_name))
 }
 
+/// Process keys allowed for this block (global whitelist + block apps + block resources).
 fn build_database_permitted_set(conn: &Connection, schedule_id: i64) -> Result<HashSet<String>, String> {
     let mut permitted = HashSet::new();
 
@@ -1105,7 +1072,7 @@ fn build_database_permitted_set(conn: &Connection, schedule_id: i64) -> Result<H
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(|e| format!("query whitelisted apps: {e}"))?;
     for exe in rows.flatten() {
-        permitted.insert(normalize_exe_name(&exe));
+        permitted.insert(process_policy::process_key(&exe));
     }
 
     // 2. Schedule-specific whitelisted apps
@@ -1116,54 +1083,46 @@ fn build_database_permitted_set(conn: &Connection, schedule_id: i64) -> Result<H
         .query_map([schedule_id], |row| row.get::<_, String>(0))
         .map_err(|e| format!("query schedule permitted apps: {e}"))?;
     for exe in sched_app_rows.flatten() {
-        permitted.insert(normalize_exe_name(&exe));
+        permitted.insert(process_policy::process_key(&exe));
     }
 
-    // 3. App/process resources assigned to this schedule block
+    // 3. App/process resources assigned to this schedule block (paths or names)
     let mut resource_stmt = conn
         .prepare("SELECT resource_value FROM assigned_resources WHERE schedule_id = ?1")
         .map_err(|e| format!("prepare assigned resources: {e}"))?;
     let resources = resource_stmt
         .query_map([schedule_id], |row| row.get::<_, String>(0))
         .map_err(|e| format!("query assigned resources: {e}"))?;
-
     for value in resources.flatten() {
-        if let Some(exe) = exe_from_resource_path(&value) {
-            permitted.insert(normalize_exe_name(&exe));
+        let v = value.trim();
+        if v.starts_with("http://") || v.starts_with("https://") {
+            continue;
         }
-        permitted.insert(normalize_exe_name(&value));
+        permitted.insert(process_policy::process_key(v));
     }
 
     Ok(permitted)
 }
 
+#[allow(dead_code)]
 fn is_database_permitted_process(process_name: &str, permitted: &HashSet<String>) -> bool {
-    permitted.contains(process_name)
+    permitted.contains(&process_policy::process_key(process_name))
 }
 
+/// Name used in logs/UI. Windows keeps the familiar `chrome.exe` form;
+/// Linux/macOS keep the real executable name (no fake `.exe` suffix).
 fn normalize_exe_name(raw: &str) -> String {
     let trimmed = raw.trim().trim_matches('"');
     let file = Path::new(trimmed)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(trimmed);
-    let lower = file.to_ascii_lowercase();
-    if lower.ends_with(".exe") {
-        lower
-    } else if lower.contains('.') {
-        lower
-    } else {
+    let lower = file.to_lowercase();
+    if cfg!(windows) && !lower.contains('.') {
         format!("{lower}.exe")
+    } else {
+        lower
     }
-}
-
-fn exe_from_resource_path(value: &str) -> Option<String> {
-    let trimmed = value.trim().trim_matches('"');
-    let path = Path::new(trimmed);
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
-        .map(|s| s.to_string())
 }
 
 fn recently_logged(conn: &Connection, process_name: &str) -> Result<bool, String> {
@@ -1198,8 +1157,6 @@ fn is_break_block(task_name: &str, status: &str) -> bool {
 static LAST_BREAK_NOTIFIED_MIN: AtomicU64 = AtomicU64::new(0);
 
 pub fn break_reminder_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
-    use chrono::Timelike;
-
     // Throttle to once per minute
     let now_epoch_min = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1256,18 +1213,15 @@ pub fn break_reminder_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String>
         }),
     );
 
-    if db::read_setting_flag(pool, "sound_enabled", true) {
-        use tauri_plugin_notification::NotificationExt;
-        let _ = app
-            .notification()
-            .builder()
-            .title("Time for a break")
-            .body(format!(
-                "{} minutes of focus done — stretch your legs for {} minutes.",
-                elapsed_min, duration_min
-            ))
-            .show();
-    }
+    crate::notifications::send_os_notification(
+        app,
+        Some(pool),
+        "Time for a break",
+        &format!(
+            "{} minutes of focus done — stretch your legs for {} minutes.",
+            elapsed_min, duration_min
+        ),
+    );
 
     Ok(())
 }

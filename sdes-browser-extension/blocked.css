@@ -9,9 +9,9 @@
   --color-text-bright: #f9fafb;
   --color-text-muted: #9ca3af;
   --color-card-bg: rgba(3, 7, 18, 0.85);
-  --font-display: 'Orbitron', sans-serif;
-  --font-body: 'Rajdhani', sans-serif;
-  --font-mono: 'Share Tech Mono', monospace;
+  --font-display: 'Orbitron', 'Segoe UI', 'Noto Sans', system-ui, sans-serif;
+  --font-body: 'Rajdhani', 'Segoe UI', 'Noto Sans', 'Liberation Sans', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', 'JetBrains Mono', 'Consolas', 'DejaVu Sans Mono', monospace;
 }
 
 * {

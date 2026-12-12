@@ -20,16 +20,22 @@ import {
   Minus,
   Square,
   XIcon,
-  Eye,
   Menu,
   BookOpen,
   FolderSearch,
   Smartphone,
+  Headphones,
+  Play,
+  Pause,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
+import FocusMusicView from "./views/FocusMusicView";
+import { useFocusMusic, musicAutoplayEnabled } from "./hooks/useFocusMusic";
+import { focusMusic } from "./lib/focusAudio";
 import { AnimatePresence, motion } from "framer-motion";
-import { Glass, PulseDot, useCountdownTimer, ToggleSwitch } from "./components/shared";
+import { Glass, PulseDot, useCountdownTimer } from "./components/shared";
 import { TelemetryProvider, useTelemetry } from "./context/TelemetryContext";
-import { DemoModeProvider, useDemoMode } from "./context/DemoModeContext";
 import { AnimationProvider, useAnimations } from "./context/AnimationContext";
 import { useAppearance } from "./context/AppearanceContext";
 import DashboardView from "./views/DashboardView";
@@ -49,18 +55,19 @@ import WhatsNewModal from "./components/shared/WhatsNewModal";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
 import { verifyPassword } from "./lib/tauriApi";
-import { inTauriShell, getSystemSettings } from "./lib/tauriApi";
+import { inTauriShell, getSystemSettings, getExtensionStatus, toAppIconSrc, type ExtensionStatus } from "./lib/tauriApi";
 import "./App.css";
 import "./themes/themes.css";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard" },
   { icon: Calendar, label: "Schedule" },
-    { icon: History, label: "Focus History" },
+  { icon: History, label: "Focus History" },
   { icon: BarChart2, label: "Reports" },
   { icon: AppWindow, label: "Applications" },
   { icon: FolderSearch, label: "Files" },
   { icon: Shield, label: "Enforcement" },
+  { icon: Headphones, label: "Focus Music" },
   { icon: Settings, label: "Settings" },
   { icon: BookOpen, label: "Rules" },
 ];
@@ -75,7 +82,24 @@ async function windowMinimize() {
 async function windowToggleMaximize() {
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().toggleMaximize();
+    const win = getCurrentWindow();
+    if (await win.isFullscreen()) {
+      await win.setFullscreen(false);
+    } else {
+      await win.toggleMaximize();
+    }
+  } catch {}
+}
+
+async function windowToggleFullscreen(force?: boolean) {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    const current = await win.isFullscreen();
+    const next = typeof force === "boolean" ? force : !current;
+    if (next !== current) {
+      await win.setFullscreen(next);
+    }
   } catch {}
 }
 
@@ -84,6 +108,31 @@ async function windowClose() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().close();
   } catch {}
+}
+
+function isInteractiveTitlebarTarget(target: HTMLElement): boolean {
+  return Boolean(
+    target.closest("button") ||
+      target.closest("input") ||
+      target.closest("select") ||
+      target.closest("textarea") ||
+      target.closest(".win-caption-button") ||
+      target.closest(".profile-pill-interactive")
+  );
+}
+
+async function handleWindowDrag(e: React.MouseEvent) {
+  if (e.button !== 0 || e.detail >= 2) return;
+  if (isInteractiveTitlebarTarget(e.target as HTMLElement)) return;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().startDragging();
+  } catch {}
+}
+
+async function handleWindowDoubleClick(e: React.MouseEvent) {
+  if (isInteractiveTitlebarTarget(e.target as HTMLElement)) return;
+  await windowToggleMaximize();
 }
 
 async function startResize(e: React.MouseEvent, direction: any) {
@@ -105,9 +154,14 @@ function AppShell() {
   const { prefs } = useAnimations();
   const current = summary?.currentTask;
   const { display: sessionTime } = useCountdownTimer(current?.remainingSeconds ?? 0, !current?.isActive);
-  const breakBlock = summary?.upcomingSchedule.find((s) => s.task.toLowerCase().includes("break"));
+  // Next break that hasn't started yet → count down to its start time.
+  const breakBlock = summary?.upcomingSchedule.find(
+    (s) => s.task.toLowerCase().includes("break") && (s.startsInSeconds ?? 0) > 0,
+  ) ?? summary?.upcomingSchedule.find((s) => s.task.toLowerCase().includes("break"));
   const { display: breakTime } = useCountdownTimer(
-    breakBlock?.remaining ? parseRemaining(breakBlock.remaining) : 0,
+    breakBlock?.startsInSeconds && breakBlock.startsInSeconds > 0
+      ? breakBlock.startsInSeconds
+      : breakBlock?.remaining ? parseRemaining(breakBlock.remaining) : 0,
     !current?.isActive,
   );
   const [activeNav, setActiveNav] = useState("Dashboard");
@@ -116,13 +170,43 @@ function AppShell() {
   const [dateStr, setDateStr] = useState("");
   const [username, setUsername] = useState("");
   const [profilePic, setProfilePic] = useState<string | null>(null);
-  const { isDemoMode, setDemoMode } = useDemoMode();
   const { bgUrl } = useAppearance();
   const [warningDismissed, setWarningDismissed] = useState(false);
-  const [isMaximized, setIsMaximized] = useState(false);
   const [showMobilePairing, setShowMobilePairing] = useState(false);
   const [autoUpdateObj, setAutoUpdateObj] = useState<any>(null);
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
+  const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
+  const music = useFocusMusic();
+
+  // "Start with focus blocks": follow the focus session on/off.
+  const prevFocusRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = focusSessionActive;
+    if (prev === null || prev === focusSessionActive || !musicAutoplayEnabled()) return;
+    if (focusSessionActive) void focusMusic.play(focusMusic.trackId ?? "brown-noise");
+    else focusMusic.pause();
+  }, [focusSessionActive]);
+
+  // Browser extension status (connected / incognito access), polled every 5s.
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    let alive = true;
+    const poll = () => getExtensionStatus().then(st => { if (alive) setExtStatus(st); }).catch(() => {});
+    poll();
+    const iv = setInterval(poll, 5000);
+    return () => { alive = false; clearInterval(iv); };
+  }, []);
+  // Settings → Integrations → "Pair phone" opens the same pairing dialog as the sidebar.
+  useEffect(() => {
+    const open = () => setShowMobilePairing(true);
+    window.addEventListener("open_mobile_pairing", open);
+    return () => window.removeEventListener("open_mobile_pairing", open);
+  }, []);
+  const extConnected = extStatus ? extStatus.active : !!summary?.extensionActive;
+  const extNeedsIncognito = !!extStatus && extStatus.active && !extStatus.incognitoAllowed;
+  const extColor = extNeedsIncognito ? "#f59e0b" : extConnected ? "#22c55e" : "#ef4444";
+  const extLabel = extNeedsIncognito ? "NEEDS INCOGNITO" : extConnected ? "ACTIVE" : "INACTIVE";
 
   // ── Live settings: auto-updates gate, accent colour, compact mode, break reminders, lock ──
   const [locked, setLocked] = useState(false);
@@ -224,83 +308,11 @@ function AppShell() {
     }
   }, []);
 
-  const handleDrag = async (e: React.MouseEvent) => {
-    if (e.button === 0) {
-      const target = e.target as HTMLElement;
-      if (
-        target.closest("button") || 
-        target.closest("input") || 
-        target.closest("select") || 
-        target.closest("textarea") ||
-        target.closest(".win-caption-button") ||
-        target.closest(".profile-pill-interactive")
-      ) {
-        return;
-      }
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        await getCurrentWindow().startDragging();
-      } catch {}
-    }
-  };
-
-  const handleDoubleClick = async (e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (
-      target.closest("button") || 
-      target.closest("input") || 
-      target.closest("select") || 
-      target.closest("textarea") ||
-      target.closest(".win-caption-button") ||
-      target.closest(".profile-pill-interactive")
-    ) {
-      return;
-    }
-    try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().toggleMaximize();
-    } catch {}
-  };
-
   useEffect(() => {
     if (warningOverlay.active) {
       setWarningDismissed(false);
     }
   }, [warningOverlay.active, warningOverlay.processName]);
-
-  useEffect(() => {
-    if (inTauriShell()) {
-      const checkMaximized = async () => {
-        try {
-          const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          const max = await getCurrentWindow().isMaximized();
-          setIsMaximized(max);
-        } catch {}
-      };
-      
-      checkMaximized();
-
-      let unlisten: (() => void) | undefined;
-      const setupListener = async () => {
-        try {
-          const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          const win = getCurrentWindow();
-          const unsub = await win.onResized(() => {
-            checkMaximized();
-          });
-          unlisten = unsub;
-        } catch {}
-      };
-      setupListener();
-
-      const interval = setInterval(checkMaximized, 500);
-
-      return () => {
-        unlisten?.();
-        clearInterval(interval);
-      };
-    }
-  }, []);
 
   useEffect(() => {
     const loadUser = async () => {
@@ -340,8 +352,9 @@ function AppShell() {
     switch (activeNav) {
       case "Dashboard": return <DashboardView onNavigate={setActiveNav} />;
       case "Schedule": return <ScheduleView onNavigate={setActiveNav} />;
-      case "Focus History": return <FocusHistoryView onNavigate={setActiveNav} showDemo={isDemoMode} />;
-      case "Reports": return <ReportsView showDemo={isDemoMode} onNavigate={setActiveNav} />;
+      case "Focus Music": return <FocusMusicView />;
+      case "Focus History": return <FocusHistoryView onNavigate={setActiveNav} />;
+      case "Reports": return <ReportsView onNavigate={setActiveNav} />;
       case "Applications": return <ApplicationsView onNavigate={setActiveNav} />;
       case "Files": return <FilesView />;
       case "Enforcement": return <EnforcementView onNavigate={setActiveNav} />;
@@ -356,32 +369,18 @@ function AppShell() {
     <div
       className="sdes-root"
       style={{
-        width: "100vw",
-        height: "100vh",
+        width: "100%",
+        height: "100%",
         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
         position: "relative",
-        background: "#030712",
+        background: "transparent",
       }}
     >
-      {/* Absolute Resize Handles for Frameless Window */}
-      {inTauriShell() && !isMaximized && (
-        <>
-          <div style={{ position: "absolute", top: 0, left: 6, right: 6, height: 4, cursor: "n-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "North")} />
-          <div style={{ position: "absolute", bottom: 0, left: 6, right: 6, height: 4, cursor: "s-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "South")} />
-          <div style={{ position: "absolute", top: 6, bottom: 6, left: 0, width: 4, cursor: "w-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "West")} />
-          <div style={{ position: "absolute", top: 6, bottom: 6, right: 0, width: 4, cursor: "e-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "East")} />
-          <div style={{ position: "absolute", top: 0, left: 0, width: 6, height: 6, cursor: "nw-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "NorthWest")} />
-          <div style={{ position: "absolute", top: 0, right: 0, width: 6, height: 6, cursor: "ne-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "NorthEast")} />
-          <div style={{ position: "absolute", bottom: 0, left: 0, width: 6, height: 6, cursor: "sw-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "SouthWest")} />
-          <div style={{ position: "absolute", bottom: 0, right: 0, width: 6, height: 6, cursor: "se-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "SouthEast")} />
-        </>
-      )}
-
       {/* Aurora Background */}
       <div className="sdes-bg-layer" style={{
         position: "absolute", inset: 0, zIndex: 0,
-        backgroundImage: `url('${bgUrl}')`,
-        backgroundSize: "100% 100%",
+        backgroundImage: `linear-gradient(180deg, rgba(3,7,18,0.34), rgba(3,7,18,0.40)), url('${encodeURI(bgUrl)}')`,
+        backgroundSize: "cover",
         backgroundPosition: "center",
         backgroundRepeat: "no-repeat",
         opacity: 1,
@@ -464,8 +463,8 @@ function AppShell() {
                     background: "rgba(15,10,35,0.55)", border: "1px solid rgba(255,255,255,0.06)",
                     borderRadius: 10, padding: "8px 10px",
                   }}>
-                    {app.icon_base64 ? (
-                      <img src={`data:image/png;base64,${app.icon_base64}`} alt={app.name}
+                    {toAppIconSrc(app.icon_base64) ? (
+                      <img src={toAppIconSrc(app.icon_base64)} alt={app.name}
                         style={{ width: 32, height: 32, objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.5))" }} />
                     ) : (
                       <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -540,124 +539,34 @@ function AppShell() {
           },
         }}
       />
-      <div style={{ position: "relative", zIndex: 3, display: "flex", flexDirection: "column", height: "100vh" }}>
-
-        {/* Dedicated 32px Windows 10 Title Bar */}
-        {inTauriShell() && (
-          <div 
-            className="sdes-titlebar"
-            style={{
-              height: "32px",
-              width: "100%",
-              background: "#000000",
-              borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
-              cursor: "default",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingLeft: "12px",
-              flexShrink: 0,
-              userSelect: "none",
-              zIndex: 10001,
-            }}
-            onMouseDown={handleDrag}
-            onDoubleClick={handleDoubleClick}
-          >
-            {/* Left: App Logo & Title */}
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Shield size={14} color="#06b6d4" />
-              <span style={{ 
-                fontSize: "11px", 
-                fontWeight: 700, 
-                color: "#94a3b8", 
-                letterSpacing: "0.12em", 
-                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                textTransform: "uppercase" 
-              }}>
-                SDES V3 — Secure Discipline Enforcer System
-              </span>
-            </div>
-            
-            {/* Center: Empty Space */}
-            <div style={{ flex: 1, height: "100%" }} />
-
-            {/* Right: Windows Caption Buttons */}
-            <div style={{ display: "flex", height: "100%", alignItems: "stretch" }}>
-              <button 
-                className="win-caption-button" 
-                style={{ height: "100%", width: "46px" }} 
-                onClick={() => void windowMinimize()}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ margin: "auto" }}>
-                  <rect x="0" y="4.5" width="10" height="1" />
-                </svg>
-              </button>
-              <button 
-                className="win-caption-button" 
-                style={{ height: "100%", width: "46px" }} 
-                onClick={() => void windowToggleMaximize()}
-              >
-                {isMaximized ? (
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
-                    <path d="M1.5 2.5h6v6h-6z" />
-                    <path d="M3.5 2.5v-2h6v6h-2" />
-                  </svg>
-                ) : (
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
-                    <rect x="0.5" y="0.5" width="9" height="9" />
-                  </svg>
-                )}
-              </button>
-              <button
-                className="win-caption-button win-caption-close"
-                style={{ height: "100%", width: "46px" }}
-                onClick={async () => {
-                  if (current?.isActive) {
-                    await windowMinimize();
-                    import("sonner").then(({ toast }) => {
-                      toast.info("Minimized — session still running", {
-                        description: `SDES keeps guarding "${current.title}" in the background.`,
-                        duration: 5000,
-                      });
-                    });
-                  } else {
-                    void windowClose();
-                  }
-                }}
-                title={current?.isActive ? "Minimize (session running)" : "Close"}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
-                  <path d="M1 1l8 8M9 1L1 9" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        )}
+      <div style={{ position: "relative", zIndex: 3, display: "flex", flexDirection: "column", height: "100%" }}>
 
          {/* ═══ TITLE BAR — Redesigned Glass Cards ═══ */}
         <div className="sdes-topbar" style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "0px 12px", // normal padding
-          height: 56,
+          padding: "4px 16px 0",
+          height: 50,
           background: "transparent",
           borderBottom: "none",
           flexShrink: 0,
         }}
-        onMouseDown={handleDrag}
-        onDoubleClick={handleDoubleClick}
+        onMouseDown={handleWindowDrag}
+        onDoubleClick={handleWindowDoubleClick}
         >
           {/* Left: Hamburger + Logo Glass Card */}
           <div style={{ display: "flex", alignItems: "center", gap: 10 }} data-tauri-drag-region>
             <button
+              className="sdes-topbar-chip"
               onClick={() => setSidebarOpen(o => !o)}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "center",
-                width: 42, height: 42,
+                width: 40, height: 40,
                 background: "rgba(255,255,255,0.04)",
                 border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 14,
-                backdropFilter: "blur(12px)",
-                color: "#64748b",
+                borderRadius: 12,
+                backdropFilter: "blur(var(--glass-blur, 16px))",
+                WebkitBackdropFilter: "blur(var(--glass-blur, 16px))",
+                color: "var(--custom-text-muted, #94a3b8)",
                 cursor: "pointer",
                 transition: "all 0.2s",
                 outline: "none",
@@ -668,7 +577,7 @@ function AppShell() {
                 e.currentTarget.style.borderColor = "rgba(255,255,255,0.15)";
               }}
               onMouseLeave={e => {
-                e.currentTarget.style.color = "#64748b";
+                e.currentTarget.style.color = "var(--custom-text-muted, #94a3b8)";
                 e.currentTarget.style.background = "rgba(255,255,255,0.04)";
                 e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
               }}
@@ -679,13 +588,13 @@ function AppShell() {
               display: "flex", alignItems: "center", gap: 10,
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 14, padding: "6px 16px 6px 8px",
-              backdropFilter: "blur(12px)",
+              borderRadius: 12, padding: "5px 14px 5px 7px",
+              backdropFilter: "blur(var(--glass-blur, 16px))",
             }}
             data-tauri-drag-region
             >
               <div style={{
-                width: 34, height: 34, borderRadius: 10,
+                width: 32, height: 32, borderRadius: 9,
                 background: "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(168,85,247,0.3))",
                 border: "1px solid rgba(6,182,212,0.4)",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -693,63 +602,65 @@ function AppShell() {
               }}
               data-tauri-drag-region
               >
-                <Shield size={18} color="#06b6d4" />
+                <Shield size={16} color="#06b6d4" />
               </div>
               <div data-tauri-drag-region>
-                <div style={{ color: "#fff", fontSize: 15, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }} data-tauri-drag-region>SDES V3</div>
-                <div style={{ color: "#64748b", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em" }} data-tauri-drag-region>Focus Engine</div>
+                <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }} data-tauri-drag-region>SDES V3</div>
+                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em" }} data-tauri-drag-region>Focus Engine</div>
               </div>
             </div>
           </div>
 
           {/* Center: Status Glass Card */}
           <div className="sdes-topbar-chip" style={{
-            display: "flex", alignItems: "center", gap: 20,
+            display: "flex", alignItems: "center", gap: 18,
             background: "rgba(255,255,255,0.04)",
             border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 14, padding: "8px 24px",
-            backdropFilter: "blur(12px)",
+            borderRadius: 12, padding: "6px 20px",
+            backdropFilter: "blur(var(--glass-blur, 16px))",
           }}
           data-tauri-drag-region
           >
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }} data-tauri-drag-region>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
-                <Activity size={13} color="#06b6d4" className={focusSessionActive ? "animate-pulse" : ""} />
-                <span style={{ color: "#64748b", fontSize: 10, letterSpacing: "0.12em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Active Mode</span>
+                <Activity size={12} color="#06b6d4" className={focusSessionActive ? "animate-pulse" : ""} />
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.12em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Active Mode</span>
               </div>
-              <span style={{ color: "#fff", fontSize: 14, fontWeight: 800, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 8px rgba(6,182,212,0.3)" }} data-tauri-drag-region>{modeLabel}</span>
+              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 8px rgba(6,182,212,0.3)" }} data-tauri-drag-region>{modeLabel}</span>
             </div>
-            <div style={{ width: 1, height: 28, background: "rgba(255,255,255,0.08)" }} />
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }} data-tauri-drag-region>
+            <div style={{ width: 1, height: 24, background: "rgba(255,255,255,0.08)" }} />
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
-                <Clock size={13} color="#8b5cf6" />
-                <span style={{ color: "#64748b", fontSize: 10, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Session Time</span>
+                <Clock size={12} color="#8b5cf6" />
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Session Time</span>
               </div>
-              <span style={{ color: "#fff", fontSize: 15, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{sessionTime}</span>
+              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{sessionTime}</span>
             </div>
-            <div style={{ width: 1, height: 28, background: "rgba(255,255,255,0.08)" }} />
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }} data-tauri-drag-region>
+            <div style={{ width: 1, height: 24, background: "rgba(255,255,255,0.08)" }} />
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
-                <Coffee size={13} color="#eab308" />
-                <span style={{ color: "#64748b", fontSize: 10, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Break In</span>
+                <Coffee size={12} color="#eab308" />
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Break In</span>
               </div>
-              <span style={{ color: "#eab308", fontSize: 15, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{breakTime}</span>
+              <span style={{ color: "#eab308", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{breakTime}</span>
             </div>
           </div>
 
           {/* Right: Icons + Profile Glass Card + Window Controls */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, height: "100%" }} data-tauri-drag-region>
 
-            {/* Extension status — subtle, non-blocking chip */}
+            {/* Web shield = browser extension status (separate from the app Guardian) */}
             <div
               className="sdes-topbar-chip"
-              title={summary?.extensionActive ? "Browser extension connected" : "Browser extension not connected"}
+              title={extNeedsIncognito
+                ? "Extension connected, but 'Allow in Incognito' is off — browsers will be closed during focus blocks"
+                : extConnected ? "Browser extension connected — websites are filtered" : "Browser extension not connected"}
               style={{
                 display: "flex", alignItems: "center", gap: 7,
                 background: "rgba(255,255,255,0.04)",
-                border: `1px solid ${summary?.extensionActive ? "rgba(34,197,94,0.25)" : "rgba(255,255,255,0.08)"}`,
-                borderRadius: 14, padding: "8px 12px",
-                backdropFilter: "blur(12px)",
+                border: `1px solid ${extConnected ? `${extColor}40` : "rgba(255,255,255,0.08)"}`,
+                borderRadius: 12, padding: "7px 11px",
+                backdropFilter: "blur(var(--glass-blur, 16px))",
                 transition: "all 0.2s",
               }}
             >
@@ -757,15 +668,15 @@ function AppShell() {
                 className="extension-status-dot"
                 style={{
                   width: 8, height: 8, borderRadius: "50%", display: "inline-block",
-                  background: summary?.extensionActive ? "#22c55e" : "#64748b",
-                  boxShadow: summary?.extensionActive ? "0 0 8px rgba(34,197,94,0.8)" : "none",
+                  background: extConnected ? extColor : "#94a3b8",
+                  boxShadow: extConnected ? `0 0 8px ${extColor}cc` : "none",
                 }}
               />
               <span style={{
-                color: summary?.extensionActive ? "#22c55e" : "#64748b", fontSize: 9,
+                color: extConnected ? extColor : "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5,
                 fontWeight: 700, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
               }}>
-                {summary?.extensionActive ? "SHIELD ON" : "SHIELD OFF"}
+                {extNeedsIncognito ? "WEB SHIELD: INCOGNITO OFF" : extConnected ? "WEB SHIELD ON" : "WEB SHIELD OFF"}
               </span>
             </div>
 
@@ -774,10 +685,10 @@ function AppShell() {
               display: "flex", alignItems: "center", gap: 10,
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 14, padding: "4px 14px 4px 6px",
+              borderRadius: 12, padding: "4px 12px 4px 6px",
               cursor: "pointer",
               transition: "all 0.2s",
-              backdropFilter: "blur(12px)",
+              backdropFilter: "blur(var(--glass-blur, 16px))",
             }}
               onClick={() => setActiveNav("Settings")}
               onMouseEnter={e => {
@@ -790,10 +701,10 @@ function AppShell() {
               }}
             >
               <div style={{
-                width: 32, height: 32, borderRadius: "50%",
+                width: 30, height: 30, borderRadius: "50%",
                 background: profilePic ? "transparent" : "linear-gradient(135deg, #06b6d4, #8b5cf6)",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 13, fontWeight: 700, color: "#fff",
+                fontSize: 12, fontWeight: 700, color: "#fff",
                 boxShadow: "0 0 12px rgba(6,182,212,0.3)",
                 overflow: "hidden",
               }}>
@@ -804,12 +715,12 @@ function AppShell() {
                 )}
               </div>
               <div>
-                <div style={{ color: "#64748b", fontSize: 9, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600 }}>Welcome back,</div>
-                <div style={{ color: "#fff", fontSize: 13, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1 }}>
+                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600 }}>Welcome back,</div>
+                <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 12.5, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1 }}>
                   {username ? username.toUpperCase() : "NO NAME"}
                 </div>
               </div>
-              <ChevronDown size={14} color="#64748b" />
+              <ChevronDown size={14} color="var(--custom-text-muted, #94a3b8)" />
             </div>
           </div>
         </div>
@@ -829,7 +740,7 @@ function AppShell() {
 
 
             {/* Navigation Items */}
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, padding: sidebarOpen ? "16px 10px" : "16px 6px" }}>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, padding: sidebarOpen ? "12px 10px" : "12px 6px" }}>
               {navItems.map(({ icon: Icon, label }) => (
                 <button
                   key={label}
@@ -840,11 +751,10 @@ function AppShell() {
                     display: "flex", alignItems: "center",
                     gap: sidebarOpen ? 12 : 0,
                     justifyContent: sidebarOpen ? "flex-start" : "center",
-                    padding: sidebarOpen ? "10px 14px" : "10px",
+                    padding: sidebarOpen ? "9px 14px" : "9px",
                     borderRadius: 10, border: "none", cursor: "pointer",
-                    background: activeNav === label ? "rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.12)" : "transparent",
-                    borderLeft: activeNav === label ? "3px solid var(--tab-active-color, #06b6d4)" : "3px solid transparent",
-                    color: activeNav === label ? "var(--tab-active-color, #06b6d4)" : "var(--sidebar-text, #64748b)",
+                    background: activeNav === label ? "rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.14)" : "transparent",
+                    color: activeNav === label ? "var(--tab-active-color, #22d3ee)" : "var(--sidebar-text, #94a3b8)",
                     fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600,
                     letterSpacing: "0.04em", transition: "all 0.2s ease", textAlign: "left",
                     width: "100%", outline: "none",
@@ -859,29 +769,31 @@ function AppShell() {
 
             {/* Bottom Section */}
             {sidebarOpen && (
-              <div style={{ padding: "0 10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
                 {/* SDES Guardian */}
                 <div style={{
-                  display: "flex", alignItems: "center", gap: 10,
-                  padding: "10px 12px",
+                  display: "flex", alignItems: "center", gap: 9,
+                  padding: "8px 10px",
                   borderRadius: 10,
                   background: "rgba(6,182,212,0.06)",
-                  border: "1px solid rgba(6,182,212,0.12)",
+                  border: "1px solid rgba(6,182,212,0.14)",
                 }}>
                   <div style={{
-                    width: 32, height: 32, borderRadius: 10,
+                    width: 28, height: 28, borderRadius: 8, flexShrink: 0,
                     background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(34,197,94,0.15))",
                     border: "1px solid rgba(6,182,212,0.25)",
                     display: "flex", alignItems: "center", justifyContent: "center",
                   }}>
-                    <Shield size={16} color="#06b6d4" />
+                    <Shield size={14} color="#06b6d4" />
                   </div>
-                  <div>
-                    <div style={{ color: "#fff", fontSize: 12, fontWeight: 700, letterSpacing: "0.04em" }}>SDES Guardian</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
-                      <PulseDot color={focusSessionActive ? "#22c55e" : "var(--sidebar-text, #64748b)"} />
-                      <span className="sidebar-muted-text" style={{ color: focusSessionActive ? "#22c55e" : "var(--sidebar-text, #64748b)", fontSize: 10, letterSpacing: "0.04em" }}>
-                        {focusSessionActive ? "Active & Protected" : "Standby — Free Mode"}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDES Guardian</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                      <span style={{ flexShrink: 0, display: "inline-flex" }}>
+                        <PulseDot color={focusSessionActive ? "#22c55e" : "var(--sidebar-text, #94a3b8)"} />
+                      </span>
+                      <span className="sidebar-muted-text" style={{ color: focusSessionActive ? "#22c55e" : "var(--sidebar-text, #cbd5e1)", fontSize: 9.5, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {focusSessionActive ? "Active & Protected" : "Standby · Free"}
                       </span>
                     </div>
                   </div>
@@ -889,7 +801,12 @@ function AppShell() {
 
                 {/* Quick Actions */}
                 <button
-                  onClick={() => void runDiscovery().then(() => refresh())}
+                  onClick={() => {
+                    void runDiscovery()
+                      .then((msg) => import("sonner").then(({ toast }) => toast.info(msg)))
+                      .then(() => refresh())
+                      .catch(() => {});
+                  }}
                   className="glass-btn"
                   style={{
                     width: "100%", padding: "9px 12px",
@@ -928,28 +845,21 @@ function AppShell() {
                 </button>
 
                 {/* Browser Extension Status */}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderBottom: "1px solid rgba(255,255,255,0.03)", paddingBottom: 6, marginBottom: 4 }}>
-                  <Shield size={12} color={summary?.extensionActive ? "#22c55e" : "#ef4444"} />
-                  <span className="sidebar-muted-text" style={{ color: "var(--sidebar-text, #64748b)", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", marginRight: "auto" }}>Extension</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
+                  <Shield size={12} color={extColor} />
+                  <span className="sidebar-muted-text" style={{ color: "var(--sidebar-text, #cbd5e1)", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", marginRight: "auto" }}>Extension</span>
                   <span style={{
                     fontSize: 9,
                     fontWeight: 800,
                     letterSpacing: "0.05em",
                     padding: "2px 6px",
                     borderRadius: 4,
-                    color: summary?.extensionActive ? "#22c55e" : "#ef4444",
-                    background: summary?.extensionActive ? "rgba(34,197,94,0.12)" : "rgba(239,68,68,0.12)",
-                    border: summary?.extensionActive ? "1px solid rgba(34,197,94,0.25)" : "1px solid rgba(239,68,68,0.25)"
-                  }}>
-                    {summary?.extensionActive ? "ACTIVE" : "INACTIVE"}
+                    color: extColor,
+                    background: `${extColor}1f`,
+                    border: `1px solid ${extColor}40`
+                  }} title={extNeedsIncognito ? "Turn on 'Allow in Incognito' for the SDES extension" : undefined}>
+                    {extLabel}
                   </span>
-                </div>
-
-                {/* Demo Mode Toggle */}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
-                  <Eye size={12} color="var(--sidebar-text, #64748b)" />
-                  <span className="sidebar-muted-text" style={{ color: "var(--sidebar-text, #64748b)", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em" }}>Demo Mode</span>
-                  <ToggleSwitch enabled={isDemoMode} onChange={setDemoMode} />
                 </div>
 
               </div>
@@ -957,7 +867,7 @@ function AppShell() {
           </div>
 
           {/* ═══ MAIN CONTENT ═══ */}
-          <div style={{ flex: 1, overflow: "hidden auto", padding: "24px 28px 28px 28px" }} className="scrollbar-thin">
+          <div style={{ flex: 1, minWidth: 0, overflowX: "hidden", overflowY: "auto", padding: "14px 20px 14px 20px" }} className="scrollbar-thin">
             {prefs.globalMotion ? (
               <AnimatePresence mode="wait">
                 <motion.div
@@ -966,6 +876,7 @@ function AppShell() {
                   initial="initial"
                   animate="animate"
                   exit="exit"
+                  style={{ height: activeNav === "Dashboard" ? "100%" : "auto" }}
                 >
                   {renderView()}
                 </motion.div>
@@ -985,20 +896,36 @@ function AppShell() {
         }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <PulseDot color="#22c55e" />
-            <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.08em" }}>All systems operational</span>
+            <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, letterSpacing: "0.08em" }}>All systems operational</span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <Activity size={11} color="#06b6d4" />
-            <span style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.04em" }}>Stay focused. Your future is being built.</span>
-          </div>
+          {music.track ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                aria-label={music.playing ? "Pause focus music" : "Play focus music"}
+                onClick={() => (music.playing ? music.pause() : void music.play(music.trackId ?? "brown-noise"))}
+                style={{ background: "rgba(6,182,212,0.12)", border: "1px solid rgba(6,182,212,0.3)", borderRadius: 10, width: 20, height: 20, display: "flex", alignItems: "center", justifyContent: "center", color: "#06b6d4", cursor: "pointer" }}
+              >
+                {music.playing ? <Pause size={10} fill="#06b6d4" /> : <Play size={10} fill="#06b6d4" />}
+              </button>
+              <button onClick={() => setActiveNav("Focus Music")} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, letterSpacing: "0.04em", display: "flex", alignItems: "center", gap: 5 }}>
+                <Headphones size={11} color="#06b6d4" />
+                {music.playing ? "Playing" : "Paused"}: {music.track.name}
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <Activity size={11} color="#06b6d4" />
+              <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, letterSpacing: "0.04em" }}>Stay focused. Your future is being built.</span>
+            </div>
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-              <Clock size={11} color="#94a3b8" />
-              <span style={{ color: "#94a3b8", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{clock}</span>
+              <Clock size={11} color="var(--custom-text-muted, #cbd5e1)" />
+              <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{clock}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-              <Calendar size={11} color="#94a3b8" />
-              <span style={{ color: "#94a3b8", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{dateStr}</span>
+              <Calendar size={11} color="var(--custom-text-muted, #cbd5e1)" />
+              <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{dateStr}</span>
             </div>
           </div>
         </div>
@@ -1123,38 +1050,209 @@ function parseRemaining(hms: string): number {
 function App() {
   return (
     <TelemetryProvider>
-      <DemoModeProvider>
-        <AnimationProvider>
-          <BootGate />
-        </AnimationProvider>
-      </DemoModeProvider>
+      <AnimationProvider>
+        <BootGate />
+      </AnimationProvider>
     </TelemetryProvider>
   );
 }
 
 type BootPhase = "loading" | "onboarding" | "ready";
 
+function DesktopTitleBar({
+  isMaximized,
+  isFullscreen,
+  onSyncWindowState,
+}: {
+  isMaximized: boolean;
+  isFullscreen: boolean;
+  onSyncWindowState: () => void;
+}) {
+  const { summary } = useTelemetry();
+  const current = summary?.currentTask;
+
+  return (
+    <div
+      className="sdes-titlebar"
+      style={{
+        height: "28px",
+        width: "100%",
+        background: "#000000",
+        borderBottom: "none",
+        cursor: "default",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "flex-end",
+        flexShrink: 0,
+        userSelect: "none",
+        zIndex: 10001,
+      }}
+      onMouseDown={handleWindowDrag}
+      onDoubleClick={async (e) => {
+        await handleWindowDoubleClick(e);
+        onSyncWindowState();
+      }}
+    >
+      {/* Drag Area */}
+      <div data-tauri-drag-region style={{ flex: 1, height: "100%" }} />
+
+      {/* Right: Desktop Caption Buttons (Minimize, Maximize/Restore, Full Screen, Close) */}
+      <div style={{ display: "flex", height: "100%", alignItems: "stretch" }}>
+        <button
+          className="win-caption-button"
+          style={{ height: "100%", width: "44px" }}
+          onClick={() => void windowMinimize()}
+          title="Minimize"
+          aria-label="Minimize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style={{ margin: "auto" }}>
+            <rect x="0" y="4.5" width="10" height="1" />
+          </svg>
+        </button>
+        <button
+          className="win-caption-button"
+          style={{ height: "100%", width: "44px" }}
+          onClick={async () => {
+            await windowToggleMaximize();
+            onSyncWindowState();
+          }}
+          title={isFullscreen ? "Exit Full Screen" : isMaximized ? "Restore Down" : "Maximize"}
+          aria-label={isFullscreen ? "Exit Full Screen" : isMaximized ? "Restore Down" : "Maximize"}
+        >
+          {isMaximized && !isFullscreen ? (
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
+              <path d="M1.5 2.5h6v6h-6z" />
+              <path d="M3.5 2.5v-2h6v6h-2" />
+            </svg>
+          ) : (
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
+              <rect x="0.5" y="0.5" width="9" height="9" />
+            </svg>
+          )}
+        </button>
+        <button
+          className="win-caption-button"
+          style={{ height: "100%", width: "44px", color: isFullscreen ? "#06b6d4" : undefined }}
+          onClick={async () => {
+            await windowToggleFullscreen();
+            onSyncWindowState();
+          }}
+          title={isFullscreen ? "Exit Full Screen (F11)" : "Full Screen (F11)"}
+          aria-label={isFullscreen ? "Exit Full Screen" : "Full Screen"}
+        >
+          {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+        </button>
+        <button
+          className="win-caption-button win-caption-close"
+          style={{ height: "100%", width: "46px" }}
+          onClick={async () => {
+            if (current?.isActive) {
+              await windowMinimize();
+              import("sonner").then(({ toast }) => {
+                toast.info("Minimized — session still running", {
+                  description: `SDES keeps guarding "${current.title}" in the background.`,
+                  duration: 5000,
+                });
+              });
+            } else {
+              void windowClose();
+            }
+          }}
+          title={current?.isActive ? "Minimize (session running)" : "Close"}
+          aria-label={current?.isActive ? "Minimize (session running)" : "Close"}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ margin: "auto" }}>
+            <path d="M1 1l8 8M9 1L1 9" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function BootGate() {
   const [phase, setPhase] = useState<BootPhase>("loading");
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const syncWindowState = async () => {
+    if (!inTauriShell()) return;
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      const [max, full] = await Promise.all([win.isMaximized(), win.isFullscreen()]);
+      setIsMaximized(max);
+      setIsFullscreen(full);
+    } catch {}
+  };
 
   useEffect(() => {
+    if (!inTauriShell()) return;
+    void syncWindowState();
+
+    let unlisten: (() => void) | undefined;
+    const setupListener = async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        unlisten = await getCurrentWindow().onResized(() => {
+          void syncWindowState();
+        });
+      } catch {}
+    };
+    void setupListener();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        void windowToggleFullscreen().then(() => syncWindowState());
+      } else if (e.key === "Escape") {
+        void windowToggleFullscreen(false).then(() => syncWindowState());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    const interval = setInterval(() => void syncWindowState(), 500);
+    return () => {
+      unlisten?.();
+      window.removeEventListener("keydown", onKeyDown);
+      clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
+    const openOnboard = () => setPhase("onboarding");
+    window.addEventListener("open_onboarding", openOnboard);
+
+    const forceOnboarding =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("onboarding") === "1";
+    if (forceOnboarding) {
+      setPhase("onboarding");
+      return () => window.removeEventListener("open_onboarding", openOnboard);
+    }
+
     if (!inTauriShell()) {
-      setPhase("ready");
-      return;
+      const done =
+        typeof window !== "undefined" &&
+        window.localStorage?.getItem("sdes_onboarding_done") === "1";
+      setPhase(done ? "ready" : "onboarding");
+      return () => window.removeEventListener("open_onboarding", openOnboard);
     }
     void checkInitStatus()
       .then((status) => {
         setPhase(status.initComplete ? "ready" : "onboarding");
       })
       .catch(() => setPhase("ready"));
+    return () => window.removeEventListener("open_onboarding", openOnboard);
   }, []);
 
+  let content: React.ReactNode;
   if (phase === "loading") {
-    return (
+    content = (
       <div
         style={{
-          width: "100vw",
-          height: "100vh",
+          width: "100%",
+          height: "100%",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -1166,13 +1264,55 @@ function BootGate() {
         Initializing SDES V3…
       </div>
     );
+  } else if (phase === "onboarding") {
+    content = (
+      <OnboardingView
+        onComplete={() => {
+          try {
+            window.localStorage?.setItem("sdes_onboarding_done", "1");
+          } catch {}
+          setPhase("ready");
+        }}
+      />
+    );
+  } else {
+    content = <AppShell />;
   }
 
-  if (phase === "onboarding") {
-    return <OnboardingView onComplete={() => setPhase("ready")} />;
-  }
-
-  return <AppShell />;
+  return (
+    <div
+      style={{
+        width: "100vw",
+        height: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        position: "relative",
+        overflow: "hidden",
+        background: "transparent",
+      }}
+    >
+      {/* Absolute Resize Handles for Frameless Window */}
+      {inTauriShell() && !isMaximized && !isFullscreen && (
+        <>
+          <div style={{ position: "absolute", top: 0, left: 6, right: 185, height: 4, cursor: "n-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "North")} />
+          <div style={{ position: "absolute", bottom: 0, left: 6, right: 6, height: 4, cursor: "s-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "South")} />
+          <div style={{ position: "absolute", top: 6, bottom: 6, left: 0, width: 4, cursor: "w-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "West")} />
+          <div style={{ position: "absolute", top: 28, bottom: 6, right: 0, width: 4, cursor: "e-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "East")} />
+          <div style={{ position: "absolute", top: 0, left: 0, width: 6, height: 6, cursor: "nw-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "NorthWest")} />
+          <div style={{ position: "absolute", bottom: 0, left: 0, width: 6, height: 6, cursor: "sw-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "SouthWest")} />
+          <div style={{ position: "absolute", bottom: 0, right: 0, width: 6, height: 6, cursor: "se-resize", zIndex: 10000 }} onMouseDown={(e) => startResize(e, "SouthEast")} />
+        </>
+      )}
+      {inTauriShell() && (
+        <DesktopTitleBar
+          isMaximized={isMaximized}
+          isFullscreen={isFullscreen}
+          onSyncWindowState={() => void syncWindowState()}
+        />
+      )}
+      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>{content}</div>
+    </div>
+  );
 }
 
 export default App;

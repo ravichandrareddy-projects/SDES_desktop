@@ -1,7 +1,12 @@
 import { useState, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { XIcon, Smartphone, Shield, Check, Copy } from "lucide-react";
+import { X, Smartphone, Shield, Check, Copy, Wifi, RefreshCw, KeyRound } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  getMobilePairingInfo,
+  getMobileConnectionStatus,
+  type MobileConnectionStatus,
+} from "../lib/tauriApi";
 
 interface MobilePairingModalProps {
   onClose: () => void;
@@ -9,34 +14,73 @@ interface MobilePairingModalProps {
 
 export default function MobilePairingModal({ onClose }: MobilePairingModalProps) {
   const [localIp, setLocalIp] = useState<string>("");
-  const [copied, setCopied] = useState(false);
-  const port = 4721;
+  const [candidateIps, setCandidateIps] = useState<string[]>([]);
+  const [token, setToken] = useState<string>("");
+  const [port, setPort] = useState<number>(4721);
+  const [desktopName, setDesktopName] = useState<string>("SDES Desktop");
+  const [copiedKey, setCopiedKey] = useState<"ip" | "token" | "uri" | null>(null);
+  const [status, setStatus] = useState<MobileConnectionStatus>({
+    connected: false,
+    deviceName: null,
+    lastSyncAgoSecs: null,
+    blockingActive: false,
+  });
+
+  const loadInfo = async () => {
+    try {
+      const info = await getMobilePairingInfo();
+      const ip = info.localIp || "127.0.0.1";
+      setLocalIp(ip);
+      setCandidateIps(info.candidateIps && info.candidateIps.length > 0 ? info.candidateIps : [ip]);
+      setPort(info.port || 4721);
+      setToken(info.token || "");
+      if (info.desktopName) setDesktopName(info.desktopName);
+    } catch (err) {
+      console.error("Failed to get pairing info:", err);
+      setLocalIp("127.0.0.1");
+    }
+  };
 
   useEffect(() => {
-    invoke<string>("get_local_ip")
-      .then(setLocalIp)
-      .catch((err) => {
-        console.error("Failed to get local IP:", err);
-        setLocalIp("127.0.0.1"); // fallback
-      });
+    void loadInfo();
+    const poll = () => {
+      getMobileConnectionStatus()
+        .then(setStatus)
+        .catch(() => {});
+    };
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => clearInterval(timer);
   }, []);
 
   const ipAddress = localIp ? `${localIp}:${port}` : `...:${port}`;
+  // Canonical pairing URI supported by Android QR scanner (carries host, port, token, desktop name)
+  const pairingUri =
+    localIp && token
+      ? `sdes://pair?host=${encodeURIComponent(localIp)}&port=${port}&token=${encodeURIComponent(token)}&name=${encodeURIComponent(desktopName)}`
+      : "";
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(ipAddress);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyValue = (key: "ip" | "token" | "uri", value: string) => {
+    if (!value) return;
+    navigator.clipboard.writeText(value);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
   };
 
   return (
     <AnimatePresence>
       <div
         style={{
-          position: "fixed", inset: 0,
-          background: "rgba(3,7,18,0.85)", backdropFilter: "blur(8px)",
-          display: "flex", alignItems: "center", justifyContent: "center",
+          position: "fixed",
+          inset: 0,
+          background: "rgba(3,7,18,0.82)",
+          backdropFilter: "blur(12px)",
+          WebkitBackdropFilter: "blur(12px)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           zIndex: 100000,
+          padding: 16,
         }}
         onClick={onClose}
       >
@@ -47,111 +91,282 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
           transition={{ duration: 0.2 }}
           onClick={(e) => e.stopPropagation()}
           style={{
-            width: 440,
-            background: "rgba(15,23,42,0.95)",
-            border: "1px solid rgba(34,197,94,0.3)",
-            borderRadius: 20,
+            width: 460,
+            maxWidth: "94vw",
+            background: "linear-gradient(155deg, rgba(15,23,42,0.92), rgba(7,11,24,0.96))",
+            backdropFilter: "blur(24px)",
+            border: `1px solid ${status.connected ? "rgba(34,197,94,0.45)" : "rgba(6,182,212,0.32)"}`,
+            borderRadius: 24,
             overflow: "hidden",
-            boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05)",
+            boxShadow:
+              "0 28px 70px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.14)",
           }}
         >
           {/* Header */}
-          <div style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            padding: "16px 20px", borderBottom: "1px solid rgba(255,255,255,0.05)",
-            background: "rgba(34,197,94,0.05)"
-          }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "16px 20px",
+              borderBottom: "1px solid rgba(255,255,255,0.08)",
+              background: status.connected
+                ? "linear-gradient(90deg, rgba(34,197,94,0.14), transparent)"
+                : "linear-gradient(90deg, rgba(6,182,212,0.10), transparent)",
+            }}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: 10,
-                background: "rgba(34,197,94,0.1)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                border: "1px solid rgba(34,197,94,0.2)"
-              }}>
-                <Smartphone size={20} color="#22c55e" />
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  background: status.connected ? "rgba(34,197,94,0.16)" : "rgba(6,182,212,0.14)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: `1px solid ${status.connected ? "rgba(34,197,94,0.4)" : "rgba(6,182,212,0.35)"}`,
+                }}
+              >
+                <Smartphone size={19} color={status.connected ? "#22c55e" : "#22d3ee"} />
               </div>
               <div>
-                <h3 style={{ margin: 0, color: "#fff", fontSize: 15, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800 }}>SDES Mobile Companion</h3>
-                <div style={{ color: "#94a3b8", fontSize: 11, fontWeight: 600 }}>Pair your Android device</div>
+                <h3 style={{ margin: 0, color: "#fff", fontSize: 15, fontWeight: 800 }}>
+                  SDES Mobile Companion
+                </h3>
+                <div
+                  style={{
+                    color: status.connected ? "#4ade80" : "#94a3b8",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: "50%",
+                      background: status.connected ? "#22c55e" : "#f59e0b",
+                      display: "inline-block",
+                    }}
+                  />
+                  {status.connected
+                    ? `Connected: ${status.deviceName || "Android Phone"}${
+                        status.lastSyncAgoSecs != null ? ` (${status.lastSyncAgoSecs}s ago)` : ""
+                      }`
+                    : "Waiting for Android companion on LAN…"}
+                </div>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              style={{
-                background: "rgba(255,255,255,0.05)", border: "none", borderRadius: 8,
-                width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center",
-                color: "#94a3b8", cursor: "pointer", transition: "all 0.2s"
-              }}
-              onMouseEnter={e => { e.currentTarget.style.background = "rgba(239,68,68,0.1)"; e.currentTarget.style.color = "#ef4444"; }}
-              onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.05)"; e.currentTarget.style.color = "#94a3b8"; }}
-            >
-              <XIcon size={16} />
-            </button>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                onClick={() => void loadInfo()}
+                title="Refresh local network IP"
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  borderRadius: 10,
+                  width: 32,
+                  height: 32,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#94a3b8",
+                  cursor: "pointer",
+                }}
+              >
+                <RefreshCw size={14} />
+              </button>
+              <button
+                onClick={onClose}
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  borderRadius: 10,
+                  width: 32,
+                  height: 32,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#94a3b8",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
           </div>
 
           {/* Body */}
-          <div style={{ padding: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 24 }}>
-            
+          <div style={{ padding: 22, display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
             <div style={{ textAlign: "center" }}>
-              <h4 style={{ color: "#e2e8f0", margin: "0 0 8px 0", fontSize: 14 }}>Scan with the SDES Android App</h4>
+              <h4 style={{ color: "#e2e8f0", margin: "0 0 6px 0", fontSize: 14 }}>
+                Scan with SDES Android → Desktop Sync
+              </h4>
               <p style={{ color: "#94a3b8", margin: 0, fontSize: 12, lineHeight: 1.5 }}>
-                Ensure both your PC and your phone are connected to the same Wi-Fi network. Scanning this QR code will sync your strict focus sessions.
+                Connect both PC and phone to the same Wi-Fi. Scanning pairs instantly with your secure LAN token.
               </p>
             </div>
 
-            {/* QR Code Container */}
-            <div style={{
-              background: "#fff", padding: 16, borderRadius: 16,
-              boxShadow: "0 0 20px rgba(34,197,94,0.2)",
-              border: "4px solid rgba(34,197,94,0.2)",
-            }}>
-              {localIp ? (
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(ipAddress)}&color=0f172a`}
-                  alt="Pairing QR Code"
-                  width={180} height={180}
-                  style={{ display: "block" }}
-                />
+            {/* Candidate IP switcher if multiple adapters exist */}
+            {candidateIps.length > 1 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+                <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700 }}>LAN IP:</span>
+                {candidateIps.map((ip) => (
+                  <button
+                    key={ip}
+                    onClick={() => setLocalIp(ip)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontFamily: "monospace",
+                      cursor: "pointer",
+                      background: ip === localIp ? "rgba(6,182,212,0.22)" : "rgba(255,255,255,0.05)",
+                      border: `1px solid ${ip === localIp ? "#22d3ee" : "rgba(255,255,255,0.12)"}`,
+                      color: ip === localIp ? "#22d3ee" : "#cbd5e1",
+                    }}
+                  >
+                    {ip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Local QR Code */}
+            <div
+              style={{
+                background: "#fff",
+                padding: 14,
+                borderRadius: 18,
+                boxShadow: "0 0 28px rgba(6,182,212,0.22)",
+                border: "4px solid rgba(6,182,212,0.25)",
+              }}
+            >
+              {pairingUri ? (
+                <QRCodeSVG value={pairingUri} size={172} bgColor="#ffffff" fgColor="#0f172a" level="M" />
               ) : (
-                <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <div className="spinner" style={{ width: 30, height: 30, border: "3px solid rgba(34,197,94,0.3)", borderTopColor: "#22c55e", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
+                <div style={{ width: 172, height: 172, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      border: "3px solid rgba(6,182,212,0.3)",
+                      borderTopColor: "#22d3ee",
+                      borderRadius: "50%",
+                      animation: "spin 1s linear infinite",
+                    }}
+                  />
                 </div>
               )}
             </div>
 
-            {/* Manual Entry */}
-            <div style={{ width: "100%" }}>
-              <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 6, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Manual Entry Address</div>
-              <div style={{
-                display: "flex", alignItems: "center", gap: 8,
-                background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 10, padding: "8px 12px"
-              }}>
-                <code style={{ flex: 1, color: "#22c55e", fontSize: 15, fontWeight: 700, fontFamily: "monospace" }}>
+            {/* Manual Entry: IP + Token */}
+            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  background: "rgba(0,0,0,0.32)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  borderRadius: 12,
+                  padding: "8px 12px",
+                }}
+              >
+                <Wifi size={14} color="#22d3ee" />
+                <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700, width: 54 }}>ADDRESS</span>
+                <code style={{ flex: 1, color: "#22d3ee", fontSize: 13, fontWeight: 700, fontFamily: "monospace" }}>
                   {ipAddress}
                 </code>
                 <button
-                  onClick={handleCopy}
+                  onClick={() => copyValue("ip", ipAddress)}
                   style={{
-                    background: "rgba(34,197,94,0.1)", border: "1px solid rgba(34,197,94,0.2)", borderRadius: 6,
-                    width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center",
-                    color: "#22c55e", cursor: "pointer", transition: "all 0.2s"
+                    background: "rgba(6,182,212,0.14)",
+                    border: "1px solid rgba(6,182,212,0.3)",
+                    borderRadius: 8,
+                    width: 28,
+                    height: 28,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: copiedKey === "ip" ? "#22c55e" : "#22d3ee",
+                    cursor: "pointer",
                   }}
-                  title="Copy to clipboard"
                 >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedKey === "ip" ? <Check size={13} /> : <Copy size={13} />}
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  background: "rgba(0,0,0,0.32)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  borderRadius: 12,
+                  padding: "8px 12px",
+                }}
+              >
+                <KeyRound size={14} color="#a78bfa" />
+                <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700, width: 54 }}>TOKEN</span>
+                <code
+                  style={{
+                    flex: 1,
+                    color: "#c4b5fd",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    fontFamily: "monospace",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {token || "Loading…"}
+                </code>
+                <button
+                  onClick={() => copyValue("token", token)}
+                  style={{
+                    background: "rgba(139,92,246,0.14)",
+                    border: "1px solid rgba(139,92,246,0.3)",
+                    borderRadius: 8,
+                    width: 28,
+                    height: 28,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: copiedKey === "token" ? "#22c55e" : "#c4b5fd",
+                    cursor: "pointer",
+                  }}
+                >
+                  {copiedKey === "token" ? <Check size={13} /> : <Copy size={13} />}
                 </button>
               </div>
             </div>
 
-            {/* Security Notice */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(234,179,8,0.05)", border: "1px solid rgba(234,179,8,0.2)", borderRadius: 8, padding: "10px 14px", width: "100%" }}>
-              <Shield size={16} color="#eab308" style={{ flexShrink: 0 }} />
-              <div style={{ color: "#fef08a", fontSize: 11, lineHeight: 1.4 }}>
-                This is a local connection. Your phone must remain on this network to enforce blocking correctly. If it disconnects during a session, a 5-minute grace period begins before total lockdown.
+            {/* Firewall / LAN Tip */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                background: "rgba(234,179,8,0.07)",
+                border: "1px solid rgba(234,179,8,0.22)",
+                borderRadius: 12,
+                padding: "9px 12px",
+                width: "100%",
+              }}
+            >
+              <Shield size={15} color="#eab308" style={{ flexShrink: 0, marginTop: 1 }} />
+              <div style={{ color: "#fef08a", fontSize: 11, lineHeight: 1.45 }}>
+                Local Wi-Fi sync on TCP port <strong>{port}</strong>. If your phone can't reach this PC, allow{" "}
+                <strong>SDES (port {port})</strong> on your Private network in Windows Defender / Linux UFW firewall.
               </div>
             </div>
-
           </div>
         </motion.div>
       </div>

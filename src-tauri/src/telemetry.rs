@@ -1,18 +1,109 @@
 use crate::db::DbPool;
 use chrono::{Duration, Local, NaiveTime, Timelike};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration as StdDuration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-const FOCUS_SCORE_BASE: i32 = 100;
+const FOCUS_SCORE_BASE: i32 = 0;
 const WARNING_PENALTY: i32 = 2;
 const VIOLATION_PENALTY: i32 = 5;
+const FRESH_CPU_MIN_WINDOW: StdDuration = StdDuration::from_millis(220);
+const FRESH_CPU_MAX_WINDOW: StdDuration = StdDuration::from_secs(45);
+const FRESH_CPU_SAMPLE_WAIT: StdDuration = StdDuration::from_millis(250);
 
+/// Clamps a percentage to `[0.0, 100.0]`, converting `NaN`/infinities safely to `0.0`.
+pub fn clamp_percent(value: f64) -> f32 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    value.clamp(0.0, 100.0) as f32
+}
+
+/// Computes CPU busy percentage from two `(idle, kernel, user)` cumulative counters.
+/// On Windows `GetSystemTimes`, `kernel` time includes `idle` time, so busy = `(kernel + user) - idle`.
+pub fn compute_cpu_percent_from_times(prev: (u64, u64, u64), cur: (u64, u64, u64)) -> f32 {
+    let idle_delta = cur.0.saturating_sub(prev.0);
+    let kernel_delta = cur.1.saturating_sub(prev.1);
+    let user_delta = cur.2.saturating_sub(prev.2);
+    let total = kernel_delta.saturating_add(user_delta);
+    if total == 0 {
+        return 0.0;
+    }
+    let busy = total.saturating_sub(idle_delta);
+    clamp_percent((busy as f64 / total as f64) * 100.0)
+}
+
+/// Computes aggregate disk usage percentage from deduplicated `(total_bytes, available_bytes)` pairs.
+pub fn compute_disk_usage_from_pairs(pairs: &[(u64, u64)]) -> f32 {
+    let (disk_total, disk_used) = pairs.iter().fold((0_u64, 0_u64), |acc, &(total, available)| {
+        let used = total.saturating_sub(available);
+        (acc.0.saturating_add(total), acc.1.saturating_add(used))
+    });
+    if disk_total == 0 {
+        return 0.0;
+    }
+    clamp_percent((disk_used as f64 / disk_total as f64) * 100.0)
+}
+
+/// Computes disk usage across mounted volumes, deduplicating mount points and preferring fixed disks.
+pub fn compute_disk_usage_percent(disks: &Disks) -> f32 {
+    let mut seen_mounts = HashSet::new();
+    let mut fixed_pairs = Vec::new();
+    let mut all_pairs = Vec::new();
+
+    for disk in disks.list() {
+        let total = disk.total_space();
+        if total == 0 {
+            continue;
+        }
+        let mount = disk.mount_point().to_string_lossy().to_ascii_lowercase();
+        if !seen_mounts.insert(mount) {
+            continue;
+        }
+        let pair = (total, disk.available_space());
+        if !disk.is_removable() {
+            fixed_pairs.push(pair);
+        }
+        all_pairs.push(pair);
+    }
+
+    if !fixed_pairs.is_empty() {
+        compute_disk_usage_from_pairs(&fixed_pairs)
+    } else {
+        compute_disk_usage_from_pairs(&all_pairs)
+    }
+}
+
+#[cfg(windows)]
+fn filetime_to_u64(ft: windows::Win32::Foundation::FILETIME) -> u64 {
+    ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+}
+
+#[cfg(windows)]
+fn read_windows_system_times() -> Result<(u64, u64, u64), String> {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::GetSystemTimes;
+
+    let mut idle = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }
+        .map_err(|e| format!("GetSystemTimes failed: {e}"))?;
+    Ok((
+        filetime_to_u64(idle),
+        filetime_to_u64(kernel),
+        filetime_to_u64(user),
+    ))
+}
 
 pub struct HealthMonitor {
     system: Mutex<System>,
     last_cpu_refresh: Mutex<Instant>,
+    #[allow(dead_code)]
+    prev_win_times: Mutex<Option<(u64, u64, u64, Instant)>>,
+    last_cpu_pct: Mutex<f32>,
     app_start: Instant,
 }
 
@@ -24,56 +115,103 @@ impl HealthMonitor {
                 .with_memory(MemoryRefreshKind::everything()),
         );
         system.refresh_cpu_usage();
-        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
-        system.refresh_cpu_usage();
         system.refresh_memory();
+
+        #[cfg(windows)]
+        let initial_win = read_windows_system_times()
+            .ok()
+            .map(|(i, k, u)| (i, k, u, Instant::now()));
+        #[cfg(not(windows))]
+        let initial_win: Option<(u64, u64, u64, Instant)> = None;
 
         Self {
             system: Mutex::new(system),
             last_cpu_refresh: Mutex::new(Instant::now()),
+            prev_win_times: Mutex::new(initial_win),
+            last_cpu_pct: Mutex::new(0.0),
             app_start: Instant::now(),
         }
     }
 
-    pub fn snapshot(&self) -> Result<HealthSnapshot, String> {
+    /// Reads CPU usage without sleeping unless `require_fresh_window` is true and no fresh delta exists.
+    fn sample_cpu_percent(&self, require_fresh_window: bool) -> Result<f32, String> {
+        #[cfg(windows)]
+        {
+            if let Ok(t1) = read_windows_system_times() {
+                let mut guard = self.prev_win_times.lock().map_err(|e| e.to_string())?;
+                if let Some((pi, pk, pu, at)) = *guard {
+                    let elapsed = at.elapsed();
+                    if elapsed >= FRESH_CPU_MIN_WINDOW
+                        && (!require_fresh_window || elapsed <= FRESH_CPU_MAX_WINDOW)
+                    {
+                        let pct = compute_cpu_percent_from_times((pi, pk, pu), t1);
+                        *guard = Some((t1.0, t1.1, t1.2, Instant::now()));
+                        if let Ok(mut cached) = self.last_cpu_pct.lock() {
+                            *cached = pct;
+                        }
+                        return Ok(pct);
+                    }
+                }
+                if !require_fresh_window {
+                    return Ok(self.last_cpu_pct.lock().map(|v| *v).unwrap_or(0.0));
+                }
+                // Baseline is missing, too recent, or stale (>45s): release lock, sample over 250ms.
+                *guard = Some((t1.0, t1.1, t1.2, Instant::now()));
+                drop(guard);
+
+                std::thread::sleep(FRESH_CPU_SAMPLE_WAIT);
+                let t2 = read_windows_system_times()?;
+                let pct = compute_cpu_percent_from_times(t1, t2);
+                if let Ok(mut g2) = self.prev_win_times.lock() {
+                    *g2 = Some((t2.0, t2.1, t2.2, Instant::now()));
+                }
+                if let Ok(mut cached) = self.last_cpu_pct.lock() {
+                    *cached = pct;
+                }
+                return Ok(pct);
+            }
+        }
+
+        // Fallback (non-Windows or if GetSystemTimes ever fails)
         let mut system = self.system.lock().map_err(|e| e.to_string())?;
         let mut last_refresh = self.last_cpu_refresh.lock().map_err(|e| e.to_string())?;
-
-        if last_refresh.elapsed() >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL {
+        let elapsed = last_refresh.elapsed();
+        if require_fresh_window && (elapsed < sysinfo::MINIMUM_CPU_UPDATE_INTERVAL || elapsed > FRESH_CPU_MAX_WINDOW) {
+            system.refresh_cpu_usage();
+            std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+            system.refresh_cpu_usage();
+            *last_refresh = Instant::now();
+        } else if elapsed >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL {
             system.refresh_cpu_usage();
             *last_refresh = Instant::now();
         }
-        system.refresh_memory();
 
-        let cpu_usage_percent = if system.cpus().is_empty() {
-            0.0_f32
-        } else {
-            system.cpus().iter().map(|cpu| cpu.cpu_usage()).sum::<f32>()
-                / system.cpus().len() as f32
+        let pct = clamp_percent(system.global_cpu_usage() as f64);
+        if let Ok(mut cached) = self.last_cpu_pct.lock() {
+            *cached = pct;
+        }
+        Ok(pct)
+    }
+
+    fn collect_snapshot(&self, require_fresh_window: bool) -> Result<HealthSnapshot, String> {
+        let cpu_usage_percent = self.sample_cpu_percent(require_fresh_window)?;
+
+        let (memory_total_bytes, memory_used_bytes) = {
+            let mut system = self.system.lock().map_err(|e| e.to_string())?;
+            system.refresh_memory();
+            (system.total_memory(), system.used_memory())
         };
-
-        let memory_total_bytes = system.total_memory();
-        let memory_used_bytes = system.used_memory();
         let memory_used_percent = if memory_total_bytes == 0 {
             0.0_f32
         } else {
-            (memory_used_bytes as f64 / memory_total_bytes as f64 * 100.0) as f32
+            clamp_percent((memory_used_bytes as f64 / memory_total_bytes as f64) * 100.0)
         };
 
         let disks = Disks::new_with_refreshed_list();
-        let (disk_total, disk_used) = disks.list().iter().fold((0_u64, 0_u64), |acc, disk| {
-            let total = disk.total_space();
-            let available = disk.available_space();
-            let used = total.saturating_sub(available);
-            (acc.0 + total, acc.1 + used)
-        });
-        let disk_usage_percent = if disk_total == 0 {
-            0.0_f32
-        } else {
-            (disk_used as f64 / disk_total as f64 * 100.0) as f32
-        };
+        let disk_usage_percent = compute_disk_usage_percent(&disks);
 
         let uptime_seconds = self.app_start.elapsed().as_secs();
+        let os_uptime_seconds = System::uptime();
 
         Ok(HealthSnapshot {
             cpu_usage_percent,
@@ -83,8 +221,20 @@ impl HealthMonitor {
             disk_usage_percent,
             uptime_seconds,
             uptime_label: format_uptime(uptime_seconds),
-            last_checked_at: Local::now().format("%I:%M %p").to_string(),
+            os_uptime_seconds,
+            os_uptime_label: format_uptime(os_uptime_seconds),
+            last_checked_at: Local::now().to_rfc3339(),
         })
+    }
+
+    #[allow(dead_code)]
+    pub fn snapshot(&self) -> Result<HealthSnapshot, String> {
+        self.collect_snapshot(false)
+    }
+
+    /// Samples an instantaneous live CPU window (~250ms if stale/cold) plus live memory & disks.
+    pub fn snapshot_fresh(&self) -> Result<HealthSnapshot, String> {
+        self.collect_snapshot(true)
     }
 }
 
@@ -98,6 +248,8 @@ pub struct HealthSnapshot {
     pub disk_usage_percent: f32,
     pub uptime_seconds: u64,
     pub uptime_label: String,
+    pub os_uptime_seconds: u64,
+    pub os_uptime_label: String,
     pub last_checked_at: String,
 }
 
@@ -113,6 +265,11 @@ pub fn format_uptime(seconds: u64) -> String {
 
 fn today_stamp() -> String {
     Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn now_seconds_since_midnight() -> i64 {
+    let now = Local::now();
+    (now.hour() as i64) * 3600 + (now.minute() as i64) * 60 + (now.second() as i64)
 }
 
 fn now_minutes() -> i64 {
@@ -154,9 +311,9 @@ fn block_duration_minutes(start: &str, end: &str) -> i64 {
 }
 
 fn remaining_seconds(end: &str) -> i64 {
-    let now = now_minutes();
+    let now_secs = now_seconds_since_midnight();
     parse_hhmm(end)
-        .map(|end_min| (end_min - now).max(0) * 60)
+        .map(|end_min| (end_min * 60 - now_secs).max(0))
         .unwrap_or(0)
 }
 
@@ -169,8 +326,9 @@ fn focus_score_label(score: i32) -> &'static str {
         90..=100 => "Optimal Focus",
         75..=89 => "Strong Focus",
         50..=74 => "Moderate Focus",
-        25..=49 => "At Risk",
-        _ => "Critical — Refocus",
+        25..=49 => "Building Momentum",
+        1..=24 => "Warming Up",
+        _ => "Ready to Focus",
     }
 }
 
@@ -338,18 +496,36 @@ fn format_focus_minutes(minutes: i64) -> String {
 }
 
 fn resource_label(resource_type: &str, resource_value: &str) -> String {
+    if let Some(url) = crate::launcher::resolve_resource_url(resource_type, resource_value) {
+        if let Ok(parsed) = url::Url::parse(&url) {
+            if let Some(host) = parsed.host_str() {
+                let clean_host = host.strip_prefix("www.").unwrap_or(host);
+                if clean_host.contains("youtube.com") || clean_host == "youtu.be" {
+                    return "YouTube".to_string();
+                }
+                if clean_host.contains("google.com") {
+                    return "Google Search".to_string();
+                }
+                if clean_host == "docs.python.org" {
+                    return "Python Docs".to_string();
+                }
+                return clean_host.to_string();
+            }
+        }
+    }
+
     let path_label = std::path::Path::new(resource_value)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(resource_value);
 
     match resource_type {
-        "ide" => path_label.to_string(),
-        "pdf_viewer" => path_label.to_string(),
-        "toolchain" => path_label.to_string(),
+        "ide" | "pdf_viewer" | "toolchain" | "app" => {
+            path_label.strip_suffix(".exe").unwrap_or(path_label).to_string()
+        }
         "documentation" => "Documentation".to_string(),
         "learning_domain" => resource_value.replace('-', " "),
-        "book_folder" | "documentation_folder" => {
+        "book_folder" | "documentation_folder" | "folder" => {
             std::path::Path::new(resource_value)
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -360,34 +536,53 @@ fn resource_label(resource_type: &str, resource_value: &str) -> String {
     }
 }
 
+fn format_resource_item(resource_type: &str, resource_value: &str) -> serde_json::Value {
+    let effective_value = crate::launcher::resolve_resource_url(resource_type, resource_value)
+        .unwrap_or_else(|| resource_value.to_string());
+    let effective_type = if resource_type == "learning_domain" {
+        "website"
+    } else {
+        resource_type
+    };
+    serde_json::json!({
+        "resourceType": effective_type,
+        "resourceValue": effective_value,
+        "label": resource_label(effective_type, &effective_value),
+        "sub": effective_value,
+    })
+}
+
 fn load_resources_for_schedule(
     conn: &rusqlite::Connection,
     schedule_id: i64,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT resource_type, resource_value
-             FROM assigned_resources
-             WHERE schedule_id = ?1
-             ORDER BY id ASC",
-        )
-        .map_err(|e| format!("prepare resources query: {e}"))?;
+    let targets = crate::scheduler::collect_block_launch_targets(conn, schedule_id)?;
+    Ok(targets
+        .into_iter()
+        .map(|(rtype, val)| format_resource_item(&rtype, &val))
+        .collect())
+}
 
-    let rows = stmt
-        .query_map([schedule_id], |row| {
-            let resource_type: String = row.get(0)?;
-            let resource_value: String = row.get(1)?;
-            Ok(serde_json::json!({
-                "resourceType": resource_type,
-                "resourceValue": resource_value,
-                "label": resource_label(&resource_type, &resource_value),
-                "sub": resource_value,
-            }))
-        })
-        .map_err(|e| format!("query resources: {e}"))?;
-
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("collect resources: {e}"))
+fn build_resume_items_from_snapshot(
+    snapshot: &crate::workspace::WorkspaceSnapshot,
+) -> Vec<serde_json::Value> {
+    let mut items = Vec::new();
+    for tab in &snapshot.open_tabs {
+        let lower = tab.to_ascii_lowercase();
+        let rtype = if lower.contains("youtube.com") || lower.contains("youtu.be") {
+            "youtube"
+        } else {
+            "website"
+        };
+        items.push(format_resource_item(rtype, tab));
+    }
+    for app in &snapshot.open_apps {
+        items.push(format_resource_item("app", app));
+    }
+    for folder in &snapshot.open_folders {
+        items.push(format_resource_item("folder", folder));
+    }
+    items
 }
 
 fn count_violations_today(pool: &DbPool) -> Result<i64, String> {
@@ -403,6 +598,20 @@ fn count_violations_today(pool: &DbPool) -> Result<i64, String> {
 }
 
 fn focus_score_for_date(conn: &rusqlite::Connection, date_stamp: &str) -> Result<i32, String> {
+    let delta_sum: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(COALESCE(score_delta, 0)), 0)
+             FROM focus_logs
+             WHERE date(created_at) = date(?1)",
+            [date_stamp],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("sum daily score deltas: {e}"))?;
+
+    if delta_sum != 0 {
+        return Ok((FOCUS_SCORE_BASE + delta_sum as i32).clamp(0, 100));
+    }
+
     let mut stmt = conn
         .prepare(
             "SELECT violation_kind
@@ -438,7 +647,7 @@ fn compute_productivity_trend(pool: &DbPool) -> Result<serde_json::Value, String
         let day = today - Duration::days(offset);
         let stamp = day.format("%Y-%m-%d").to_string();
         let score = if offset == 0 {
-            crate::db::read_focus_score_from_conn(&conn).unwrap_or(100)
+            crate::db::read_focus_score_from_conn(&conn).unwrap_or(0)
         } else {
             focus_score_for_date(&conn, &stamp)?
         };
@@ -543,9 +752,33 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
     let (session_items, recommended_resources) = if let Some(row) = current {
         let resources = load_resources_for_schedule(&conn, row.id)?;
         (resources.clone(), resources)
+    } else if let Some(next_row) = next {
+        let resources = load_resources_for_schedule(&conn, next_row.id)?;
+        (Vec::new(), resources)
     } else {
         (Vec::new(), Vec::new())
     };
+
+    let parsed_snapshot = crate::workspace::load_latest_workspace_snapshot(pool).ok().flatten();
+    let resume_items = parsed_snapshot
+        .as_ref()
+        .map(build_resume_items_from_snapshot)
+        .unwrap_or_default();
+    let latest_snapshot_json = parsed_snapshot.map(|snap| {
+        serde_json::json!({
+            "id": snap.id.unwrap_or(0).to_string(),
+            "capturedAt": snap.captured_at,
+            "openApps": snap.open_apps,
+            "openFolders": snap.open_folders,
+            "openTabs": snap.open_tabs,
+        })
+    });
+
+    let violations_today = productivity_stats
+        .get("violationsToday")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let now_secs = now_seconds_since_midnight();
 
     let health_restart_limit_hours: u64 = crate::db::read_system_setting(pool, "health_restart_limit_hours")
         .unwrap_or_default()
@@ -576,10 +809,14 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         "focusLabel": focus_score_label(focus_score),
         "focusMessage": if focus_score >= 90 {
             "Keep going! You are doing awesome."
-        } else if focus_score >= 70 {
-            "Stay disciplined — minor distractions detected."
+        } else if focus_score >= 50 {
+            "Solid progress — stay disciplined to grow your score."
+        } else if focus_score > 0 {
+            "Building momentum — finish focus blocks to earn points."
+        } else if violations_today > 0 {
+            "Refocus now — distractions detected."
         } else {
-            "Refocus now — violations are impacting your score."
+            "Start and complete a focus session to earn focus points."
         },
         "currentTask": build_current_task(current),
         "nextTask": build_next_task(next),
@@ -589,6 +826,8 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         "productivityStats": productivity_stats,
         "sessionItems": session_items,
         "recommendedResources": recommended_resources,
+        "resumeItems": resume_items,
+        "latestSnapshot": latest_snapshot_json,
         "upcomingSchedule": schedule.iter().map(|row| {
             let start = parse_hhmm(&row.start_time).unwrap_or(0);
             let end = parse_hhmm(&row.end_time).unwrap_or(0);
@@ -614,6 +853,8 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
                     serde_json::Value::Null
                 },
                 "scheduleId": row.id,
+                // Seconds until this block starts (0 once it has started). Drives "BREAK IN".
+                "startsInSeconds": (start * 60 - now_secs).max(0),
             })
         }).collect::<Vec<_>>(),
     }))
@@ -687,8 +928,56 @@ pub fn fetch_recent_violations(pool: &DbPool, limit: usize) -> Result<Vec<serde_
 pub fn persist_health_to_db(pool: &DbPool, snapshot: &HealthSnapshot) -> Result<(), String> {
     crate::db::update_health_snapshot(
         pool,
-        snapshot.cpu_usage_percent,
-        snapshot.memory_used_percent,
+        clamp_percent(snapshot.cpu_usage_percent as f64),
+        clamp_percent(snapshot.memory_used_percent as f64),
         0,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_percent_handles_bounds_and_non_finite() {
+        assert_eq!(clamp_percent(f64::NAN), 0.0);
+        assert_eq!(clamp_percent(f64::INFINITY), 0.0);
+        assert_eq!(clamp_percent(-12.5), 0.0);
+        assert_eq!(clamp_percent(104.2), 100.0);
+        assert!((clamp_percent(48.5) - 48.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn cpu_times_delta_calculates_expected_busy_percent() {
+        // kernel includes idle: 300 idle delta, 700 kernel delta, 300 user delta -> total = 1000, busy = 700 (70%)
+        let pct = compute_cpu_percent_from_times((1000, 5000, 2000), (1300, 5700, 2300));
+        assert!((pct - 70.0).abs() < 0.01);
+
+        // zero delta never divides by zero or yields 100%
+        assert_eq!(compute_cpu_percent_from_times((500, 500, 500), (500, 500, 500)), 0.0);
+    }
+
+    #[test]
+    fn disk_pairs_aggregates_cleanly() {
+        let pct = compute_disk_usage_from_pairs(&[(1000, 250), (1000, 750)]);
+        assert!((pct - 50.0).abs() < 0.01);
+        assert_eq!(compute_disk_usage_from_pairs(&[]), 0.0);
+    }
+
+    #[test]
+    fn format_uptime_formats_minutes_and_hours() {
+        assert_eq!(format_uptime(0), "0m");
+        assert_eq!(format_uptime(125), "2m");
+        assert_eq!(format_uptime(3665), "1h01m");
+    }
+
+    #[test]
+    fn snapshot_fresh_returns_finite_ranges_and_valid_timestamp() {
+        let monitor = HealthMonitor::new();
+        let snap = monitor.snapshot_fresh().expect("fresh snapshot should succeed");
+        assert!(snap.cpu_usage_percent.is_finite() && snap.cpu_usage_percent >= 0.0 && snap.cpu_usage_percent <= 100.0);
+        assert!(snap.memory_used_percent.is_finite() && snap.memory_used_percent >= 0.0 && snap.memory_used_percent <= 100.0);
+        assert!(snap.disk_usage_percent.is_finite() && snap.disk_usage_percent >= 0.0 && snap.disk_usage_percent <= 100.0);
+        assert!(chrono::DateTime::parse_from_rfc3339(&snap.last_checked_at).is_ok());
+    }
 }

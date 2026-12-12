@@ -73,3 +73,7 @@ src.zip
 
 
 
+
+# Strix security scan output
+strix_runs/
+agent_runs/

@@ -1,10 +1,10 @@
 use crate::db::DbPool;
+use crate::launcher;
 use chrono::Local;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use sysinfo::{ProcessesToUpdate, System};
@@ -28,6 +28,16 @@ pub struct WorkspaceSnapshot {
     pub open_tabs: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceResumeReport {
+    pub apps_launched: usize,
+    pub folders_launched: usize,
+    pub tabs_launched: usize,
+    pub failures: Vec<String>,
+    pub message: String,
+}
+
 struct WindowEntry {
     title: String,
     pid: u32,
@@ -45,17 +55,59 @@ pub fn capture_workspace(pool: &DbPool) -> Result<String, String> {
     Ok(id.to_string())
 }
 
-/// Loads a snapshot and restores apps, folders, and tabs in parallel.
-/// Individual launch failures are logged but do not abort the cycle.
-pub fn resume_workspace(pool: &DbPool, snapshot_id: &str) -> Result<(), String> {
+/// Captures live state only when non-empty and changed relative to the latest saved snapshot.
+pub fn capture_workspace_if_meaningful(pool: &DbPool) -> Result<Option<String>, String> {
+    let mut snapshot = build_snapshot_from_environment()?;
+    if snapshot.open_apps.is_empty()
+        && snapshot.open_folders.is_empty()
+        && snapshot.open_tabs.is_empty()
+    {
+        return Ok(None);
+    }
+
+    if let Ok(Some(prev)) = load_latest_workspace_snapshot(pool) {
+        if prev.open_apps == snapshot.open_apps
+            && prev.open_folders == snapshot.open_folders
+            && prev.open_tabs == snapshot.open_tabs
+        {
+            return Ok(None);
+        }
+    }
+
+    let id = persist_snapshot(pool, &mut snapshot)?;
+    Ok(Some(id.to_string()))
+}
+
+/// Spawns a periodic background snapshotter so pre-restart state survives sudden OS reboots.
+pub fn spawn_workspace_autosave(pool: DbPool) {
+    tauri::async_runtime::spawn(async move {
+        // Wait at boot so the user has time to inspect / click "Resume Workspace" before any overwrite.
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        loop {
+            let p = pool.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                if let Err(err) = capture_workspace_if_meaningful(&p) {
+                    eprintln!("[SDES Workspace] autosave failed: {err}");
+                }
+            })
+            .await;
+            tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+        }
+    });
+}
+
+/// Loads a snapshot and restores apps, folders, and tabs in parallel, returning counts.
+pub fn resume_workspace_detailed(
+    pool: &DbPool,
+    snapshot_id: &str,
+) -> Result<WorkspaceResumeReport, String> {
     let id: i64 = snapshot_id
         .trim()
         .parse()
         .map_err(|_| format!("invalid snapshot id: {snapshot_id}"))?;
 
     let snapshot = load_snapshot(pool, id)?;
-    restore_snapshot(snapshot);
-    Ok(())
+    Ok(restore_snapshot(pool, snapshot))
 }
 
 fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
@@ -115,6 +167,11 @@ fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
         }
     }
 
+    // Include live open browser tab URLs reported by the companion browser extension.
+    for url in crate::web_enforcer::get_active_browser_tabs() {
+        open_tabs.insert(url);
+    }
+
     let captured_at = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
     Ok(WorkspaceSnapshot {
@@ -141,11 +198,51 @@ fn persist_snapshot(pool: &DbPool, snapshot: &mut WorkspaceSnapshot) -> Result<i
     let id = conn.last_insert_rowid();
     snapshot.id = Some(id);
 
+    let _ = conn.execute(
+        "DELETE FROM workspace_snapshots
+         WHERE id NOT IN (
+             SELECT id FROM workspace_snapshots
+             ORDER BY datetime(captured_at) DESC, id DESC
+             LIMIT 25
+         )",
+        [],
+    );
+
     if let Ok(dir) = crate::db::app_data_dir() {
         let _ = std::fs::write(dir.join("workspace_snapshot.json"), &payload);
     }
 
     Ok(id)
+}
+
+/// Returns the most recently captured parsed workspace snapshot, if any.
+pub fn load_latest_workspace_snapshot(pool: &DbPool) -> Result<Option<WorkspaceSnapshot>, String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let row = conn
+        .query_row(
+            "SELECT id, captured_at, payload_json FROM workspace_snapshots
+             ORDER BY datetime(captured_at) DESC, id DESC LIMIT 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| format!("query latest parsed snapshot: {e}"))?;
+
+    Ok(row.and_then(|(id, captured_at, payload_json)| {
+        serde_json::from_str::<WorkspaceSnapshot>(&payload_json)
+            .ok()
+            .map(|mut s| {
+                s.id = Some(id);
+                s.captured_at = captured_at;
+                s
+            })
+    }))
 }
 
 /// Returns the most recently captured workspace snapshot id and metadata.
@@ -154,7 +251,7 @@ pub fn get_latest_workspace_snapshot(pool: &DbPool) -> Result<Option<serde_json:
     let row = conn
         .query_row(
             "SELECT id, captured_at, payload_json FROM workspace_snapshots
-             ORDER BY datetime(captured_at) DESC LIMIT 1",
+             ORDER BY datetime(captured_at) DESC, id DESC LIMIT 1",
             [],
             |row| {
                 Ok((
@@ -192,33 +289,66 @@ fn load_snapshot(pool: &DbPool, id: i64) -> Result<WorkspaceSnapshot, String> {
     })
 }
 
-fn restore_snapshot(snapshot: WorkspaceSnapshot) {
+fn is_browser_exe_path(path: &str) -> bool {
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe"
+    )
+}
+
+fn restore_snapshot(pool: &DbPool, snapshot: WorkspaceSnapshot) -> WorkspaceResumeReport {
     let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let apps_ok = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let folders_ok = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tabs_ok = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut handles = Vec::new();
+    let has_saved_tabs = !snapshot.open_tabs.is_empty();
 
     for app in snapshot.open_apps {
+        // Avoid launching a duplicate blank browser if explicit saved tab URLs will already open in the browser.
+        if has_saved_tabs && is_browser_exe_path(&app) {
+            continue;
+        }
         let errors = Arc::clone(&errors);
+        let pool_clone = pool.clone();
+        let apps_ok = Arc::clone(&apps_ok);
         handles.push(thread::spawn(move || {
-            if let Err(err) = launch_app(&app) {
-                log_restore_error(&errors, err);
+            match launcher::launch_app_safe(Some(&pool_clone), &app) {
+                Ok(()) => {
+                    apps_ok.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(err) => log_restore_error(&errors, err),
             }
         }));
     }
 
     for folder in snapshot.open_folders {
         let errors = Arc::clone(&errors);
+        let folders_ok = Arc::clone(&folders_ok);
         handles.push(thread::spawn(move || {
-            if let Err(err) = launch_folder(&folder) {
-                log_restore_error(&errors, err);
+            match launcher::launch_folder_safe(&folder) {
+                Ok(()) => {
+                    folders_ok.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(err) => log_restore_error(&errors, err),
             }
         }));
     }
 
     for url in snapshot.open_tabs {
         let errors = Arc::clone(&errors);
+        let tabs_ok = Arc::clone(&tabs_ok);
         handles.push(thread::spawn(move || {
-            if let Err(err) = launch_url(&url) {
-                log_restore_error(&errors, err);
+            match launcher::launch_url_safe(&url) {
+                Ok(()) => {
+                    tabs_ok.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(err) => log_restore_error(&errors, err),
             }
         }));
     }
@@ -238,9 +368,22 @@ fn restore_snapshot(snapshot: WorkspaceSnapshot) {
             "[SDES Workspace] restore completed with {} failure(s):",
             failures.len()
         );
-        for failure in failures {
+        for failure in &failures {
             eprintln!("  - {failure}");
         }
+    }
+
+    let a = apps_ok.load(std::sync::atomic::Ordering::Relaxed);
+    let f = folders_ok.load(std::sync::atomic::Ordering::Relaxed);
+    let t = tabs_ok.load(std::sync::atomic::Ordering::Relaxed);
+    let message = format!("Restored {a} app(s), {f} folder(s), and {t} browser tab(s).");
+
+    WorkspaceResumeReport {
+        apps_launched: a,
+        folders_launched: f,
+        tabs_launched: t,
+        failures,
+        message,
     }
 }
 
@@ -249,124 +392,6 @@ fn log_restore_error(errors: &Arc<Mutex<Vec<String>>>, message: String) {
     if let Ok(mut list) = errors.lock() {
         list.push(message);
     }
-}
-
-fn launch_app(path: &str) -> Result<(), String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return Err("empty application path".to_string());
-    }
-
-    let file = Path::new(trimmed);
-    if !file.exists() {
-        return Err(format!("application not found: {trimmed}"));
-    }
-
-    #[cfg(windows)]
-    {
-        Command::new(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to launch app {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        // On macOS, use open command
-        let _ = std::process::Command::new("open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open app {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // On Linux, try to launch with xdg-open or directly
-        let _ = std::process::Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open app {trimmed}: {e}"))?;
-    }
-
-    Ok(())
-}
-
-fn launch_folder(path: &str) -> Result<(), String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return Err("empty folder path".to_string());
-    }
-
-    if !Path::new(trimmed).is_dir() {
-        return Err(format!("folder not found: {trimmed}"));
-    }
-
-    #[cfg(windows)]
-    {
-        Command::new("explorer")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        // On macOS, use open command
-        let _ = std::process::Command::new("open")
-            .arg("-R")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // On Linux, use xdg-open
-        let _ = std::process::Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open folder {trimmed}: {e}"))?;
-    }
-
-    Ok(())
-}
-
-fn launch_url(url: &str) -> Result<(), String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return Err("empty url".to_string());
-    }
-
-    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
-        return Err(format!("unsupported url scheme: {trimmed}"));
-    }
-
-    #[cfg(windows)]
-    {
-        Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
-            .spawn()
-            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        // On macOS, use open command
-        let _ = std::process::Command::new("open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // On Linux, use xdg-open
-        let _ = std::process::Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()
-            .map_err(|e| format!("failed to open url {trimmed}: {e}"))?;
-    }
-
-    Ok(())
 }
 
 fn collect_visible_windows() -> Vec<WindowEntry> {
@@ -387,145 +412,91 @@ fn collect_visible_windows() -> Vec<WindowEntry> {
 
     #[cfg(target_os = "macos")]
     {
-        // macOS: use CGWindowListCopyWindowInfo to get on-screen windows
+        // macOS: every running app bundle (…/Name.app/Contents/MacOS/…) counts as an open window.
+        // Uses sysinfo only — no private CoreGraphics/Objective-C calls, no extra permissions.
         let mut entries = Vec::new();
-        
-        let options = kCGWindowListOptionOnScreenOnly;
-        let windows: *mut c_void = unsafe {
-            CGWindowListCopyWindowInfo(options, kCGNullWindowID)
-        };
-        
-        if !windows.is_null() {
-            let count = unsafe { objc_msg_send::<id>(windows, "count") };
-            
-            for i in 0..count {
-                let window_dict: *mut c_void = unsafe {
-                    objc_msg_send::<id>(windows, "objectAtIndex:", i)
-                };
-                
-                if window_dict.is_null() {
-                    continue;
-                }
-                
-                // Get the title
-                let title: String = unsafe {
-                    let key = "kCGWindowOwnerName\0" as *const u8 as *const c_void;
-                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
-                    if !value.is_null() {
-                        let string: id = unsafe { *(value as *const id) };
-                        let mut buffer = [0u8; 256];
-                        if CFStringGetCString(string, &mut buffer, buffer.len(), 4 /* NSUTF8StringEncoding */) {
-                            String::from_utf8_lossy(&buffer).trim().to_string()
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
-                };
-                
-                // Get the PID
-                let pid: u32 = unsafe {
-                    let key = "kCGWindowOwnerPID\0" as *const u8 as *const c_void;
-                    let value: *mut c_void = objc_msg_send(window_dict, "objectForKey:", key);
-                    if !value.is_null() {
-                        let number: id = unsafe { *(value as *const id) };
-                        let pid_val: i64 = unsafe { objc_msg_send(number, "integerValue") };
-                        pid_val as u32
-                    } else {
-                        0
-                    }
-                };
-                
-                if !title.is_empty() && pid > 0 {
-                    entries.push(WindowEntry {
-                        title,
-                        pid,
-                    });
-                }
+        let mut sys = System::new();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        for (pid, proc_) in sys.processes() {
+            let Some(exe) = proc_.exe().and_then(|p| p.to_str()) else { continue };
+            let Some(idx) = exe.find(".app/Contents/MacOS/") else { continue };
+            let bundle = &exe[..idx];
+            let name = bundle.rsplit('/').next().unwrap_or(bundle).to_string();
+            if name.is_empty() || bundle.starts_with("/System/") {
+                continue;
             }
+            entries.push(WindowEntry { title: name, pid: pid.as_u32() });
         }
-        
-        // Release
-        unsafe { CFRelease(windows) };
-        
-        entries
+        return entries;
     }
 
     #[cfg(target_os = "linux")]
     {
-        // Linux: try xlsclients first
+        // Try X11 `wmctrl -lp` first (works cleanly on X11/Xwayland sessions when installed)
         let mut entries = Vec::new();
-        
-        let output = std::process::Command::new("xlsclients")
-            .args(["-tree"])
-            .output();
-        
-        if let Ok(output) = &output {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            for line in stdout.lines() {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Some(pid_str) = parts.get(1) {
-                        if let Ok(pid) = pid_str.parse::<u32>() {
+        if let Ok(output) = std::process::Command::new("wmctrl").args(["-lp"]).output() {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                for line in stdout.lines() {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() >= 5 {
+                        if let Ok(pid) = parts[2].parse::<u32>() {
                             if pid > 4 {
-                                // Try to get the window title from /proc
-                                let cmdline_path = format!("/proc/{}/cmdline", pid_str);
-                                if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
-                                    let title = cmdline
-                                        .splitn(2, '\0')
-                                        .next()
-                                        .unwrap_or("")
-                                        .to_string();
-                                    if !title.is_empty() {
-                                        entries.push(WindowEntry {
-                                            title,
-                                            pid,
-                                        });
-                                    }
+                                let title = parts[4..].join(" ");
+                                if !title.trim().is_empty() {
+                                    entries.push(WindowEntry { title, pid });
                                 }
                             }
                         }
                     }
                 }
             }
-        } else {
-            // xlsclients not available, try /proc-based approach
-            if let Ok(entries_dir) = std::fs::read_dir("/proc") {
-                for entry in entries_dir.flatten() {
-                    let name = entry.file_name();
-                    let name_str = match name.to_str() {
-                        Some(s) => s,
-                        None => continue,
-                    };
-                    
-                    if !name_str.parse::<u64>().is_ok() {
-                        continue;
-                    }
-                    
-                    let pid = name_str.parse::<u32>().unwrap_or(0);
-                    if pid == 0 || pid <= 4 {
-                        continue;
-                    }
-                    
-                    let cmdline_path = format!("/proc/{}/cmdline", name_str);
-                    if let Ok(cmdline) = std::fs::read_to_string(&cmdline_path) {
-                        let title = cmdline
-                            .splitn(2, '\0')
-                            .next()
-                            .unwrap_or("")
-                            .to_string();
-                        if !title.is_empty() {
-                            entries.push(WindowEntry {
-                                title,
-                                pid,
-                            });
-                        }
-                    }
+        }
+        if !entries.is_empty() {
+            return entries;
+        }
+
+        // Wayland/RHEL fallback: inspect user GUI/session processes instead of non-PID `xlsclients`
+        let mut sys = System::new();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        let uid_self = sysinfo::get_current_pid()
+            .ok()
+            .and_then(|p| sys.process(p))
+            .and_then(|p| p.user_id().cloned());
+
+        for (pid, process) in sys.processes() {
+            let pid_u32 = pid.as_u32();
+            if pid_u32 <= 4 {
+                continue;
+            }
+            if let Some(ref me) = uid_self {
+                if process.user_id() != Some(me) {
+                    continue;
+                }
+            }
+            let Some(exe) = process.exe().and_then(|p| p.to_str()) else {
+                continue;
+            };
+            let key = crate::process_policy::process_key(exe);
+            if crate::process_policy::is_os_protected(&key) || !should_capture_app(exe) {
+                continue;
+            }
+            // Capture processes belonging to a graphical session or recognized dev/browser tools
+            let has_gui_env = process.environ().iter().any(|e| {
+                let s = e.to_string_lossy();
+                s.starts_with("WAYLAND_DISPLAY=") || s.starts_with("DISPLAY=")
+            });
+            if has_gui_env || is_dev_executable(exe) {
+                let title = process.name().to_string_lossy().into_owned();
+                if !title.trim().is_empty() {
+                    entries.push(WindowEntry {
+                        title,
+                        pid: pid_u32,
+                    });
                 }
             }
         }
-        
+
         entries
     }
 }
@@ -645,6 +616,11 @@ fn collect_process_map() -> std::collections::HashMap<u32, ProcessSnapshot> {
 }
 
 fn should_capture_app(exe_path: &str) -> bool {
+    let key = crate::process_policy::process_key(exe_path);
+    if key.is_empty() || crate::process_policy::is_os_protected(&key) {
+        return false;
+    }
+
     let name = Path::new(exe_path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -696,32 +672,43 @@ fn is_system_process(name: &str) -> bool {
 }
 
 fn is_dev_executable(exe_path: &str) -> bool {
-    let name = Path::new(exe_path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
+    let key = crate::process_policy::process_key(exe_path);
     matches!(
-        name.as_str(),
-        "code.exe"
-            | "devenv.exe"
-            | "idea64.exe"
-            | "webstorm64.exe"
-            | "pycharm64.exe"
-            | "pycharm.exe"
-            | "rider64.exe"
-            | "goland64.exe"
-            | "clion64.exe"
-            | "notepad++.exe"
-            | "windowsterminal.exe"
-            | "wt.exe"
-            | "powershell.exe"
-            | "pwsh.exe"
-            | "cmd.exe"
-            | "msedge.exe"
-            | "chrome.exe"
-            | "firefox.exe"
+        key.as_str(),
+        "code"
+            | "devenv"
+            | "idea"
+            | "idea64"
+            | "webstorm"
+            | "webstorm64"
+            | "pycharm"
+            | "pycharm64"
+            | "rider"
+            | "rider64"
+            | "goland"
+            | "goland64"
+            | "clion"
+            | "clion64"
+            | "notepad++"
+            | "windowsterminal"
+            | "wt"
+            | "powershell"
+            | "pwsh"
+            | "cmd"
+            | "gnome-terminal"
+            | "kgx"
+            | "konsole"
+            | "kitty"
+            | "alacritty"
+            | "msedge"
+            | "microsoft-edge"
+            | "chrome"
+            | "google-chrome"
+            | "chromium"
+            | "chromium-browser"
+            | "brave"
+            | "brave-browser"
+            | "firefox"
     )
 }
 

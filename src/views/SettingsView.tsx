@@ -5,8 +5,10 @@ import {
   Lock, Key, Timer, ShieldCheck, Trash2, Download,
   CheckCircle, MessageCircle, Globe2,
   ChevronDown, ChevronRight, AlertTriangle, Info,
-  Target, Clock, Check, X, Type, User, Briefcase, Sliders
+  Target, Clock, Check, X, Type, User, Briefcase, Sliders, Smartphone, FolderOpen, FileText, ExternalLink
 } from "lucide-react";
+import { getVersion } from "@tauri-apps/api/app";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import UpdateModal from "../components/shared/UpdateModal";
@@ -14,14 +16,38 @@ import { check } from "@tauri-apps/plugin-updater";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
 import { useAppearance, FONT_OPTIONS, BG_OPTIONS, THEME_OPTIONS } from "../context/AppearanceContext";
-import { useTheme, type AppTheme } from "../context/ThemeContext";
 import {
   fetchAnalyticsSummary,
   getSystemSettings,
   updateSystemSetting,
   changePassword,
   factoryReset,
+  checkInitStatus,
+  exportProductivityReport,
+  getExtensionStatus,
+  openExtensionFolder,
+  sendTestOsNotification,
+  inTauriShell,
+  errorCode,
+  errorText,
+  getHostOsLabel,
+  getHostNotificationCenterName,
+  getHostKeyringName,
+  type ExtensionStatus,
 } from "../lib/tauriApi";
+
+const WEBSITE_URL = "https://sdes-eight.vercel.app/";
+const REPO_URL = "https://github.com/ravichandrareddy-projects/SDES_desktop";
+const GROQ_KEYS_URL = "https://console.groq.com/keys";
+
+function detectPlatform(): string {
+  const label = getHostOsLabel();
+  return label === "Desktop" ? "Unknown" : label;
+}
+
+async function openExternal(url: string) {
+  try { await openUrl(url); } catch { window.open(url, "_blank"); }
+}
 
 /* ─── Constants ─── */
 const TABS = ["General", "Focus Engine", "Schedule & Breaks", "Appearance", "Notifications", "Security", "Integrations", "Advanced"] as const;
@@ -64,9 +90,9 @@ const goalMinutesToLabel = (v: string): string => `${Math.round(parseInt(v, 10) 
 
 /* ─── Glass Card shared styles matching Reports screen exactly ─── */
 const GLASS_STYLE: React.CSSProperties = {
-  background: "rgba(255,255,255,0.05)",
-  backdropFilter: "blur(0.5px)",
-  WebkitBackdropFilter: "blur(0.5px)",
+  background: "rgba(var(--glass-tint-rgb, 10, 30, 16), var(--glass-opacity, 0.30))",
+  backdropFilter: "blur(var(--glass-blur, 16px))",
+  WebkitBackdropFilter: "blur(var(--glass-blur, 16px))",
   borderRadius: "var(--card-radius, 18px)",
   border: "1px solid rgba(6,182,212,0.18)",
   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
@@ -127,23 +153,23 @@ function SelectDropdown({
           boxShadow: "0 16px 48px rgba(0,0,0,0.6), 0 0 20px rgba(6,182,212,0.08)",
         }}>
           {options.map(opt => (
-            <div
-              key={opt}
-              onClick={() => { onChange(opt); setOpen(false); }}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-                padding: "8px 12px", borderRadius: 7, cursor: "pointer",
-                color: opt === value ? "#06b6d4" : "#94a3b8",
-                fontSize: 12, fontWeight: 600, letterSpacing: "0.04em",
-                background: opt === value ? "rgba(6,182,212,0.08)" : "transparent",
-                transition: "all 0.15s ease",
-              }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "rgba(6,182,212,0.1)"; (e.currentTarget as HTMLElement).style.color = "#e2e8f0"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = opt === value ? "rgba(6,182,212,0.08)" : "transparent"; (e.currentTarget as HTMLElement).style.color = opt === value ? "#06b6d4" : "#94a3b8"; }}
-            >
-              {opt}
-              {opt === value && <Check size={12} style={{ color: "#06b6d4" }} />}
-            </div>
+              <div
+                key={opt}
+                onClick={() => { onChange(opt); setOpen(false); }}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: "8px 12px", borderRadius: 7, cursor: "pointer",
+                  color: opt === value ? "var(--tab-active-color, #22d3ee)" : "#94a3b8",
+                  fontSize: 12, fontWeight: 600, letterSpacing: "0.04em",
+                  background: opt === value ? "rgba(var(--tab-active-color-rgb, 34, 211, 238), 0.12)" : "transparent",
+                  transition: "all 0.15s ease",
+                }}
+                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "rgba(var(--tab-active-color-rgb, 34, 211, 238), 0.14)"; (e.currentTarget as HTMLElement).style.color = "#f1f5f9"; }}
+                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = opt === value ? "rgba(var(--tab-active-color-rgb, 34, 211, 238), 0.12)" : "transparent"; (e.currentTarget as HTMLElement).style.color = opt === value ? "var(--tab-active-color, #22d3ee)" : "#94a3b8"; }}
+              >
+                {opt}
+                {opt === value && <Check size={12} style={{ color: "var(--tab-active-color, #22d3ee)" }} />}
+              </div>
           ))}
         </div>
       )}
@@ -200,7 +226,7 @@ function SettingRow({
           <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 12, fontWeight: 600, letterSpacing: "0.03em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
             {label}
           </div>
-          <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, letterSpacing: "0.02em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+          <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, letterSpacing: "0.02em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
             {sub}
           </div>
         </div>
@@ -242,7 +268,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Main Text Colour</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -275,7 +301,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Heading Colour</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -308,7 +334,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Subtext Color</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Colour for secondary descriptions and minor text globally</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Colour for secondary descriptions and minor text globally</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -342,7 +368,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sidebar Text Colour</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -375,7 +401,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Colour</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -408,7 +434,7 @@ function TextAndInterfaceColorsCard() {
           </div>
           <div>
             <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Text Colour</div>
-            <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -447,11 +473,11 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
     if (!next || next !== confirm) { toast.error("Passwords do not match"); return; }
     setSaving(true);
     try {
-      await changePassword(next);
-      toast.success("Password changed successfully");
+      await changePassword(next, current);
+      toast.success("Emergency password saved");
       onClose();
-    } catch {
-      toast.error("Failed to change password");
+    } catch (e) {
+      toast.error(errorText(e) || "Failed to change password");
     } finally { setSaving(false); }
   };
 
@@ -470,7 +496,7 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer" }}><X size={18} /></button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <input style={inputStyle} type="password" placeholder="Current Password" value={current} onChange={e => setCurrent(e.target.value)} />
+          <input style={inputStyle} type="password" placeholder="Current Password (leave empty if none set yet)" value={current} onChange={e => setCurrent(e.target.value)} />
           <input style={inputStyle} type="password" placeholder="New Password" value={next} onChange={e => setNext(e.target.value)} />
           <input style={inputStyle} type="password" placeholder="Confirm New Password" value={confirm} onChange={e => setConfirm(e.target.value)} />
           <button
@@ -500,11 +526,18 @@ function DeleteModal({ onClose }: { onClose: () => void }) {
     if (confirm !== "DELETE") { toast.error('Type "DELETE" to confirm'); return; }
     setDeleting(true);
     try {
+      if (!inTauriShell()) {
+        localStorage.removeItem("sdes_onboarding_done");
+        toast.success("Browser preview preferences cleared. Reopening Onboarding…");
+        onClose();
+        window.dispatchEvent(new CustomEvent("open_onboarding"));
+        return;
+      }
       await factoryReset();
       toast.success("All data deleted. SDES will restart.");
       onClose();
-    } catch {
-      toast.error("Failed to delete data");
+    } catch (e) {
+      toast.error(errorText(e) || "Failed to delete data");
     } finally { setDeleting(false); }
   };
 
@@ -541,7 +574,7 @@ function DeleteModal({ onClose }: { onClose: () => void }) {
 }
 
 /* ─── Slider ─── */
-function GlassSlider({ value, min = 0, max = 100, onChange }: { value: number; min?: number; max?: number; onChange: (v: number) => void }) {
+function GlassSlider({ value, min = 0, max = 100, unit = "%", onChange }: { value: number; min?: number; max?: number; unit?: string; onChange: (v: number) => void }) {
   const pct = ((value - min) / (max - min)) * 100;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, width: 140 }}>
@@ -553,7 +586,7 @@ function GlassSlider({ value, min = 0, max = 100, onChange }: { value: number; m
           style={{ position: "absolute", inset: 0, width: "100%", opacity: 0, cursor: "pointer", height: "100%" }}
         />
       </div>
-      <span style={{ color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 36, textAlign: "right" }}>{value}%</span>
+      <span style={{ color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "monospace", minWidth: 42, textAlign: "right" }}>{value}{unit}</span>
     </div>
   );
 }
@@ -565,7 +598,6 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const { isTauri } = useTelemetry();
   const { prefs: animPrefs, updatePref: updateAnimPref } = useAnimations();
   const appearance = useAppearance();
-  const { theme, setTheme } = useTheme();
 
   const [activeTab, setActiveTab] = useState<Tab>("General");
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -574,12 +606,41 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateObj, setUpdateObj] = useState<any>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [appVersion, setAppVersion] = useState("0.2.0");
+  const [aiKeyInput, setAiKeyInput] = useState("");
+  const [aiKeyConfigured, setAiKeyConfigured] = useState(false);
+  const [aiKeyHint, setAiKeyHint] = useState("");
+  const [aiProvider, setAiProvider] = useState("auto");
+  const [aiModel, setAiModel] = useState("");
+  const [aiBaseUrl, setAiBaseUrl] = useState("");
+  const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
+  const [dbPath, setDbPath] = useState("");
+  const [mobileRequired, setMobileRequired] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    getVersion().then(v => { if (v) setAppVersion(v); }).catch(() => {});
+    checkInitStatus().then(st => setDbPath(st.databasePath)).catch(() => {});
+    getSystemSettings().then(st => {
+      setAiKeyConfigured(st.ai_key_configured === "1");
+      setAiKeyHint(st.ai_key_hint || "");
+      if (st.ai_provider) setAiProvider(st.ai_provider);
+      if (st.ai_model) setAiModel(st.ai_model);
+      if (st.ai_base_url) setAiBaseUrl(st.ai_base_url);
+      setMobileRequired(["1", "true", "on", "yes"].includes((st.strict_mobile_required ?? "").toLowerCase()));
+    }).catch(() => {});
+    const poll = () => getExtensionStatus().then(setExtStatus).catch(() => {});
+    poll();
+    const iv = setInterval(poll, 5000);
+    return () => clearInterval(iv);
+  }, [isTauri]);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     try {
       if (!isTauri) {
-        toast.info("Update check: SDES V3 is on latest build (v0.1.0)");
+        toast.info(`Update check: you're on v${appVersion}`);
         setCheckingUpdate(false);
         return;
       }
@@ -589,10 +650,12 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         setShowUpdateModal(true);
         toast.success(`Update available: v${update.version}`);
       } else {
-        toast.success("SDES V3 is up to date!");
+        toast.success(`SDES is up to date (v${appVersion}).`);
       }
     } catch {
-      toast.info("Update check complete: You are running the latest version (v0.1.0)");
+      // In-app updates aren't configured for this build → send people to the download page.
+      toast.info(`You're on v${appVersion}. Opening the download page to check for a newer version…`, { duration: 6000 });
+      void openExternal(WEBSITE_URL);
     } finally {
       setCheckingUpdate(false);
     }
@@ -624,6 +687,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const [toggles, setToggles] = useState({
     startup: true, tray: true, updates: true, sound: true, tips: true, data: false,
     reminder: true, breakRem: true, distraction: true, quiet: false,
+    osNotifications: true, autoLaunchResources: true,
     password: true, encryption: true, weekendSchedule: false, smartBreaks: true,
     animations: true, compactMode: false,
   });
@@ -650,8 +714,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       if (s.language) setLanguage(s.language);
       if (s.encryption_enabled !== undefined) setToggles(p => ({ ...p, encryption: flag(s.encryption_enabled, true) }));
       if (s.weekend_schedule !== undefined) setToggles(p => ({ ...p, weekendSchedule: flag(s.weekend_schedule, false) }));
-      if (s.break_reminders !== undefined) setToggles(p => ({ ...p, reminder: flag(s.break_reminders, true) }));
-      if (s.distraction_alerts !== undefined) setToggles(p => ({ ...p, breakRem: flag(s.distraction_alerts, true) }));
+      if (s.break_reminders !== undefined) setToggles(p => ({ ...p, reminder: flag(s.break_reminders, true), breakRem: flag(s.break_reminders, true) }));
+      if (s.distraction_alerts !== undefined) setToggles(p => ({ ...p, distraction: flag(s.distraction_alerts, true) }));
+      if (s.os_notifications_enabled !== undefined) setToggles(p => ({ ...p, osNotifications: flag(s.os_notifications_enabled, true) }));
+      if (s.auto_launch_resources !== undefined) setToggles(p => ({ ...p, autoLaunchResources: flag(s.auto_launch_resources, true) }));
       if (s.accent_color) setAccentColor(s.accent_color);
       if (s.default_focus_mode) setFocusMode(s.default_focus_mode);
       if (s.distraction_block_level) setBlockLevel(s.distraction_block_level.charAt(0).toUpperCase() + s.distraction_block_level.slice(1).toLowerCase());
@@ -671,12 +737,16 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   }, [isTauri]);
 
   /* ── Persist to backend + toast ── */
-  const saveSetting = useCallback(async (key: string, value: string, label?: string) => {
+  const saveSetting = useCallback(async (key: string, value: string, label?: string): Promise<boolean> => {
     if (isTauri) {
       try {
         await updateSystemSetting(key, value);
         if (label) toast.success(label, { duration: 5000 });
-      } catch { /* silently ignore non-critical setting errors */ }
+      } catch (e) {
+        // e.g. LOCKED_DURING_FOCUS — tell the user instead of silently ignoring it
+        toast.error(errorText(e) || "Could not save this setting", { duration: 6000 });
+        return false;
+      }
     } else {
       localStorage.setItem(key, value);
       if (label) toast.success(label, { duration: 5000 });
@@ -684,13 +754,17 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     if (key.startsWith("profile_")) {
       window.dispatchEvent(new CustomEvent("profile_updated"));
     }
+    return true;
   }, [isTauri]);
 
   const setToggle = useCallback((key: keyof typeof toggles, enabled: boolean, dbKey?: string, successMsg?: string) => {
     setToggles(p => ({ ...p, [key]: enabled }));
     const val = enabled ? "1" : "0";
-    if (dbKey) void saveSetting(dbKey, val, successMsg);
-    else if (successMsg) toast.success(successMsg, { duration: 5000 });
+    if (dbKey) {
+      void saveSetting(dbKey, val, successMsg).then(ok => {
+        if (!ok) setToggles(p => ({ ...p, [key]: !enabled })); // revert if refused
+      });
+    } else if (successMsg) toast.success(successMsg, { duration: 5000 });
   }, [saveSetting]);
 
   const handleSelectChange = useCallback(<T extends string>(
@@ -699,8 +773,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     value: T,
     label: string,
   ) => {
-    setter(value);
-    void saveSetting(dbKey, value, `${label}: ${value}`);
+    let previous: T | undefined;
+    setter(p => { previous = p; return value; });
+    void saveSetting(dbKey, value, `${label}: ${value}`).then(ok => {
+      if (!ok && previous !== undefined) setter(previous as T); // revert if refused
+    });
   }, [saveSetting]);
 
   /* ─── Export ─── */
@@ -719,6 +796,12 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     } catch { toast.error("Export failed"); }
   };
 
+  const handleRestoreDefault = useCallback(() => {
+    appearance.resetToDefault();
+    setAccentColor("#06b6d4");
+    toast.success("Default UI & glass restored!", { duration: 5000 });
+  }, [appearance]);
+
   /* ─── Tab Content Renderer ─── */
   const renderContent = () => {
     switch (activeTab) {
@@ -727,6 +810,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "General":
         return (
           <>
+            <div id="sdes-user-profile" />
             <SectionCard title="User Profile" accentColor="#a855f7" style={{ marginBottom: 16 }}>
               <SettingRow icon={User} label="Name / Username" sub="How SDES should address you" accent="#06b6d4"
                 right={
@@ -808,12 +892,18 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SectionCard title="General Preferences">
               <SettingRow icon={Globe} label="Language" sub="App display language" accent="#06b6d4"
                 right={<SelectDropdown value={language} options={LANGUAGES} label="Language"
-                  onChange={v => handleSelectChange(setLanguage, "language", v, "Language")} />}
+                  onChange={v => {
+                    if (v !== "English") {
+                      toast.info(`${v} translation isn't available yet — SDES stays in English for now.`, { duration: 5000 });
+                      return;
+                    }
+                    handleSelectChange<string>(setLanguage, "language", v as string, "Language");
+                  }} />}
               />
               <SettingRow icon={Power} label="Health Restart Limit (Hours)" sub="Notify for a restart after uptime exceeds this limit" accent="#ef4444"
                 right={<SettingInput value={healthRestartLimit} onChange={setHealthRestartLimit} onBlur={() => saveSetting("health_restart_limit_hours", healthRestartLimit, "Health restart limit saved")} />}
               />
-            <SettingRow icon={Power} label="Start on System Startup" sub="Launch SDES automatically when Windows starts" accent="#22c55e"
+            <SettingRow icon={Power} label="Start on System Startup" sub="Launch SDES automatically when your computer starts" accent="#22c55e"
               right={<ToggleSwitch enabled={toggles.startup} onChange={v => setToggle("startup", v, "startup_enabled", v ? "SDES will start on boot ✓" : "Startup disabled")} />}
             />
             <SettingRow icon={Minimize} label="Minimize to System Tray" sub="Keep SDES running in the background" accent="#06b6d4"
@@ -847,6 +937,21 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             />
             <SettingRow icon={Lightbulb} label="Show Tips & Suggestions" sub="Display helpful productivity tips" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.tips} onChange={v => setToggle("tips", v, "notification_profile", v ? "Tips enabled" : "Tips disabled")} />}
+            />
+            <SettingRow icon={Sparkles} label="Guided Setup & Onboarding" sub="Replay the 4-step laptop scan, rules, alerts, and browser extension wizard" accent="#22d3ee"
+              right={
+                <button
+                  onClick={() => window.dispatchEvent(new CustomEvent("open_onboarding"))}
+                  style={{
+                    padding: "7px 14px", borderRadius: 8, cursor: "pointer",
+                    background: "rgba(6,182,212,0.12)", border: "1px solid rgba(6,182,212,0.35)",
+                    color: "#22d3ee", fontSize: 12, fontWeight: 700,
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  }}
+                >
+                  Open Onboarding
+                </button>
+              }
             />
             <SettingRow icon={Database} label="Anonymous Data Collection" sub="Help improve SDES by sharing usage data" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.data} onChange={v => setToggle("data", v, "stealth_mode", v ? "Data collection enabled" : "Data collection disabled")} />}
@@ -917,6 +1022,9 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={Sparkles} label="Smart Breaks" sub="Suggest breaks based on your focus patterns" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.smartBreaks} onChange={v => setToggle("smartBreaks", v, "smart_breaks", v ? "Smart Breaks enabled" : "Smart Breaks disabled")} />}
             />
+            <SettingRow icon={Monitor} label="Auto-Launch Block Resources" sub="Automatically open scheduled apps and study URLs when a focus block begins" accent="#06b6d4"
+              right={<ToggleSwitch enabled={toggles.autoLaunchResources} onChange={v => setToggle("autoLaunchResources", v, "auto_launch_resources", v ? "Auto-launch enabled" : "Auto-launch disabled")} />}
+            />
             <div style={{ height: 6 }} />
           </SectionCard>
         );
@@ -927,16 +1035,55 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* ── Theme Settings ── */}
             <SectionCard title="App Theme" accentColor="#3b82f6" style={{ zIndex: 11, position: 'relative' }}>
-              <SettingRow icon={Palette} label="Active Theme" sub="Select the overall appearance theme for the application" accent="#3b82f6"
+              <SettingRow icon={Palette} label="Active Theme" sub="Select a theme to test, or click Default to restore the current UI & glass preset" accent="#3b82f6"
+                right={
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <SelectDropdown
+                      value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Aurora Night"}
+                      options={THEME_OPTIONS.map(t => t.label)}
+                      label="Theme"
+                      onChange={v => {
+                        const theme = THEME_OPTIONS.find(t => t.label === v);
+                        if (theme) {
+                          appearance.setTheme(theme.id);
+                          toast.success(`Theme set to: ${theme.label}`, { duration: 5000 });
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      title="Restore previous Default UI, glass & tint"
+                      onClick={handleRestoreDefault}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        padding: "7px 12px", borderRadius: 8, cursor: "pointer",
+                        background: appearance.themeId === "aurora_night" ? "rgba(6,182,212,0.16)" : "rgba(255,255,255,0.06)",
+                        border: appearance.themeId === "aurora_night" ? "1px solid rgba(6,182,212,0.4)" : "1px solid rgba(255,255,255,0.14)",
+                        color: appearance.themeId === "aurora_night" ? "#22d3ee" : "var(--text-primary, #e2e8f0)",
+                        fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
+                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                        transition: "all 0.2s ease", whiteSpace: "nowrap",
+                      }}
+                    >
+                      <RefreshCw size={12} /> Default
+                    </button>
+                  </div>
+                }
+              />
+              <SettingRow icon={Monitor} label="Background Image" sub={appearance.themeId === "aurora_night" ? "Choose wallpaper for Aurora Night" : "Theme uses its built-in wallpaper — pick one to switch to Aurora Night"} accent="#06b6d4"
                 right={<SelectDropdown
-                  value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Aurora Night"}
-                  options={THEME_OPTIONS.map(t => t.label)}
-                  label="Theme"
+                  value={appearance.themeId === "aurora_night" ? (BG_OPTIONS.find(b => b.id === appearance.bgId)?.label || "Aurora") : "Theme Built-in"}
+                  options={BG_OPTIONS.map(b => b.label)}
+                  label="Background Image"
                   onChange={v => {
-                    const theme = THEME_OPTIONS.find(t => t.label === v);
-                    if (theme) {
-                      appearance.setTheme(theme.id);
-                      toast.success(`Theme set to: ${theme.label}`, { duration: 5000 });
+                    const bg = BG_OPTIONS.find(b => b.label === v);
+                    if (bg) {
+                      if (appearance.themeId !== "aurora_night") {
+                        appearance.setTheme("aurora_night");
+                      }
+                      appearance.setBg(bg.id);
+                      toast.success(`Background set to: ${bg.label}`, { duration: 5000 });
                     }
                   }}
                 />}
@@ -1020,7 +1167,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Glass Design System</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Switch between liquid glass reflections and clean plain translucent backdrops</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Switch between liquid glass reflections and clean plain translucent backdrops</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.3)', padding: 4, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)' }}>
@@ -1061,10 +1208,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Corner Radius</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sharpness of card corners — 0 = square, 28 = very rounded</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sharpness of card corners — 0 = square, 28 = very rounded</div>
                   </div>
                 </div>
-                <GlassSlider value={appearance.borderRadius} min={0} max={28}
+                <GlassSlider value={appearance.borderRadius} min={0} max={28} unit="px"
                   onChange={v => { appearance.setBorderRadius(v); }}
                 />
               </div>
@@ -1077,10 +1224,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Background Blur</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Intensity of the frosted glass effect — 0 = clear, 50 = max blur</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Intensity of the frosted glass effect — 0 = clear, 50 = max blur</div>
                   </div>
                 </div>
-                <GlassSlider value={appearance.glassBlur} min={0} max={50}
+                <GlassSlider value={appearance.glassBlur} min={0} max={50} unit="px"
                   onChange={v => { appearance.setGlassBlur(v); }}
                 />
               </div>
@@ -1093,7 +1240,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Card Opacity</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Transparency of cards — 0 = invisible, 100 = solid</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Transparency of cards — 0 = invisible, 100 = solid</div>
                   </div>
                 </div>
                 <GlassSlider value={appearance.glassOpacity} min={0} max={100}
@@ -1109,7 +1256,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Glass Tint Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to tint the card background</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to tint the card background</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1142,7 +1289,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Main Text Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the primary text colour</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1175,7 +1322,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Heading Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Drag the colour swatch to change the colour of large page headings</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1210,7 +1357,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Sidebar Text Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the text and label color inside the left sidebar</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1243,7 +1390,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the active text and accent color of the top tabs</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1276,7 +1423,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                   <div>
                     <div style={{ color: "var(--text-primary, #e2e8f0)", fontSize: 13, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Top Slide Pages Text Colour</div>
-                    <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Change the inactive text color of the top tabs</div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1322,22 +1469,41 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               />
               <div style={{ height: 6 }} />
 
-              <button
-                className="glass-btn"
-                onClick={() => {
-                  appearance.saveAppearanceSettings();
-                  toast.success("Appearance settings saved successfully!", { duration: 5000 });
-                }}
-                style={{
-                  width: "100%", padding: "14px", marginTop: "10px",
-                  background: "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))",
-                  border: "1px solid rgba(6,182,212,0.3)", borderRadius: 12,
-                  color: "#06b6d4", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                  letterSpacing: "0.08em", cursor: "pointer", transition: "all 0.2s ease"
-                }}
-              >
-                SAVE APPEARANCE SETTINGS
-              </button>
+              <div style={{ display: "flex", gap: 12, marginTop: "10px" }}>
+                <button
+                  type="button"
+                  className="glass-btn"
+                  title="Restore previous Default UI, glass & tint"
+                  onClick={handleRestoreDefault}
+                  style={{
+                    flex: "0 0 auto", padding: "14px 20px",
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.16)", borderRadius: 12,
+                    color: "var(--text-primary, #f1f5f9)", fontSize: 13, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.06em", cursor: "pointer", transition: "all 0.2s ease",
+                    display: "inline-flex", alignItems: "center", gap: 8,
+                  }}
+                >
+                  <RefreshCw size={14} /> Default
+                </button>
+                <button
+                  type="button"
+                  className="glass-btn"
+                  onClick={() => {
+                    appearance.saveAppearanceSettings();
+                    toast.success("Appearance settings saved successfully!", { duration: 5000 });
+                  }}
+                  style={{
+                    flex: 1, padding: "14px",
+                    background: "linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))",
+                    border: "1px solid rgba(6,182,212,0.3)", borderRadius: 12,
+                    color: "#06b6d4", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.08em", cursor: "pointer", transition: "all 0.2s ease"
+                  }}
+                >
+                  SAVE APPEARANCE SETTINGS
+                </button>
+              </div>
             </SectionCard>
           </div>
         );
@@ -1346,6 +1512,33 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Notifications":
         return (
           <SectionCard title="Notification Settings" accentColor="#f59e0b">
+            <SettingRow icon={Bell} label={getHostNotificationCenterName()} sub="Pop up native laptop notifications outside SDES when tasks start, finish, or block" accent="#06b6d4"
+              right={<ToggleSwitch enabled={toggles.osNotifications} onChange={v => setToggle("osNotifications", v, "os_notifications_enabled", v ? "External OS notifications on" : "External OS notifications off")} />}
+            />
+            <SettingRow icon={ExternalLink} label="Test OS Notification" sub="Send a sample alert to your laptop Notification Panel right now" accent="#22c55e"
+              right={
+                <button
+                  onClick={() => {
+                    if (!inTauriShell()) {
+                      toast.info("External OS notifications require running inside the desktop app.");
+                      return;
+                    }
+                    void sendTestOsNotification().then(
+                      () => toast.success(`Sent test alert to ${getHostNotificationCenterName()}`),
+                      (e) => toast.error(errorText(e) || "Failed to send OS notification"),
+                    );
+                  }}
+                  style={{
+                    padding: "7px 14px", borderRadius: 8, cursor: "pointer",
+                    background: "rgba(34,197,94,0.12)", border: "1px solid rgba(34,197,94,0.35)",
+                    color: "#22c55e", fontSize: 12, fontWeight: 700,
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em",
+                  }}
+                >
+                  Send Test Alert
+                </button>
+              }
+            />
             <SettingRow icon={Bell} label="Break Reminders" sub="Notify you when it's time for a break" accent="#f59e0b"
               right={<ToggleSwitch enabled={toggles.breakRem} onChange={v => setToggle("breakRem", v, "break_reminders", v ? "Break reminders on" : "Break reminders off")} />}
             />
@@ -1362,7 +1555,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                       onChange={e => { setQuietStart(e.target.value); void saveSetting("quiet_start", e.target.value); }}
                       style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
                     />
-                    <span style={{ color: "var(--text-muted, #475569)", fontSize: 11 }}>to</span>
+                    <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11 }}>to</span>
                     <input
                       type="time"
                       value={quietEnd === "07:00 AM" ? "07:00" : quietEnd}
@@ -1385,7 +1578,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={Lock} label="Password Protection" sub="Require a password to change SDES settings" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.password} onChange={v => setToggle("password", v, "enforcement_password", v ? "Password protection enabled" : "Password protection disabled")} />}
             />
-            <SettingRow icon={Key} label="Change Password" sub="Update your SDES enforcement password" accent="#f59e0b"
+            <SettingRow icon={Key} label="Emergency Password" sub="Needed to pause a scheduled focus block or unlock SDES. Let a parent or friend set it." accent="#f59e0b"
               right={
                 <button
                   onClick={() => setShowPasswordModal(true)}
@@ -1401,7 +1594,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               right={<SelectDropdown value={autoLock} options={AUTO_LOCK_TIMES} label="Auto Lock"
                 onChange={v => handleSelectChange(setAutoLock, "auto_lock_time", v, "Auto Lock")} />}
             />
-            <SettingRow icon={ShieldCheck} label="Data Encryption" sub="Encrypt all stored focus data and settings at rest" accent="#22c55e"
+            <SettingRow icon={ShieldCheck} label="Data Encryption (preview)" sub="Saves your preference. At-rest encryption arrives in a later update; data never leaves this device." accent="#22c55e"
               right={<ToggleSwitch enabled={toggles.encryption} onChange={v => setToggle("encryption", v, "encryption_enabled", v ? "Encryption enabled" : "Encryption disabled")} />}
             />
             <SettingRow icon={Download} label="Export Data" sub="Download all your data as a JSON file" accent="#06b6d4"
@@ -1435,29 +1628,153 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       /* ══ INTEGRATIONS ══ */
       case "Integrations":
         return (
-          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-            <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(6,182,212,0.06)", border: "1px solid rgba(6,182,212,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
-              <Globe2 size={28} style={{ color: "#06b6d4" }} />
-            </div>
-            <div style={{ color: "var(--text-white, #fff)", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Integrations — Coming Soon</div>
-            <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-              Connect SDES with your favourite tools, productivity apps, and development environments to streamline your workflow.
-            </p>
-          </div>
+          <>
+            <SectionCard title="AI Assistant (Any LLM Provider)" accentColor="#06b6d4" style={{ marginBottom: 16 }}>
+              <SettingRow icon={Sparkles} label="AI Provider" sub="Auto-detects Groq (gsk_), OpenAI (sk-), Gemini (AIza), Claude (sk-ant-), OpenRouter, or custom OpenAI-compatible endpoints." accent="#06b6d4"
+                right={
+                  <select
+                    value={aiProvider}
+                    onChange={e => {
+                      const v = e.target.value;
+                      setAiProvider(v);
+                      void saveSetting("ai_provider", v, `AI provider set to ${v}`);
+                    }}
+                    style={{ width: 200, padding: "7px 10px", borderRadius: 8, background: "rgba(8,12,24,0.85)", border: "1px solid rgba(255,255,255,0.12)", color: "var(--text-primary, #e2e8f0)", fontSize: 12, outline: "none" }}
+                  >
+                    <option value="auto">Auto-detect from Key</option>
+                    <option value="groq">Groq</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="anthropic">Anthropic Claude</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="custom">Custom / Local Ollama</option>
+                  </select>
+                }
+              />
+              <SettingRow icon={Lock} label="AI API Key"
+                sub={aiKeyConfigured
+                  ? `Stored securely in ${getHostKeyringName()} (${aiKeyHint || "configured"}). Paste a new key to replace it.`
+                  : `Accepts any LLM API key (Groq, OpenAI, Gemini, Claude, OpenRouter, etc.). Stored in ${getHostKeyringName()}.`}
+                accent="#06b6d4"
+                right={
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input type="password" value={aiKeyInput} placeholder={aiKeyConfigured ? aiKeyHint || "••••••••" : "Paste any LLM API key…"}
+                      onChange={e => setAiKeyInput(e.target.value)}
+                      style={{ width: 190, padding: "7px 10px", borderRadius: 8, background: "rgba(8,12,24,0.25)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 12, outline: "none" }} />
+                    <button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => {
+                      const k = aiKeyInput.trim();
+                      if (!k && aiKeyConfigured) { toast.info("Enter a new key or click Clear to remove the saved key"); return; }
+                      void saveSetting("ai_api_key", k, k ? "AI API key saved to OS Credential Manager" : "AI API key removed").then(ok => {
+                        if (ok) {
+                          setAiKeyConfigured(!!k);
+                          setAiKeyHint(k ? `${k.slice(0, 4)}••••${k.slice(-4)}` : "");
+                          setAiKeyInput("");
+                        }
+                      });
+                    }}>{aiKeyConfigured && !aiKeyInput.trim() ? <><Check size={12} /> Saved</> : "Save"}</button>
+                    {aiKeyConfigured && (
+                      <button style={{ padding: "7px 10px", borderRadius: 8, cursor: "pointer", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.28)", color: "#f87171", fontSize: 12, fontWeight: 600 }}
+                        onClick={() => {
+                          void saveSetting("ai_api_key", "", "AI API key removed").then(ok => {
+                            if (ok) { setAiKeyConfigured(false); setAiKeyHint(""); setAiKeyInput(""); }
+                          });
+                        }}>Clear</button>
+                    )}
+                  </div>
+                }
+              />
+              <SettingRow icon={Sliders} label="Model ID (Optional)" sub="Leave blank to use your provider's fast default model (e.g. gpt-4o-mini, gemini-2.5-flash, claude-3-5-haiku-latest, llama-3.1-8b-instant)." accent="#a855f7"
+                right={
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input type="text" value={aiModel} placeholder="Auto default"
+                      onChange={e => setAiModel(e.target.value)}
+                      style={{ width: 190, padding: "7px 10px", borderRadius: 8, background: "rgba(8,12,24,0.25)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 12, outline: "none" }} />
+                    <button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(168,85,247,0.08)", border: "1px solid rgba(168,85,247,0.3)", color: "#c084fc", fontSize: 12, fontWeight: 600 }}
+                      onClick={() => void saveSetting("ai_model", aiModel.trim(), aiModel.trim() ? "AI model updated" : "Reset to provider default model")}>Apply</button>
+                  </div>
+                }
+              />
+              <SettingRow icon={Globe2} label="Custom Base URL (Optional)" sub="For OpenAI-compatible APIs or local LLMs (e.g. http://127.0.0.1:11434/v1 for Ollama). Remote URLs require https://." accent="#22c55e"
+                right={
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input type="text" value={aiBaseUrl} placeholder="https://api.openai.com/v1"
+                      onChange={e => setAiBaseUrl(e.target.value)}
+                      style={{ width: 190, padding: "7px 10px", borderRadius: 8, background: "rgba(8,12,24,0.25)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 12, outline: "none" }} />
+                    <button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(34,197,94,0.08)", border: "1px solid rgba(34,197,94,0.3)", color: "#4ade80", fontSize: 12, fontWeight: 600 }}
+                      onClick={() => void saveSetting("ai_base_url", aiBaseUrl.trim(), aiBaseUrl.trim() ? "Custom AI endpoint saved" : "Custom endpoint cleared")}>Save</button>
+                  </div>
+                }
+              />
+              <SettingRow icon={ExternalLink} label="Get a free API key" sub="Get a Groq, Google AI Studio, OpenAI, or OpenRouter key and paste it above." accent="#a855f7"
+                right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => void openExternal(GROQ_KEYS_URL)}>Get Free Key <ExternalLink size={12} /></button>}
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+
+            <SectionCard title="Browser Extension" accentColor="#22c55e" style={{ marginBottom: 16 }}>
+              <SettingRow icon={Globe2} label="Status"
+                sub={!extStatus?.connected ? "Not connected. Install the SDES extension and keep this app open."
+                  : !extStatus.incognitoAllowed ? "Connected, but 'Allow in Incognito' is OFF. Browsers are closed during focus blocks until you turn it on."
+                  : "Connected and protecting incognito windows."}
+                accent={!extStatus?.connected ? "#ef4444" : !extStatus.incognitoAllowed ? "#f59e0b" : "#22c55e"}
+                right={<span style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", color: !extStatus?.connected ? "#ef4444" : !extStatus.incognitoAllowed ? "#f59e0b" : "#22c55e" }}>
+                  {!extStatus?.connected ? "OFFLINE" : !extStatus.incognitoAllowed ? "NEEDS INCOGNITO" : "PROTECTED"}</span>}
+              />
+              <SettingRow icon={Download} label="Get the extension" sub="Open the bundled extension folder or download from the SDES website, then enable Allow in Incognito." accent="#06b6d4"
+                right={
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {inTauriShell() && (
+                      <button
+                        style={{ padding: "7px 12px", borderRadius: 8, cursor: "pointer", background: "rgba(168,85,247,0.12)", border: "1px solid rgba(168,85,247,0.35)", color: "#c084fc", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }}
+                        onClick={() => void openExtensionFolder().then((p) => toast.success(`Opened ${p}`)).catch((e) => toast.error(errorText(e)))}
+                      >
+                        <FolderOpen size={12} /> Open Folder
+                      </button>
+                    )}
+                    <button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => void openExternal(WEBSITE_URL)}>Download <ExternalLink size={12} /></button>
+                  </div>
+                }
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+
+            <SectionCard title="Phone Companion" accentColor="#a855f7">
+              <SettingRow icon={Smartphone} label="Pair your phone" sub="Scan a QR code with the SDES mobile app (same Wi-Fi)." accent="#a855f7"
+                right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => window.dispatchEvent(new CustomEvent("open_mobile_pairing"))}>Pair phone</button>}
+              />
+              <SettingRow icon={Lock} label="Require phone to start" sub="Only allow manually starting a focus session while the phone app is connected." accent="#f59e0b"
+                right={<ToggleSwitch enabled={mobileRequired} onChange={v => {
+                  setMobileRequired(v);
+                  void saveSetting("strict_mobile_required", v ? "1" : "0", v ? "Phone now required to start" : "Phone no longer required").then(ok => { if (!ok) setMobileRequired(!v); });
+                }} />}
+              />
+              <div style={{ height: 6 }} />
+            </SectionCard>
+          </>
         );
 
       /* ══ ADVANCED ══ */
       case "Advanced":
         return (
-          <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "60px 24px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-            <div style={{ width: 60, height: 60, borderRadius: "50%", background: "rgba(168,85,247,0.06)", border: "1px solid rgba(168,85,247,0.15)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
-              <Sparkles size={28} style={{ color: "#a855f7" }} />
-            </div>
-            <div style={{ color: "var(--text-white, #fff)", fontSize: 15, fontWeight: 700, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", marginBottom: 8 }}>Advanced Config — Coming Soon</div>
-            <p style={{ color: "var(--text-muted, #475569)", fontSize: 12, maxWidth: 340, lineHeight: 1.7, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-              Tune deep engine parameters, process scheduling priority, and low-level enforcement mechanisms.
-            </p>
-          </div>
+          <SectionCard title="Advanced" accentColor="#a855f7">
+            <SettingRow icon={Database} label="Data folder" sub={dbPath || "Where SDES keeps its local database"} accent="#06b6d4"
+              right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} disabled={!dbPath} onClick={() => { void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")); }}>
+                <FolderOpen size={12} /> Show</button>}
+            />
+            <SettingRow icon={FileText} label="Export focus report (CSV)" sub="Sessions, focus time and blocked items as a spreadsheet file." accent="#22c55e"
+              right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={async () => {
+                try { const path = await exportProductivityReport("csv"); toast.success("Report saved", { description: path, duration: 8000 }); }
+                catch (e) { toast.error(errorText(e) || "Export failed"); }
+              }}><Download size={12} /> Export</button>}
+            />
+            <SettingRow icon={RefreshCw} label="Rescan installed apps" sub="Find newly installed apps so they can be allowed or blocked." accent="#a855f7"
+              right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => { void onRescan?.(); toast.info("Rescanning applications…"); }}><RefreshCw size={12} /> Rescan</button>}
+            />
+            <SettingRow icon={Info} label="App version" sub={`SDES v${appVersion} · ${detectPlatform()}`} accent="#f59e0b"
+              right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>{checkingUpdate ? "Checking…" : "Check for updates"}</button>}
+            />
+            <div style={{ height: 6 }} />
+          </SectionCard>
         );
 
       default: return null;
@@ -1474,8 +1791,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
       {/* ── Header ── */}
       <div style={{ marginBottom: 14 }}>
-        <h1 style={{ color: "var(--text-white, #fff)", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em", lineHeight: 1 }}>SETTINGS</h1>
-        <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Customise your experience and system preferences</p>
+        <h1 style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em", lineHeight: 1 }}>SETTINGS</h1>
+        <p style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>Customise your experience and system preferences</p>
       </div>
 
       {/* ── Sub-nav Tabs — wrapped in a single horizontal glass card ── */}
@@ -1537,11 +1854,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 )}
               </div>
               <div style={{ color: "var(--text-white, #fff)", fontSize: 14, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>{username ? username.toUpperCase() : "NO NAME"}</div>
-              <div style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>valtooy@example.com</div>
+              <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 2, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{role || "Add your role in General"}{focusTarget ? ` · ${focusTarget}/day` : ""}</div>
               <div style={{ margin: "10px 0", padding: "3px 12px", borderRadius: 20, background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.3)", color: "#a855f7", fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-                Premium User
+                Local Profile
               </div>
-              <button style={{
+              <button onClick={() => { setActiveTab("General"); setTimeout(() => document.getElementById("sdes-user-profile")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} style={{
                 width: "100%", padding: "9px 0", borderRadius: 9, cursor: "pointer",
                 background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.25)",
                 color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
@@ -1551,7 +1868,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 onMouseEnter={e => (e.currentTarget.style.background = "rgba(6,182,212,0.15)")}
                 onMouseLeave={e => (e.currentTarget.style.background = "rgba(6,182,212,0.08)")}
               >
-                Manage Account <ChevronRight size={13} />
+                Edit Profile <ChevronRight size={13} />
               </button>
             </div>
           </div>
@@ -1564,10 +1881,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {[
-                { icon: Info, label: "Version", value: "3.0.0", color: "#06b6d4" },
-                { icon: CheckCircle, label: "Build", value: "2026.05.26.1", color: "#22c55e" },
-                { icon: ShieldCheck, label: "License", value: "Premium", color: "#a855f7" },
-                { icon: RefreshCw, label: "Last Updated", value: "26 May 2026", color: "#f59e0b" },
+                { icon: Info, label: "Version", value: `v${appVersion}`, color: "#06b6d4" },
+                { icon: CheckCircle, label: "Platform", value: detectPlatform(), color: "#22c55e" },
+                { icon: ShieldCheck, label: "License", value: "Personal", color: "#a855f7" },
+                { icon: RefreshCw, label: "Data", value: "Stored on this device", color: "#f59e0b" },
               ].map(({ icon: Icon, label, value, color }) => (
                 <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-muted, #64748b)", fontSize: 12, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
@@ -1613,13 +1930,18 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 <div style={{ color: "#06b6d4", fontSize: 10, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Engine</div>
               </div>
             </div>
-            <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, lineHeight: 1.7, marginBottom: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+            <p style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, lineHeight: 1.7, marginBottom: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
               Strict Discipline Enforcement System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
             </p>
-            <div style={{ color: "#334155", fontSize: 10, marginBottom: 12, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDES. All rights reserved.</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginBottom: 12, opacity: 0.85, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDES. All rights reserved.</div>
             <div style={{ display: "flex", gap: 8 }}>
-              {[Database, Globe2, MessageCircle, Globe2].map((Icon, i) => (
-                <button key={i} style={{
+              {([
+                { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },
+                { Icon: Globe2, title: "SDES website", run: () => void openExternal(WEBSITE_URL) },
+                { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`${REPO_URL}/issues/new`) },
+                { Icon: ExternalLink, title: "Source code on GitHub", run: () => void openExternal(REPO_URL) },
+              ]).map(({ Icon, title, run }, i) => (
+                <button key={i} title={title} aria-label={title} onClick={run} style={{
                   width: 26, height: 26, borderRadius: 8,
                   background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
                   display: "flex", alignItems: "center", justifyContent: "center",

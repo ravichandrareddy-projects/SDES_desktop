@@ -6,10 +6,9 @@ import {
 import { motion } from "framer-motion";
 import { Glass } from "../components/shared";
 import { useTelemetry } from "../context/TelemetryContext";
-import { useDemoMode } from "../context/DemoModeContext";
 import { useAnimations } from "../context/AnimationContext";
 import {
-  triggerEnforcementTest, getSystemScanStats,
+  triggerEnforcementTest, getSystemScanStats, getHostPlatform,
   type EnforcementTestResult, type SystemScanStats,
 } from "../lib/tauriApi";
 
@@ -39,7 +38,6 @@ const cardVariants = {
 
 export default function EnforcementView({ onNavigate: _onNavigate }: EnforcementViewProps) {
   const { isTauri } = useTelemetry();
-  const { isDemoMode } = useDemoMode();
   const { prefs } = useAnimations();
   const rAnim = prefs.globalMotion && prefs.dashboardMotion ? "show" : "static";
 
@@ -57,7 +55,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
   }, [isTauri]);
 
   const handleTest = async () => {
-    if (!isTauri || isDemoMode) return;
+    if (!isTauri) return;
     setRunning(true);
     setError(null);
     setResult(null);
@@ -201,7 +199,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
           {/* Live Test Button */}
           <button
             onClick={handleTest}
-            disabled={running || !isTauri || isDemoMode}
+            disabled={running || !isTauri}
             style={{
               width: "100%", padding: "14px 20px", borderRadius: 12,
               background: running
@@ -210,13 +208,13 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
               border: "1px solid rgba(239,68,68,0.5)",
               color: "#ef4444", fontSize: 14, fontWeight: 700,
               fontFamily: "var(--font-body)", letterSpacing: "0.08em",
-              cursor: running || !isTauri || isDemoMode ? "not-allowed" : "pointer",
+              cursor: running || !isTauri ? "not-allowed" : "pointer",
               display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
               transition: "all 0.2s ease",
-              opacity: running || !isTauri || isDemoMode ? 0.6 : 1,
+              opacity: running || !isTauri ? 0.6 : 1,
             }}
             onMouseEnter={(e) => {
-              if (!running && isTauri && !isDemoMode) {
+              if (!running && isTauri) {
                 e.currentTarget.style.background = "linear-gradient(135deg, rgba(239,68,68,0.4), rgba(185,28,28,0.3))";
                 e.currentTarget.style.boxShadow = "0 0 24px rgba(239,68,68,0.25)";
               }
@@ -236,11 +234,6 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
           {!isTauri && (
             <p style={{ color: "#f59e0b", fontSize: 11, textAlign: "center", marginTop: 10 }}>
               This test is only available in the native Tauri desktop app.
-            </p>
-          )}
-          {isDemoMode && (
-            <p style={{ color: "#f59e0b", fontSize: 11, textAlign: "center", marginTop: 10 }}>
-              Disable Demo Mode to run the live enforcement test.
             </p>
           )}
         </div>
@@ -283,11 +276,9 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
               SAFETY RAILS — UNKILLABLE PROCESSES
             </div>
             <p style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 10, lineHeight: "1.6", margin: 0 }}>
-              The following can <strong style={{ color: "#fca5a5" }}>NEVER</strong> be killed by the guardian, even if the 
-              database whitelist is accidentally corrupted or cleared: explorer.exe, taskmgr.exe, 
-              lsass.exe, winlogon.exe, csrss.exe, smss.exe, services.exe, svchost.exe, dwm.exe, 
-              msmpeng.exe, runtimebroker.exe, conhost.exe, systemsettings.exe, sdes.exe, 
-              sdes_v3.exe, tauri-app.exe, and all other Windows system-critical processes.
+              {getHostPlatform() === "linux"
+                ? "The following can NEVER be killed by the guardian, even if the database whitelist is accidentally corrupted or cleared: systemd, dbus-daemon, gnome-shell, mutter, kwin_wayland, Xwayland, pipewire, gdm, gnome-terminal, nautilus, sdes, tauri-app, and all other Linux OS-critical processes."
+                : "The following can NEVER be killed by the guardian, even if the database whitelist is accidentally corrupted or cleared: explorer.exe, taskmgr.exe, lsass.exe, winlogon.exe, csrss.exe, smss.exe, services.exe, svchost.exe, dwm.exe, msmpeng.exe, runtimebroker.exe, conhost.exe, systemsettings.exe, sdes.exe, sdes_v3.exe, tauri-app.exe, and all other OS-critical processes."}
             </p>
           </div>
         </div>

@@ -20,6 +20,7 @@ import {
   saveHealthPollInterval,
   checkBrowserExtensionConnection,
   fetchInstalledApps,
+  getHostOsLabel,
 } from "../lib/tauriApi";
 
 export interface ViolatingApp {
@@ -55,15 +56,15 @@ export interface AppTelemetryState {
   appIconMap: Record<string, string>;
   refresh: () => Promise<void>;
   refreshHealth: () => Promise<void>;
-  forceRefreshHealth: () => Promise<void>;
+  forceRefreshHealth: () => Promise<{ clearedFiles: number; reclaimedBytes: number }>;
   setHealthPollInterval: (minutes: number) => Promise<void>;
   runDiscovery: () => Promise<string>;
 }
 
 const emptySummary = (): DashboardSummary => ({
-  focusScore: 100,
-  focusLabel: "Optimal Focus",
-  focusMessage: "Generate a schedule to begin tracking.",
+  focusScore: 0,
+  focusLabel: "Ready to Focus",
+  focusMessage: "Start and complete a focus session to build your score.",
   currentTask: {
     title: "No Active Session",
     timeRange: null,
@@ -89,16 +90,18 @@ const emptySummary = (): DashboardSummary => ({
     completedFocusMinutes: 0,
     missions: [],
   },
-  missionEncouragement: "Run system discovery and generate your AI schedule.",
+  missionEncouragement: "Create a schedule and start a focus block to track progress.",
   productivityStats: {
-    avgFocusScore: 100,
+    avgFocusScore: 0,
     totalFocusTime: "0m",
     tasksCompleted: 0,
     violationsToday: 0,
-    trend: { scores: [100, 100, 100, 100, 100, 100, 100], labels: [] },
+    trend: { scores: [0, 0, 0, 0, 0, 0, 0], labels: [] },
   },
   sessionItems: [],
   recommendedResources: [],
+  resumeItems: [],
+  latestSnapshot: null,
   upcomingSchedule: [],
   extensionActive: false,
 });
@@ -108,6 +111,11 @@ type PcHealthEventPayload = {
   memoryUsedPercent: number;
   memoryTotalBytes?: number;
   memoryUsedBytes?: number;
+  diskUsagePercent?: number;
+  uptimeSeconds?: number;
+  uptimeLabel?: string;
+  osUptimeSeconds?: number;
+  osUptimeLabel?: string;
   lastCheckedAt: string;
 };
 
@@ -141,7 +149,16 @@ export function useAppTelemetry(): AppTelemetryState {
       const map: Record<string, string> = {};
       for (const app of apps) {
         if (app.iconBase64) {
-          map[app.exeName.toLowerCase()] = app.iconBase64;
+          const exe = (app.exeName || "").trim().toLowerCase();
+          if (exe) {
+            map[exe] = app.iconBase64;
+            const stem = exe.replace(/\.exe$/, "");
+            if (stem && !map[stem]) map[stem] = app.iconBase64;
+          }
+          const disp = (app.displayName || "").trim().toLowerCase();
+          if (disp && !map[disp]) map[disp] = app.iconBase64;
+          const tail = (app.installPath || "").split(/[\\/]/).pop()?.trim().toLowerCase() || "";
+          if (tail && !map[tail]) map[tail] = app.iconBase64;
         }
       }
       setAppIconMap(map);
@@ -152,12 +169,17 @@ export function useAppTelemetry(): AppTelemetryState {
 
   const refreshHealth = useCallback(async () => {
     if (!inTauriShell()) return;
-    const nextHealth = await fetchSystemHealth();
-    if (mounted.current) setHealth(nextHealth);
+    setRefreshingHealth(true);
+    try {
+      const nextHealth = await fetchSystemHealth();
+      if (mounted.current) setHealth(nextHealth);
+    } finally {
+      if (mounted.current) setRefreshingHealth(false);
+    }
   }, []);
 
   const forceRefreshHealth = useCallback(async () => {
-    if (!inTauriShell()) return;
+    if (!inTauriShell()) return { clearedFiles: 0, reclaimedBytes: 0 };
     setRefreshingHealth(true);
     try {
       const result = await forceSystemRefresh();
@@ -170,11 +192,15 @@ export function useAppTelemetry(): AppTelemetryState {
           diskUsagePercent: result.diskUsagePercent,
           uptimeSeconds: result.uptimeSeconds,
           uptimeLabel: result.uptimeLabel,
+          osUptimeSeconds: result.osUptimeSeconds,
+          osUptimeLabel: result.osUptimeLabel,
           lastCheckedAt: result.lastCheckedAt,
         });
       }
-    } catch (e) {
-      console.error("Force system refresh failed:", e);
+      return {
+        clearedFiles: result.clearedFiles ?? 0,
+        reclaimedBytes: result.reclaimedBytes ?? 0,
+      };
     } finally {
       if (mounted.current) setRefreshingHealth(false);
     }
@@ -225,6 +251,9 @@ export function useAppTelemetry(): AppTelemetryState {
   }, [refreshAppIconMap]);
 
   const runDiscovery = useCallback(async () => {
+    if (!isTauri) {
+      return `Desktop app discovery requires the SDES ${getHostOsLabel()} desktop runtime.`;
+    }
     const { runSystemDiscovery } = await import("../lib/tauriApi");
     const result = await runSystemDiscovery();
     await refresh();
@@ -252,9 +281,11 @@ export function useAppTelemetry(): AppTelemetryState {
         memoryUsedPercent: payload.memoryUsedPercent,
         memoryTotalBytes: payload.memoryTotalBytes ?? prev?.memoryTotalBytes ?? 0,
         memoryUsedBytes: payload.memoryUsedBytes ?? prev?.memoryUsedBytes ?? 0,
-        diskUsagePercent: prev?.diskUsagePercent ?? 0,
-        uptimeSeconds: prev?.uptimeSeconds ?? 0,
-        uptimeLabel: prev?.uptimeLabel ?? "—",
+        diskUsagePercent: payload.diskUsagePercent ?? prev?.diskUsagePercent ?? 0,
+        uptimeSeconds: payload.uptimeSeconds ?? prev?.uptimeSeconds ?? 0,
+        uptimeLabel: payload.uptimeLabel ?? prev?.uptimeLabel ?? "—",
+        osUptimeSeconds: payload.osUptimeSeconds ?? prev?.osUptimeSeconds,
+        osUptimeLabel: payload.osUptimeLabel ?? prev?.osUptimeLabel,
         lastCheckedAt: payload.lastCheckedAt,
       }));
     }));

@@ -21,7 +21,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.body.className = `theme-${theme}`;
+    // Theme classes are managed by AppearanceProvider so body classes
+    // (glass-liquid/plain, animations-off, compact-mode) are preserved.
   }, [theme]);
 
   const setTheme = useCallback((t: AppTheme) => {

@@ -20,13 +20,31 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { id: "light",         label: "Nordic Frost" },
 ];
 
-export const THEME_DEFAULTS: Record<string, { titlebarBg: string; sidebarText: string; tabActiveColor: string; tabTextColor: string }> = {
-  aurora_night: { titlebarBg: "transparent", sidebarText: "#64748b", tabActiveColor: "#06b6d4", tabTextColor: "#64748b" },
-  skinPlain:    { titlebarBg: "transparent", sidebarText: "#96867d", tabActiveColor: "#d98b5f", tabTextColor: "#96867d" },
-  galaxy:       { titlebarBg: "transparent", sidebarText: "#b86cff", tabActiveColor: "#b86cff", tabTextColor: "#b86cff" },
-  seabath:      { titlebarBg: "transparent", sidebarText: "#54dce6", tabActiveColor: "#2dd4bf", tabTextColor: "#54dce6" },
-  greenForest:  { titlebarBg: "transparent", sidebarText: "#78dc8c", tabActiveColor: "#22c55e", tabTextColor: "#78dc8c" },
-  light:        { titlebarBg: "transparent", sidebarText: "#94a3b8", tabActiveColor: "#06b6d4", tabTextColor: "#94a3b8" },
+export const AURORA_DEFAULTS = {
+  themeId: "aurora_night",
+  fontId: "rajdhani",
+  bgId: "aurora",
+  borderRadius: 16,
+  subtextColor: "#cbd5e1",
+  glassStyle: "liquid" as const,
+  glassBlur: 16,
+  glassOpacity: 42,
+  glassTint: "#0d1626",
+  titleColor: "#ffffff",
+  headingColor: "#ffffff",
+  titlebarBgColor: "transparent",
+  sidebarTextColor: "#94a3b8",
+  tabActiveColor: "#22d3ee",
+  tabTextColor: "#cbd5e1",
+};
+
+export const THEME_DEFAULTS: Record<string, { titlebarBg: string; sidebarText: string; tabActiveColor: string; tabTextColor: string; glassTint: string }> = {
+  aurora_night: { titlebarBg: "transparent", sidebarText: AURORA_DEFAULTS.sidebarTextColor, tabActiveColor: AURORA_DEFAULTS.tabActiveColor, tabTextColor: AURORA_DEFAULTS.tabTextColor, glassTint: AURORA_DEFAULTS.glassTint },
+  skinPlain:    { titlebarBg: "transparent", sidebarText: "#b8a89f", tabActiveColor: "#e89b6e", tabTextColor: "#c7b9b0", glassTint: "#201c1a" },
+  galaxy:       { titlebarBg: "transparent", sidebarText: "#d8b4fe", tabActiveColor: "#c084fc", tabTextColor: "#cbd5e1", glassTint: "#0b0d24" },
+  seabath:      { titlebarBg: "transparent", sidebarText: "#a5f3fc", tabActiveColor: "#22d3ee", tabTextColor: "#cbd5e1", glassTint: "#051929" },
+  greenForest:  { titlebarBg: "transparent", sidebarText: "#bbf7d0", tabActiveColor: "#4ade80", tabTextColor: "#e2e8f0", glassTint: "#0a1f12" },
+  light:        { titlebarBg: "transparent", sidebarText: "#e2e8f0", tabActiveColor: "#38bdf8", tabTextColor: "#e2e8f0", glassTint: "#0f172a" },
 };
 
 /* ─────────────────────────────────────────────
@@ -125,20 +143,21 @@ export interface AppearanceState {
   tabTextColor: string;
   setTabTextColor: (color: string) => void;
   saveAppearanceSettings: () => void;
+  resetToDefault: () => void;
 }
 
 const DEFAULT: AppearanceState = {
-  themeId: "aurora_night",
-  fontId: "rajdhani",
+  themeId: AURORA_DEFAULTS.themeId,
+  fontId: AURORA_DEFAULTS.fontId,
   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-  bgId: "aurora",
+  bgId: AURORA_DEFAULTS.bgId,
   bgUrl: "/background.png",
-  borderRadius: 16,
-  subtextColor: "#94a3b8",
-  glassStyle: "liquid",
-  glassBlur: 16,
-  glassOpacity: 30,
-  glassTint: "#0a1e10",
+  borderRadius: AURORA_DEFAULTS.borderRadius,
+  subtextColor: AURORA_DEFAULTS.subtextColor,
+  glassStyle: AURORA_DEFAULTS.glassStyle,
+  glassBlur: AURORA_DEFAULTS.glassBlur,
+  glassOpacity: AURORA_DEFAULTS.glassOpacity,
+  glassTint: AURORA_DEFAULTS.glassTint,
   setTheme: () => {},
   setFont: () => {},
   setBg: () => {},
@@ -149,19 +168,20 @@ const DEFAULT: AppearanceState = {
   setGlassBlur: () => {},
   setGlassOpacity: () => {},
   setGlassTint: () => {},
-  titleColor: "#ffffff",
+  titleColor: AURORA_DEFAULTS.titleColor,
   setTitleColor: () => {},
-  headingColor: "#ffffff",
+  headingColor: AURORA_DEFAULTS.headingColor,
   setHeadingColor: () => {},
-  titlebarBgColor: "#000000",
+  titlebarBgColor: AURORA_DEFAULTS.titlebarBgColor,
   setTitlebarBgColor: () => {},
-  sidebarTextColor: "#64748b",
+  sidebarTextColor: AURORA_DEFAULTS.sidebarTextColor,
   setSidebarTextColor: () => {},
-  tabActiveColor: "#06b6d4",
+  tabActiveColor: AURORA_DEFAULTS.tabActiveColor,
   setTabActiveColor: () => {},
-  tabTextColor: "#64748b",
+  tabTextColor: AURORA_DEFAULTS.tabTextColor,
   setTabTextColor: () => {},
   saveAppearanceSettings: () => {},
+  resetToDefault: () => {},
 };
 
 const AppearanceContext = createContext<AppearanceState>(DEFAULT);
@@ -232,17 +252,17 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [fontId, setFontId]           = useState("rajdhani");
   const [bgId, setBgId]               = useState("aurora");
   const [borderRadius, setRadiusVal]  = useState(16);
-  const [subtextColor, setSubtextCol] = useState("#94a3b8");
+  const [subtextColor, setSubtextCol] = useState("#cbd5e1");
   const [glassStyle, setGlassStyleVal] = useState<"liquid" | "plain">("liquid");
   const [glassBlur, setGlassBlurVal]  = useState(16);
-  const [glassOpacity, setGlassOpVal] = useState(30);
-  const [glassTint, setGlassTintVal]  = useState("#0a1e10");
+  const [glassOpacity, setGlassOpVal] = useState(42);
+  const [glassTint, setGlassTintVal]  = useState("#0d1626");
   const [titleColor, setTitleColorVal] = useState("#ffffff");
   const [headingColor, setHeadingColorVal] = useState("#ffffff");
   const [titlebarBgColor, setTitlebarBgColorVal] = useState("transparent");
-  const [sidebarTextColor, setSidebarTextColorVal] = useState("#64748b");
-  const [tabActiveColor, setTabActiveColorVal] = useState("#06b6d4");
-  const [tabTextColor, setTabTextColorVal] = useState("#64748b");
+  const [sidebarTextColor, setSidebarTextColorVal] = useState("#94a3b8");
+  const [tabActiveColor, setTabActiveColorVal] = useState("#22d3ee");
+  const [tabTextColor, setTabTextColorVal] = useState("#cbd5e1");
   const allSettingsRef = useRef<Record<string, string>>({});
 
   const currentFont = FONT_OPTIONS.find(f => f.id === fontId) ?? FONT_OPTIONS[0];
@@ -334,6 +354,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     setSidebarTextColorVal(customSidebarText || defaults.sidebarText);
     setTabActiveColorVal(customTabActive || defaults.tabActiveColor);
     setTabTextColorVal(customTabText || defaults.tabTextColor);
+    const customGlassTint = allSettingsRef.current[`theme_${idLower}_glass_tint`];
+    const nextTint = customGlassTint || defaults.glassTint;
+    setGlassTintVal(nextTint);
+    persist("glass_tint", nextTint);
   }, [persist]);
 
   const setFont = useCallback((id: string) => {
@@ -377,7 +401,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const setGlassTint = useCallback((color: string) => {
     setGlassTintVal(color);
     persist("glass_tint", color);
-  }, [persist]);
+    const key = `theme_${themeId.toLowerCase()}_glass_tint`;
+    persist(key, color);
+    allSettingsRef.current[key] = color;
+  }, [persist, themeId]);
 
   const setTitleColor = useCallback((color: string) => {
     setTitleColorVal(color);
@@ -424,6 +451,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     persist("app_bg_id", bgId);
     persist("card_radius", String(borderRadius));
     persist("subtext_color", subtextColor);
+    persist("glass_style", glassStyle);
     persist("glass_blur", String(glassBlur));
     persist("glass_opacity", String(glassOpacity));
     persist("glass_tint", glassTint);
@@ -433,7 +461,56 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     persist(`theme_${tidLower}_sidebar_text`, sidebarTextColor);
     persist(`theme_${tidLower}_tab_active`, tabActiveColor);
     persist(`theme_${tidLower}_tab_text`, tabTextColor);
-  }, [persist, themeId, fontId, bgId, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor]);
+    persist(`theme_${tidLower}_glass_tint`, glassTint);
+  }, [persist, themeId, fontId, bgId, borderRadius, subtextColor, glassStyle, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor]);
+
+  const resetToDefault = useCallback(() => {
+    setThemeIdVal(AURORA_DEFAULTS.themeId);
+    setFontId(AURORA_DEFAULTS.fontId);
+    setBgId(AURORA_DEFAULTS.bgId);
+    setRadiusVal(AURORA_DEFAULTS.borderRadius);
+    setSubtextCol(AURORA_DEFAULTS.subtextColor);
+    setGlassStyleVal(AURORA_DEFAULTS.glassStyle);
+    setGlassBlurVal(AURORA_DEFAULTS.glassBlur);
+    setGlassOpVal(AURORA_DEFAULTS.glassOpacity);
+    setGlassTintVal(AURORA_DEFAULTS.glassTint);
+    setTitleColorVal(AURORA_DEFAULTS.titleColor);
+    setHeadingColorVal(AURORA_DEFAULTS.headingColor);
+    setTitlebarBgColorVal(AURORA_DEFAULTS.titlebarBgColor);
+    setSidebarTextColorVal(AURORA_DEFAULTS.sidebarTextColor);
+    setTabActiveColorVal(AURORA_DEFAULTS.tabActiveColor);
+    setTabTextColorVal(AURORA_DEFAULTS.tabTextColor);
+    document.documentElement.style.setProperty("--accent-color", "#06b6d4");
+
+    // Restore clean defaults for Aurora and clear any customized per-theme overrides in memory/DB
+    for (const t of THEME_OPTIONS) {
+      const k = t.id.toLowerCase();
+      const d = THEME_DEFAULTS[t.id] || THEME_DEFAULTS.aurora_night;
+      allSettingsRef.current[`theme_${k}_titlebar_bg`] = d.titlebarBg;
+      allSettingsRef.current[`theme_${k}_sidebar_text`] = d.sidebarText;
+      allSettingsRef.current[`theme_${k}_tab_active`] = d.tabActiveColor;
+      allSettingsRef.current[`theme_${k}_tab_text`] = d.tabTextColor;
+      allSettingsRef.current[`theme_${k}_glass_tint`] = d.glassTint;
+      persist(`theme_${k}_titlebar_bg`, d.titlebarBg);
+      persist(`theme_${k}_sidebar_text`, d.sidebarText);
+      persist(`theme_${k}_tab_active`, d.tabActiveColor);
+      persist(`theme_${k}_tab_text`, d.tabTextColor);
+      persist(`theme_${k}_glass_tint`, d.glassTint);
+    }
+
+    persist("app_theme_id", AURORA_DEFAULTS.themeId);
+    persist("app_font_id", AURORA_DEFAULTS.fontId);
+    persist("app_bg_id", AURORA_DEFAULTS.bgId);
+    persist("card_radius", String(AURORA_DEFAULTS.borderRadius));
+    persist("subtext_color", AURORA_DEFAULTS.subtextColor);
+    persist("glass_style", AURORA_DEFAULTS.glassStyle);
+    persist("glass_blur", String(AURORA_DEFAULTS.glassBlur));
+    persist("glass_opacity", String(AURORA_DEFAULTS.glassOpacity));
+    persist("glass_tint", AURORA_DEFAULTS.glassTint);
+    persist("title_color", AURORA_DEFAULTS.titleColor);
+    persist("heading_color", AURORA_DEFAULTS.headingColor);
+    persist("accent_color", "#06b6d4");
+  }, [persist]);
 
   return (
     <AppearanceContext.Provider value={{
@@ -471,6 +548,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setTabActiveColor,
       setTabTextColor,
       saveAppearanceSettings,
+      resetToDefault,
     }}>
       {children}
     </AppearanceContext.Provider>

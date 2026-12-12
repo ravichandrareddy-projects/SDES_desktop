@@ -1,4 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import ReportTabs from "./reports/ReportTabs";
+import { getFocusHistoryTrends, type FocusHistoryTrends } from "../lib/tauriApi";
 import { Clock, Target, CheckCircle, Trophy, Shield, Flame, Play, Calendar, BarChart3, TrendingUp, Brain, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { Ring, MiniSparkline } from "../components/shared";
@@ -7,37 +9,9 @@ import { useAnimations } from "../context/AnimationContext";
 
 interface FocusHistoryViewProps {
   onNavigate?: (view: string) => void;
-  showDemo?: boolean;
 }
 
 const tabs = ["Overview", "Sessions", "Analytics", "Trends", "Achievements"];
-
-const demoDailyFocus = [
-  { label: "Mon", minutes: 270, hours: 4.5 },
-  { label: "Tue", minutes: 372, hours: 6.2 },
-  { label: "Wed", minutes: 228, hours: 3.8 },
-  { label: "Thu", minutes: 480, hours: 8.0 },
-  { label: "Fri", minutes: 330, hours: 5.5 },
-  { label: "Sat", minutes: 432, hours: 7.2 },
-  { label: "Sun", minutes: 408, hours: 6.8 },
-];
-
-const demoSessions = [
-  { id: 1, task: "Deep Work: Architecture Design", startTime: "09:00", endTime: "11:15", dateStamp: "2026-05-26", status: "completed", duration: "2h 15m", score: 94, distractions: 1 },
-  { id: 2, task: "Code Review & Refactoring", startTime: "11:30", endTime: "13:00", dateStamp: "2026-05-26", status: "completed", duration: "1h 30m", score: 88, distractions: 3 },
-  { id: 3, task: "Database Optimization", startTime: "14:00", endTime: "15:45", dateStamp: "2026-05-26", status: "completed", duration: "1h 45m", score: 91, distractions: 0 },
-  { id: 4, task: "API Integration Testing", startTime: "16:00", endTime: "17:30", dateStamp: "2026-05-25", status: "completed", duration: "1h 30m", score: 85, distractions: 4 },
-  { id: 5, task: "UI Component Library", startTime: "08:30", endTime: "10:00", dateStamp: "2026-05-25", status: "completed", duration: "1h 30m", score: 92, distractions: 2 },
-];
-
-const demoCalendarActivity = [5, 8, 12, 15, 19, 22, 26];
-
-const demoAchievements = [
-  { title: "Deep Focus Master", desc: "Complete 30 deep focus sessions", current: 28, max: 30, color: "#8b5cf6", icon: Brain },
-  { title: "Streak Champion", desc: "Maintain 7-day focus streak", current: 7, max: 7, color: "#22c55e", icon: Flame },
-  { title: "Task Crusher", desc: "Complete 50 scheduled tasks", current: 42, max: 50, color: "#eab308", icon: CheckCircle },
-  { title: "Distraction Free", desc: "Zero distractions in 20 sessions", current: 15, max: 20, color: "#06b6d4", icon: Shield },
-];
 
 function toTimeStr(totalMinutes: number): string {
   const h = Math.floor(totalMinutes / 60);
@@ -81,7 +55,7 @@ const sectionHeaderStyle: React.CSSProperties = {
   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
 };
 
-export default function FocusHistoryView({ onNavigate, showDemo = false }: FocusHistoryViewProps) {
+export default function FocusHistoryView({ onNavigate }: FocusHistoryViewProps) {
   const telemetry = useTelemetry();
   const { prefs } = useAnimations();
   const hAnim = prefs.globalMotion && prefs.historyMotion ? "show" : "static";
@@ -94,53 +68,79 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
   const [calendarMonth, setCalendarMonth] = useState(today.getMonth() + 1);
   const [calendarYear, setCalendarYear] = useState(today.getFullYear());
   const [chartRange, setChartRange] = useState("7 Days");
+  const [trends, setTrends] = useState<FocusHistoryTrends | null>(null);
+  useEffect(() => {
+    getFocusHistoryTrends().then(setTrends).catch(() => setTrends(null));
+  }, []);
+
+  // Real achievements, computed from your completed sessions
+  const realAchievements = useMemo(() => {
+    const done = (analytics?.sessions ?? []).filter((s: any) => s.status === "completed");
+    const mins = (s: any) => {
+      if (!s.startTime || !s.endTime) return 0;
+      const [sh, sm] = s.startTime.split(":").map(Number);
+      const [eh, em] = s.endTime.split(":").map(Number);
+      return Math.max(0, eh * 60 + em - (sh * 60 + sm));
+    };
+    const totalMin = done.reduce((a: number, s: any) => a + mins(s), 0);
+    const days = new Set(done.map((s: any) => s.dateStamp));
+    let streak = 0;
+    const cur = new Date();
+    for (;;) {
+      const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
+      if (!days.has(iso)) break;
+      streak++; cur.setDate(cur.getDate() - 1);
+    }
+    const longest = done.reduce((a: number, s: any) => Math.max(a, mins(s)), 0);
+    return [
+      { title: "First Block", desc: "Complete your first focus block", current: Math.min(done.length, 1), max: 1, color: "#06b6d4", icon: Target },
+      { title: "Deep Diver", desc: "Finish a 90-minute block", current: Math.min(longest, 90), max: 90, color: "#8b5cf6", icon: Brain },
+      { title: "Streak Champion", desc: "Focus 7 days in a row", current: Math.min(streak, 7), max: 7, color: "#22c55e", icon: Flame },
+      { title: "Task Crusher", desc: "Complete 50 focus blocks", current: Math.min(done.length, 50), max: 50, color: "#eab308", icon: CheckCircle },
+      { title: "Marathon", desc: "Reach 100 hours of focus", current: Math.min(Math.floor(totalMin / 60), 100), max: 100, color: "#ef4444", icon: Trophy },
+    ];
+  }, [analytics]);
+  const achievements = realAchievements;
 
   const dailyFocus = useMemo(() => {
-    if (showDemo) return demoDailyFocus;
     return analytics?.dailyFocus ?? [];
-  }, [showDemo, analytics]);
+  }, [analytics]);
 
   const sessions = useMemo(() => {
-    if (showDemo) return demoSessions;
     return (analytics?.sessions ?? []).map((s: any) => ({
       ...s,
       duration: "—",
       score: 80,
       distractions: 0,
     }));
-  }, [showDemo, analytics]);
+  }, [analytics]);
 
   const isZeroState = useMemo(() => {
-    if (showDemo) return false;
     const sessionsLength = analytics?.sessions?.length ?? 0;
     const tf = summary?.productivityStats?.totalFocusTime;
     return sessionsLength === 0 || !tf || tf === "0h" || tf === "0m";
-  }, [showDemo, analytics, summary]);
+  }, [analytics, summary]);
 
   const totalFocusTime = useMemo(() => {
-    if (showDemo) return "32h 45m";
     if (isZeroState) return "0 hrs focused";
     const tf = summary?.productivityStats?.totalFocusTime ?? "0 hrs focused";
     return tf === "0h" || tf === "0m" ? "0 hrs focused" : tf;
-  }, [showDemo, summary, isZeroState]);
+  }, [summary, isZeroState]);
 
   const avgFocusScore = useMemo(() => {
-    if (showDemo) return 86;
     if (isZeroState) return "No metrics recorded yet";
     return summary?.productivityStats?.avgFocusScore ?? 0;
-  }, [showDemo, summary, isZeroState]);
+  }, [summary, isZeroState]);
 
   const totalSessions = useMemo(() => {
-    if (showDemo) return 128;
     if (isZeroState) return 0;
     return analytics?.sessions?.length ?? 0;
-  }, [showDemo, analytics, isZeroState]);
+  }, [analytics, isZeroState]);
 
   const focusStreak = useMemo(() => {
-    if (showDemo) return "15 Days";
     if (isZeroState) return "0 Days";
     return "—";
-  }, [showDemo, isZeroState]);
+  }, [isZeroState]);
 
 
   const calendarDays = useMemo(() => {
@@ -153,11 +153,11 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
   }, [calendarMonth, calendarYear]);
 
   const selectedDaySummary = useMemo(() => {
-    if (showDemo) {
-      return { focusTime: "6h 30m", sessions: 4, tasks: "3/4", score: 86 };
-    }
     const daySessions = (analytics?.sessions ?? []).filter(
-      (s: any) => new Date(s.dateStamp).getDate() === selectedDate,
+      (s: any) => {
+        const [y, m, d] = String(s.dateStamp ?? "").split("-").map(Number);
+        return y === calendarYear && m === calendarMonth && d === selectedDate;
+      },
     );
     const totalMin = daySessions.reduce(
       (acc: number, s: any) => {
@@ -176,7 +176,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
       tasks: `${summary?.todayMission?.missions?.filter((m: any) => m.done).length ?? 0}/${summary?.todayMission?.missions?.length ?? 0}`,
       score: summary?.focusScore ?? 0,
     };
-  }, [showDemo, analytics, selectedDate, summary]);
+  }, [analytics, selectedDate, calendarMonth, calendarYear, summary]);
 
   const maxHours = useMemo(() => {
     return Math.max(1, ...dailyFocus.map((d: any) => d.hours ?? 0));
@@ -197,19 +197,66 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
     if (!showSideBySide) {
       return (
         <motion.div variants={histDropDown} initial={hAnim === "show" ? "hidden" : false} animate={hAnim}>
-          <div style={{ color: "var(--text-muted, #64748b)", fontSize: 13, textAlign: "center", padding: "40px 0" }}>
-            {activeTab} view — coming soon
-          </div>
+          {activeTab === "Sessions" && <ReportTabs tab="Sessions" data={null} range="Last 30 days" onNavigate={onNavigate} />}
+          {(activeTab === "Analytics" || activeTab === "Trends") && (() => {
+            const labels = trends?.labels ?? [];
+            const values = activeTab === "Analytics"
+              ? (trends?.scores ?? [])
+              : (trends?.dailyMinutes ?? []);
+            const max = Math.max(1, ...values);
+            const unit = activeTab === "Analytics" ? "" : " min";
+            return (
+              <div className="dashboard-card" style={{ ...glassStyle, padding: 18 }}>
+                <div style={{ ...sectionHeaderStyle, marginBottom: 14 }}>{activeTab === "Analytics" ? "FOCUS SCORE BY DAY" : "FOCUS MINUTES BY DAY"}</div>
+                {values.length === 0 ? (
+                  <div style={{ color: "var(--text-muted, #64748b)", fontSize: 12, padding: "24px 0", textAlign: "center" }}>No history yet — finish a focus block to start your trend.</div>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 200 }}>
+                    {values.map((v: number, i: number) => (
+                      <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                        <span style={{ color: "#94a3b8", fontSize: 10 }}>{v}{unit}</span>
+                        <div style={{ width: "100%", height: `${(v / max) * 150}px`, minHeight: 2, borderRadius: 6, background: activeTab === "Analytics" ? "linear-gradient(180deg,#a855f7,#6366f1)" : "linear-gradient(180deg,#06b6d4,#0e7490)" }} />
+                        <span style={{ color: "#64748b", fontSize: 10 }}>{labels[i] ?? ""}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {activeTab === "Achievements" && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+              {achievements.map((ach, i) => {
+                const pct = Math.min(100, Math.round((ach.current / ach.max) * 100));
+                const done = ach.current >= ach.max;
+                return (
+                  <div key={i} className="dashboard-card" style={{ ...glassStyle, padding: 16, display: "flex", gap: 12, alignItems: "center", borderColor: done ? `${ach.color}88` : undefined }}>
+                    <div style={{ width: 40, height: 40, borderRadius: 12, background: `${ach.color}20`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <ach.icon size={20} color={ach.color} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: "var(--text-white, #fff)", fontWeight: 700, fontSize: 13 }}>{ach.title} {done && "✔"}</div>
+                      <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, marginBottom: 6 }}>{ach.desc}</div>
+                      <div style={{ height: 5, borderRadius: 3, background: "rgba(255,255,255,0.06)" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", borderRadius: 3, background: ach.color }} />
+                      </div>
+                      <div style={{ color: "#94a3b8", fontSize: 10, marginTop: 4 }}>{ach.current}/{ach.max}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </motion.div>
       );
     }
 
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: 12, width: "100%", minWidth: 0 }}>
         {/* ── LEFT COLUMN ── */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           {/* KPI Cards */}
-          <motion.div variants={histDropDown} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+          <motion.div variants={histDropDown} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10, minWidth: 0 }}>
             {[
               {
                 label: "Total Focus Time",
@@ -300,8 +347,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
           </motion.div>
 
           {/* Bar Chart */}
-          <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim}>
-          <motion.div variants={histSlideLeft} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} className="dashboard-card" style={{ ...glassStyle, padding: 14, minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <BarChart3 size={14} color="#06b6d4" />
@@ -371,11 +417,9 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
               </div>
             )}
           </motion.div>
-          </motion.div>
 
           {/* Recent Sessions */}
-          <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim}>
-          <motion.div variants={histSlideLeft} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
+          <motion.div variants={histSlideLeft} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} className="dashboard-card" style={{ ...glassStyle, padding: 14, minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Clock size={14} color="#a855f7" />
@@ -437,7 +481,11 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                     }}
                     onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#06b6d4"; e.currentTarget.style.color = "#06b6d4"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.2)"; e.currentTarget.style.color = "#94a3b8"; }}
-                    onClick={() => {}}
+                    title="Show this day"
+                    onClick={() => {
+                      const [y, m, d] = String(s.dateStamp ?? "").split("-").map(Number);
+                      if (y && m && d) { setCalendarYear(y); setCalendarMonth(m); setSelectedDate(d); }
+                    }}
                   >
                     <Play size={10} fill="currentColor" />
                   </button>
@@ -491,23 +539,22 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
               }}
               onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(6,182,212,0.08)"; e.currentTarget.style.borderColor = "rgba(6,182,212,0.3)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "none"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)"; }}
-              onClick={() => onNavigate?.("history")}
+              onClick={() => setActiveTab("Sessions")}
             >
               View All Sessions &gt;
             </button>
           </motion.div>
-          </motion.div>
         </div>
 
         {/* ── RIGHT COLUMN ── */}
-        <motion.div variants={histSlideRight} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <motion.div variants={histSlideRight} initial={hAnim === "show" ? "hidden" : false} animate={hAnim} style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
           {/* Calendar */}
-          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+          <div className="dashboard-card" style={{ ...glassStyle, padding: 12, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
               <Calendar size={14} color="#06b6d4" />
               <span style={sectionHeaderStyle}>CALENDAR VIEW</span>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <button
                 style={{ background: "none", border: "none", color: "var(--text-muted, #64748b)", cursor: "pointer", padding: 4, display: "flex", alignItems: "center", borderRadius: 6, transition: "all 0.2s" }}
                 onMouseEnter={(e) => { e.currentTarget.style.color = "#06b6d4"; e.currentTarget.style.background = "rgba(6,182,212,0.1)"; }}
@@ -534,7 +581,10 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
               ))}
               {calendarDays.map((d, i) => {
                 const isSelected = d === selectedDate;
-                const hasActivity = d !== null && (showDemo ? demoCalendarActivity : []).includes(d);
+                const hasActivity = d !== null && (analytics?.sessions ?? []).some((s: any) => {
+                  const [y, m, day] = String(s.dateStamp ?? "").split("-").map(Number);
+                  return y === calendarYear && m === calendarMonth && day === d;
+                });
                 return (
                   <button
                     key={i}
@@ -542,7 +592,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                     onClick={() => d !== null && setSelectedDate(d)}
                     style={{
                       textAlign: "center",
-                      padding: "6px 0",
+                      padding: "4px 0",
                       borderRadius: 8,
                       border: isSelected ? "1px solid #06b6d4" : "none",
                       background: isSelected ? "rgba(6,182,212,0.2)" : "none",
@@ -585,16 +635,16 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 );
               })}
             </div>
-          </motion.div>
+          </div>
 
           {/* Day Summary */}
-          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+          <div className="dashboard-card" style={{ ...glassStyle, padding: 12, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
               <TrendingUp size={14} color="#22c55e" />
               <span style={sectionHeaderStyle}>DAY SUMMARY — {selectedDate} {new Date(calendarYear, calendarMonth - 1).toLocaleString("en-US", { month: "short" })} {calendarYear}</span>
             </div>
-            <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 {[
                   { icon: Clock, label: "Focus Time", value: selectedDaySummary.focusTime, color: "#06b6d4" },
                   { icon: Target, label: "Sessions", value: `${selectedDaySummary.sessions}`, color: "#a855f7" },
@@ -621,8 +671,8 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 ))}
               </div>
               <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                <Ring pct={selectedDaySummary.score} size={80} stroke={7} color="#06b6d4" glow="#06b6d4">
-                  <span style={{ color: "#22c55e", fontSize: 16, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{selectedDaySummary.score}%</span>
+                <Ring pct={selectedDaySummary.score} size={70} stroke={6} color="#06b6d4" glow="#06b6d4">
+                  <span style={{ color: "#22c55e", fontSize: 14, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{selectedDaySummary.score}%</span>
                 </Ring>
                 <span
                   style={{
@@ -636,24 +686,24 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 </span>
               </div>
             </div>
-          </motion.div>
+          </div>
 
           {/* Achievements */}
-          <motion.div variants={histSlideRight} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassStyle, padding: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div className="dashboard-card" style={{ ...glassStyle, padding: 12, minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Trophy size={14} color="#eab308" />
                 <span style={sectionHeaderStyle}>ACHIEVEMENTS</span>
               </div>
               <button
                 style={{ background: "none", border: "none", color: "#06b6d4", fontSize: 10, fontWeight: 700, cursor: "pointer", letterSpacing: "0.04em", padding: 0 }}
-                onClick={() => onNavigate?.("history")}
+                onClick={() => setActiveTab("Achievements")}
               >
                 View All &gt;
               </button>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {(showDemo ? demoAchievements : []).map((ach, i) => {
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              {achievements.map((ach, i) => {
                 const complete = ach.current >= ach.max;
                 const pct = Math.min(100, Math.round((ach.current / ach.max) * 100));
                 return (
@@ -710,7 +760,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
                 );
               })}
             </div>
-          </motion.div>
+          </div>
         </motion.div>
       </div>
     );
@@ -750,7 +800,7 @@ export default function FocusHistoryView({ onNavigate, showDemo = false }: Focus
               >
                 FOCUS HISTORY
               </h1>
-              <p style={{ color: "var(--text-muted, #475569)", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", margin: 0 }}>
+              <p style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, marginTop: 4, letterSpacing: "0.04em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", margin: 0 }}>
                 Track your focus sessions, productivity and deep work progress
               </p>
             </div>

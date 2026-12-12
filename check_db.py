@@ -22,7 +22,9 @@ try:
     rows = cursor.fetchall()
     print("--- SYSTEM SETTINGS ---")
     for row in rows:
-        print(f"{row[0]}: {row[1]}")
+        key_lower = (row[0] or "").lower()
+        val = "***REDACTED***" if any(s in key_lower for s in ("key", "token", "secret", "password")) else row[1]
+        print(f"{row[0]}: {val}")
 except Exception as e:
     print("Error querying database:", e)
 finally:

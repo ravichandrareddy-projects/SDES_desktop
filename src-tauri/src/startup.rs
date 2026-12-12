@@ -72,31 +72,56 @@ pub fn register_windows_startup() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub fn register_windows_startup() -> Result<(), String> {
-    // On Linux, add to autostart directory
+    if cfg!(debug_assertions) {
+        println!("[SDES Startup] Debug build detected. Skipping Linux autostart registration.");
+        return Ok(());
+    }
+    // On Linux, add to XDG autostart directory
     let exe = std::env::current_exe().map_err(|e| format!("resolve executable path: {e}"))?;
-    let exe_path = exe.to_string_lossy().to_string();
-    
+    let exe_escaped = exe
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+
     let autostart_dir = dirs::home_dir()
         .ok_or_else(|| "home directory not found".to_string())?
         .join(".config/autostart");
-    
+
     std::fs::create_dir_all(&autostart_dir).map_err(|e| format!("create autostart dir: {e}"))?;
-    
+
     let desktop_file = autostart_dir.join("sdes-v3.desktop");
     let desktop_content = format!(
-        r#"[Desktop Entry]
-Type=Application
-Exec={}
-Name=SDES V3
-Comment=Strict Discipline Enforcement System
-X-GNOME-Autostart-enabled=true
-"#,
-        exe_path
+        "[Desktop Entry]\nType=Application\nExec=\"{exe_escaped}\"\nName=SDES V3\nComment=Strict Discipline Enforcement System\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
     );
-    
+
     std::fs::write(&desktop_file, desktop_content).map_err(|e| format!("write desktop file: {e}"))?;
-    
+
     Ok(())
+}
+
+/// Unregister SDES from launching when Windows starts (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+#[cfg(windows)]
+pub fn unregister_windows_startup() -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        println!("[SDES Startup] Debug build detected. Skipping Windows startup registry removal.");
+        return Ok(());
+    }
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let run = hkcu
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            KEY_SET_VALUE,
+        )
+        .map_err(|e| format!("open Run registry key: {e}"))?;
+
+    match run.delete_value("SDES_V3") {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("delete SDES_V3 Run value: {e}")),
+    }
 }
 
 #[cfg(not(windows))]

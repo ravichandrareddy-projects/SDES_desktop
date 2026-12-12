@@ -1,10 +1,19 @@
-import { useState, useEffect } from "react";
-import { X, Plus, Clock, Trash2, Edit2, Check } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { X, Plus, Clock, Trash2, Edit2, Check, Laptop, Globe, Sparkles, Search, RefreshCw } from "lucide-react";
 import {
   fetchDaySchedule,
   saveScheduleBlock,
+  fetchInstalledApps,
+  loadManualAssessment,
+  setBlockAllowlist,
+  runSystemDiscovery,
+  inTauriShell,
+  getHostOsLabel,
+  toAppIconSrc,
   type DayScheduleBlock,
+  type InstalledAppRow,
 } from "../lib/tauriApi";
+import { suggestResourcesForTask } from "../lib/appSuggestions";
 
 interface ManualScheduleModalProps {
   onClose: () => void;
@@ -29,6 +38,64 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [deletingBlock, setDeletingBlock] = useState<DayScheduleBlock | null>(null);
+  const [installedApps, setInstalledApps] = useState<InstalledAppRow[]>([]);
+  const [selectedApps, setSelectedApps] = useState<Set<string>>(new Set());
+  const [userEditedApps, setUserEditedApps] = useState(false);
+  const [urls, setUrls] = useState<string[]>([]);
+  const [urlInput, setUrlInput] = useState("");
+  const [appSearch, setAppSearch] = useState("");
+  const [scanningApps, setScanningApps] = useState(false);
+
+  const suggestions = useMemo(
+    () => suggestResourcesForTask(taskName, installedApps),
+    [taskName, installedApps],
+  );
+
+  // Auto-preselect task-matched apps while typing a new block until user customizes manually
+  useEffect(() => {
+    if (editingId || userEditedApps || !taskName.trim()) return;
+    if (suggestions.suggestedApps.length > 0) {
+      setSelectedApps(new Set(suggestions.suggestedApps.slice(0, 4).map(a => a.exeName)));
+    }
+    if (suggestions.suggestedUrls.length > 0 && urls.length === 0) {
+      setUrls(suggestions.suggestedUrls.slice(0, 3));
+    }
+  }, [taskName, editingId, userEditedApps, suggestions, urls.length]);
+
+  const toggleApp = (exeName: string) => {
+    setUserEditedApps(true);
+    setSelectedApps(prev => {
+      const next = new Set(prev);
+      if (next.has(exeName)) next.delete(exeName);
+      else next.add(exeName);
+      return next;
+    });
+  };
+
+  const addUrl = (raw?: string) => {
+    const src = (raw ?? urlInput).trim().toLowerCase();
+    if (!src) return;
+    let domain = src.replace(/^https?:\/\//, "").split("/")[0].split("?")[0];
+    if (domain && !urls.includes(domain)) {
+      setUrls(prev => [...prev, domain]);
+    }
+    if (!raw) setUrlInput("");
+  };
+
+  const handleScanAppsNow = async () => {
+    if (!inTauriShell()) return;
+    setScanningApps(true);
+    try {
+      await runSystemDiscovery();
+      const refreshed = await fetchInstalledApps();
+      setInstalledApps(refreshed || []);
+      flash(`Scanned ${refreshed?.length ?? 0} ${getHostOsLabel()} desktop apps`);
+    } catch (e) {
+      flash(`App scan failed: ${e}`);
+    } finally {
+      setScanningApps(false);
+    }
+  };
 
   const flash = (m: string) => {
     setMsg(m);
@@ -37,8 +104,12 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
 
   const loadBlocks = async () => {
     try {
-      const dayBlocks = await fetchDaySchedule();
+      const [dayBlocks, appsList] = await Promise.all([
+        fetchDaySchedule(),
+        inTauriShell() ? fetchInstalledApps().catch(() => []) : Promise.resolve([]),
+      ]);
       setBlocks(dayBlocks);
+      setInstalledApps(appsList || []);
       if (initialEditBlockId) {
         const found = dayBlocks.find(b => b.id === initialEditBlockId);
         if (found) {
@@ -48,6 +119,12 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
           const normTime = (t: string) => t ? t.substring(0, 5) : "";
           setStartTime(normTime(found.start_time || ""));
           setEndTime(normTime(found.end_time || ""));
+          try {
+            const existing = await loadManualAssessment(found.id);
+            setSelectedApps(new Set(existing.apps || []));
+            setUrls(existing.urls || []);
+            setUserEditedApps(true);
+          } catch { /* empty */ }
         }
       }
     } catch { /* empty */ }
@@ -77,7 +154,7 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     const today = `${year}-${month}-${day}`;
 
     try {
-      await saveScheduleBlock({
+      const savedId = await saveScheduleBlock({
         id: editingId,
         task_name: taskName,
         start_time: startTime,
@@ -85,11 +162,17 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
         date_stamp: today,
         status: "scheduled",
       });
-      flash(editingId ? "Schedule block updated" : "Schedule block added");
+      if (savedId && (selectedApps.size > 0 || urls.length > 0)) {
+        await setBlockAllowlist(savedId, Array.from(selectedApps), urls);
+      }
+      flash(editingId ? "Schedule block & apps updated" : "Schedule block & selected apps added");
       setTaskName("");
       setStartTime("");
       setEndTime("");
       setEditingId(null);
+      setSelectedApps(new Set());
+      setUrls([]);
+      setUserEditedApps(false);
       await loadBlocks();
       onSaved();
     } catch (err) {
@@ -104,6 +187,13 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     const normTime = (t: string) => t ? t.substring(0, 5) : "";
     setStartTime(normTime(block.start_time || ""));
     setEndTime(normTime(block.end_time || ""));
+    setUserEditedApps(true);
+    void loadManualAssessment(block.id)
+      .then(existing => {
+        setSelectedApps(new Set(existing.apps || []));
+        setUrls(existing.urls || []);
+      })
+      .catch(() => {});
   };
 
   const handleDeleteClick = (block: DayScheduleBlock) => {
@@ -115,6 +205,9 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     setTaskName("");
     setStartTime("");
     setEndTime("");
+    setSelectedApps(new Set());
+    setUrls([]);
+    setUserEditedApps(false);
   };
 
   return (
@@ -210,6 +303,155 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
                   onChange={e => setEndTime(e.target.value)}
                   style={{ width: "100%", padding: "8px 10px", fontSize: 13, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", colorScheme: "dark" }}
                 />
+              </div>
+            </div>
+
+            {/* Task-matched Laptop App Suggestions & Selector */}
+            <div style={{
+              padding: 12, borderRadius: 10,
+              background: "rgba(6,182,212,0.05)", border: "1px solid rgba(6,182,212,0.18)",
+              display: "flex", flexDirection: "column", gap: 10,
+            }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <Sparkles size={13} color="#06b6d4" />
+                  <span style={{ color: "#22d3ee", fontSize: 11, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>
+                    RECOMMENDED APPS ({suggestions.taskCategoryLabel.toUpperCase()})
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ color: "#94a3b8", fontSize: 10 }}>
+                    {selectedApps.size} app(s) · {urls.length} URL(s)
+                  </span>
+                  {installedApps.length === 0 && inTauriShell() && (
+                    <button
+                      type="button"
+                      onClick={() => void handleScanAppsNow()}
+                      disabled={scanningApps}
+                      style={{
+                        background: "rgba(6,182,212,0.15)", border: "1px solid rgba(6,182,212,0.3)",
+                        borderRadius: 6, padding: "2px 8px", color: "#22d3ee", fontSize: 10, cursor: "pointer",
+                        display: "flex", alignItems: "center", gap: 4,
+                      }}
+                    >
+                      <RefreshCw size={10} className={scanningApps ? "animate-spin" : ""} /> Scan Apps
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {suggestions.suggestedApps.length > 0 ? (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {suggestions.suggestedApps.map(app => {
+                    const checked = selectedApps.has(app.exeName);
+                    return (
+                      <button
+                        type="button"
+                        key={app.exeName}
+                        onClick={() => toggleApp(app.exeName)}
+                        style={{
+                          display: "inline-flex", alignItems: "center", gap: 6,
+                          padding: "5px 9px", borderRadius: 7, cursor: "pointer",
+                          background: checked ? "rgba(6,182,212,0.22)" : "rgba(255,255,255,0.04)",
+                          border: checked ? "1px solid rgba(6,182,212,0.55)" : "1px solid rgba(255,255,255,0.08)",
+                          color: checked ? "#fff" : "#94a3b8", fontSize: 11, fontWeight: 600,
+                        }}
+                      >
+                        {toAppIconSrc(app.iconBase64) ? (
+                          <img src={toAppIconSrc(app.iconBase64)} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />
+                        ) : (
+                          <Laptop size={12} color={checked ? "#22d3ee" : "#64748b"} />
+                        )}
+                        {app.displayName || app.exeName}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ color: "#94a3b8", fontSize: 10.5 }}>
+                  {installedApps.length === 0
+                    ? "No desktop apps indexed yet — click Scan Apps or search below once scanned."
+                    : "Type a task name (e.g. Python, Writing, Study, Design) to get smart app suggestions."}
+                </div>
+              )}
+
+              {/* Search all installed apps on laptop */}
+              {installedApps.length > 0 && (
+                <div>
+                  <div style={{ position: "relative" }}>
+                    <Search size={12} color="#64748b" style={{ position: "absolute", left: 8, top: 8 }} />
+                    <input
+                      value={appSearch}
+                      onChange={e => setAppSearch(e.target.value)}
+                      placeholder="Pick any other installed app on this laptop…"
+                      className="sdes-input"
+                      style={{ width: "100%", padding: "5px 8px 5px 26px", fontSize: 11 }}
+                    />
+                  </div>
+                  {appSearch.trim() && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6, maxHeight: 84, overflowY: "auto" }}>
+                      {installedApps
+                        .filter(a => `${a.displayName} ${a.exeName}`.toLowerCase().includes(appSearch.toLowerCase()))
+                        .slice(0, 12)
+                        .map(app => {
+                          const checked = selectedApps.has(app.exeName);
+                          return (
+                            <button
+                              type="button"
+                              key={`all-${app.exeName}`}
+                              onClick={() => toggleApp(app.exeName)}
+                              style={{
+                                display: "inline-flex", alignItems: "center", gap: 5,
+                                padding: "4px 8px", borderRadius: 6, cursor: "pointer",
+                                background: checked ? "rgba(139,92,246,0.22)" : "rgba(255,255,255,0.03)",
+                                border: checked ? "1px solid rgba(139,92,246,0.5)" : "1px solid rgba(255,255,255,0.07)",
+                                color: checked ? "#fff" : "#cbd5e1", fontSize: 10.5,
+                              }}
+                            >
+                              {app.displayName || app.exeName}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Suggested + Custom Websites */}
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                <Globe size={12} color="#8b5cf6" />
+                {urls.map((u, idx) => (
+                  <span key={`${u}-${idx}`} style={{
+                    display: "inline-flex", alignItems: "center", gap: 4,
+                    padding: "3px 7px", borderRadius: 6, fontSize: 10.5,
+                    background: "rgba(139,92,246,0.16)", border: "1px solid rgba(139,92,246,0.35)", color: "#ddd6fe",
+                  }}>
+                    {u}
+                    <button
+                      type="button"
+                      onClick={() => setUrls(prev => prev.filter((_, i) => i !== idx))}
+                      style={{ background: "none", border: "none", color: "#a78bfa", cursor: "pointer", padding: 0, lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <input
+                  value={urlInput}
+                  onChange={e => setUrlInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") { e.preventDefault(); addUrl(); }
+                  }}
+                  placeholder="+ add domain (google.com)"
+                  className="sdes-input"
+                  style={{ width: 150, padding: "4px 8px", fontSize: 10.5 }}
+                />
+                {urlInput.trim() && (
+                  <button type="button" onClick={() => addUrl()} style={{
+                    background: "rgba(139,92,246,0.2)", border: "1px solid rgba(139,92,246,0.4)",
+                    borderRadius: 6, padding: "4px 8px", color: "#e9d5ff", fontSize: 10.5, cursor: "pointer",
+                  }}>Add</button>
+                )}
               </div>
             </div>
 

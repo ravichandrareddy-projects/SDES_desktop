@@ -1,30 +1,77 @@
-document.addEventListener('DOMContentLoaded', () => {
-  const toggle = document.getElementById('active-toggle');
-  const badge = document.getElementById('status-badge');
-
-  // Load current state
-  chrome.storage.local.get({ active: true }, (result) => {
-    toggle.checked = result.active;
-    updateUI(result.active);
-  });
-
-  // Handle change
-  toggle.addEventListener('change', () => {
-    const isActive = toggle.checked;
-    chrome.storage.local.set({ active: isActive }, () => {
-      updateUI(isActive);
-      // Notify service worker immediately to trigger heartbeat update
-      chrome.runtime.sendMessage({ action: 'toggleActive', active: isActive });
-    });
-  });
+document.addEventListener("DOMContentLoaded", () => {
+  const toggle = document.getElementById("active-toggle");
+  const badge = document.getElementById("status-badge");
+  const incogEl = document.getElementById("incognito-status");
+  const linkEl = document.getElementById("desktop-status");
 
   function updateUI(isActive) {
+    if (!badge) return;
     if (isActive) {
-      badge.textContent = 'Active';
-      badge.className = 'status-badge active';
+      badge.textContent = "Active";
+      badge.className = "status-badge active";
     } else {
-      badge.textContent = 'Inactive';
-      badge.className = 'status-badge inactive';
+      badge.textContent = "Paused";
+      badge.className = "status-badge inactive";
     }
   }
+
+  chrome.storage.local.get({ active: true }, (result) => {
+    const active = Boolean(result.active);
+    if (toggle) toggle.checked = active;
+    updateUI(active);
+  });
+
+  if (toggle) {
+    toggle.addEventListener("change", () => {
+      const isActive = Boolean(toggle.checked);
+      chrome.storage.local.set({ active: isActive }, () => {
+        updateUI(isActive);
+        try {
+          chrome.runtime.sendMessage({ action: "toggleActive", active: isActive }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch (_) {}
+      });
+    });
+  }
+
+  function checkIncognito() {
+    if (!incogEl) return;
+    const setStatus = (allowed) => {
+      incogEl.textContent = allowed
+        ? "Incognito / Private windows: protected"
+        : 'Turn on "Allow in Incognito" (Extensions → SDES → Details) so private windows are guarded.';
+      incogEl.className = allowed ? "note ok" : "note warn";
+    };
+    try {
+      const maybePromise = chrome.extension?.isAllowedIncognitoAccess?.();
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(setStatus).catch(() => setStatus(false));
+      } else {
+        chrome.extension.isAllowedIncognitoAccess((allowed) => setStatus(Boolean(allowed)));
+      }
+    } catch (_) {
+      setStatus(false);
+    }
+  }
+
+  async function checkDesktopHealth() {
+    if (!linkEl) return;
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 1200);
+      const r = await fetch("http://127.0.0.1:4721/health", {
+        signal: controller.signal,
+      });
+      clearTimeout(t);
+      linkEl.textContent = r.ok ? "Desktop app: connected (port 4721)" : "Desktop app: unexpected response";
+      linkEl.className = r.ok ? "note ok" : "note warn";
+    } catch (_) {
+      linkEl.textContent = "Desktop app: offline (open SDES V3 to sync focus rules)";
+      linkEl.className = "note warn";
+    }
+  }
+
+  checkIncognito();
+  checkDesktopHealth();
 });

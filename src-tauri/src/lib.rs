@@ -1,3 +1,4 @@
+mod ai_client;
 mod analytics;
 
 mod commands;
@@ -9,6 +10,12 @@ mod file_scanner;
 mod guardian;
 
 mod guardian_watchdog;
+
+mod launcher;
+
+mod notifications;
+
+mod process_policy;
 
 mod reports;
 
@@ -35,6 +42,8 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 
 pub fn run() {
+    notifications::ensure_windows_aumid();
+
     let db_path = db::database_path().unwrap_or_else(|err| {
         eprintln!("[SDES Startup] Failed to resolve database path: {err}");
         std::path::PathBuf::from("sdes_v3.db")
@@ -54,7 +63,8 @@ pub fn run() {
         }
     };
 
-    let health = telemetry::HealthMonitor::new();
+    let health = std::sync::Arc::new(telemetry::HealthMonitor::new());
+    let health_for_monitor = std::sync::Arc::clone(&health);
 
     let health_pool = pool.clone();
 
@@ -99,9 +109,10 @@ pub fn run() {
                     if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
                         let pool = state.db.clone();
                         match tauri::async_runtime::spawn_blocking(move || {
-                            crate::workspace::capture_workspace(&pool)
+                            crate::workspace::capture_workspace_if_meaningful(&pool)
                         }).await {
-                            Ok(Ok(id)) => println!("[SDES Close Hook] Saved snapshot: {}", id),
+                            Ok(Ok(Some(id))) => println!("[SDES Close Hook] Saved snapshot: {}", id),
+                            Ok(Ok(None)) => println!("[SDES Close Hook] Snapshot unchanged/empty; preserved latest snapshot."),
                             Ok(Err(err)) => eprintln!("[SDES Close Hook] Failed to save snapshot: {}", err),
                             Err(err) => eprintln!("[SDES Close Hook] Thread error: {:?}", err),
                         }
@@ -134,7 +145,7 @@ pub fn run() {
                 }
             });
 
-            analytics::spawn_health_monitor(handle.clone(), health_pool);
+            analytics::spawn_health_monitor(handle.clone(), health_pool, health_for_monitor);
 
             guardian::spawn_guardian_loop(handle.clone(), db_path.clone(), guardian_pool);
 
@@ -149,6 +160,8 @@ pub fn run() {
             );
 
             web_enforcer::spawn_web_enforcer(handle, web_enforcer_pool);
+
+            workspace::spawn_workspace_autosave(startup_pool);
 
             Ok(())
 
@@ -226,23 +239,39 @@ pub fn run() {
             commands::load_manual_assessment,
             commands::cmd_cache_and_restart,
             commands::launch_resource,
+            commands::launch_resources_batch,
+            commands::send_test_os_notification,
             commands::check_extension_active,
             commands::get_local_ip,
+            commands::get_mobile_pairing_info,
             commands::is_mobile_connected,
+            commands::get_mobile_connection_status,
+            commands::import_ai_schedule_plan,
             commands::get_schedule_history,
             commands::list_focus_templates,
             commands::set_block_allowlist,
             commands::apply_template_to_block,
+            commands::list_scan_roots,
             commands::start_file_scan,
+            commands::search_scanned_files,
             commands::get_latest_file_scan_report,
             commands::cancel_file_scan,
+            commands::open_extension_folder,
             commands::verify_password,
+            commands::get_extension_status,
+            commands::export_analytics_report,
         ])
 
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
 
-        .expect("error while running tauri application");
-
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
+                    let _ = crate::workspace::capture_workspace_if_meaningful(&state.db);
+                }
+            }
+        });
 }
 
 
