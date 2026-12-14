@@ -36,6 +36,7 @@ import {
   type MobileConnectionStatus,
 } from "../lib/tauriApi";
 import { firebaseCloudSync, useFirebaseCloudSync } from "../lib/firebaseAuthSync";
+import { useEcosystemMode } from "../lib/deviceMode";
 
 interface AiBridgeModalProps {
   open: boolean;
@@ -74,6 +75,9 @@ export default function AiBridgeModal({
   });
 
   const isMobileLinked = mobileStatus.connected || Boolean(cloud.connectedMobilePeer);
+  const [ecoMode, setEcoMode] = useEcosystemMode();
+  const desktopOnly = ecoMode === "desktop_only";
+  const canLaunch = desktopOnly || isMobileLinked;
   const linkedDeviceName =
     mobileStatus.connected
       ? mobileStatus.deviceName || "Android Phone"
@@ -125,8 +129,9 @@ export default function AiBridgeModal({
         customGoal,
         desktopApps,
         mobileApps: mobileAppStrings,
+        desktopOnly,
       }),
-    [selectedLlm.name, selectedTopics, hoursNote, customGoal, desktopApps, mobileAppStrings],
+    [selectedLlm.name, selectedTopics, hoursNote, customGoal, desktopApps, mobileAppStrings, desktopOnly],
   );
 
   const parsed = useMemo(() => {
@@ -321,7 +326,7 @@ export default function AiBridgeModal({
             style={{
               padding: "10px 24px",
               borderBottom: "1px solid rgba(255,255,255,0.06)",
-              background: isMobileLinked
+              background: canLaunch
                 ? "rgba(16,185,129,0.08)"
                 : "rgba(245,158,11,0.10)",
               display: "flex",
@@ -332,14 +337,32 @@ export default function AiBridgeModal({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-              <Smartphone size={15} color={isMobileLinked ? "#34d399" : "#fbbf24"} />
-              <span style={{ color: isMobileLinked ? "#a7f3d0" : "#fde68a", fontWeight: 700 }}>
-                {isMobileLinked
+              <Smartphone size={15} color={canLaunch ? "#34d399" : "#fbbf24"} />
+              <span style={{ color: canLaunch ? "#a7f3d0" : "#fde68a", fontWeight: 700 }}>
+                {desktopOnly
+                  ? `Desktop-only mode — sending ${desktopApps.length} Laptop apps to ${selectedLlm.name} (no phone needed)`
+                  : isMobileLinked
                   ? `Paired with ${linkedDeviceName} — sending ${desktopApps.length} Desktop apps + ${mobileAppStrings.length} Mobile apps to ${selectedLlm.name}`
                   : "Connect SDES Mobile first (Wi-Fi LAN or Same-Gmail Cloud Login) so both Laptop & Phone installed apps are shared with the LLM"}
               </span>
             </div>
-            {!isMobileLinked && (
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <button
+                onClick={() => setEcoMode(desktopOnly ? "desktop_and_mobile" : "desktop_only")}
+                style={{
+                  padding: "6px 12px",
+                  borderRadius: 999,
+                  background: "rgba(255,255,255,0.08)",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  color: "#e2e8f0",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {desktopOnly ? "Also use my phone" : "Switch to Desktop-only"}
+              </button>
+            {!desktopOnly && !isMobileLinked && (
               <button
                 onClick={() => {
                   onClose();
@@ -359,6 +382,7 @@ export default function AiBridgeModal({
                 Pair Phone Now
               </button>
             )}
+            </div>
           </div>
 
           {/* 5-LLM Tabs Bar */}
@@ -554,14 +578,14 @@ export default function AiBridgeModal({
 
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
-                    disabled={!isMobileLinked}
+                    disabled={!canLaunch}
                     onClick={() => void handleOpenLlm(selectedLlm)}
                     style={{
                       flex: 1,
                       padding: "11px 16px",
                       borderRadius: 14,
-                      cursor: isMobileLinked ? "pointer" : "not-allowed",
-                      opacity: isMobileLinked ? 1 : 0.45,
+                      cursor: canLaunch ? "pointer" : "not-allowed",
+                      opacity: canLaunch ? 1 : 0.45,
                       background: `linear-gradient(135deg, ${selectedLlm.accent}44, rgba(6,182,212,0.34))`,
                       border: `1px solid ${selectedLlm.accent}88`,
                       color: "#ffffff",
@@ -575,7 +599,7 @@ export default function AiBridgeModal({
                     }}
                   >
                     <ExternalLink size={15} />
-                    {mobileStatus.connected
+                    {canLaunch
                       ? `Copy Prompt & Open ${selectedLlm.name}`
                       : "Pair Phone First to Unlock AI"}
                   </button>

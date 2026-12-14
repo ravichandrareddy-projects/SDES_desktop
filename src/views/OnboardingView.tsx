@@ -20,6 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Glass, FadeIn, PulseDot, ToggleSwitch } from "../components/shared";
+import { useEcosystemMode } from "../lib/deviceMode";
 import {
   runSystemDiscovery,
   fetchInstalledApps,
@@ -54,6 +55,7 @@ const STEPS: Array<{ id: OnboardingStep; label: string }> = [
 
 export default function OnboardingView({ onComplete }: OnboardingViewProps) {
   const [step, setStep] = useState<OnboardingStep>("welcome");
+  const [ecoMode, setEcoMode] = useEcosystemMode();
 
   // Step 2: Apps + Full Laptop File Scan
   const [appsScanning, setAppsScanning] = useState(false);
@@ -370,6 +372,30 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                     </div>
                   </div>
                 ))}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 18 }}>
+                {([
+                  { id: "desktop_only", title: "Desktop only", desc: "Laptop + browser extension. Everything runs on this PC — no phone needed." },
+                  { id: "desktop_and_mobile", title: "Desktop + Mobile", desc: "Also link your Android phone so both devices are locked together." },
+                ] as const).map((opt) => {
+                  const on = ecoMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setEcoMode(opt.id)}
+                      style={{
+                        textAlign: "left", padding: 12, borderRadius: 12, cursor: "pointer",
+                        background: on ? "rgba(6,182,212,0.16)" : "rgba(255,255,255,0.04)",
+                        border: `1px solid ${on ? "rgba(6,182,212,0.6)" : "rgba(255,255,255,0.1)"}`,
+                      }}
+                    >
+                      <div style={{ color: on ? "#22d3ee" : "#fff", fontSize: 13, fontWeight: 800 }}>{opt.title}</div>
+                      <div style={{ color: "#94a3b8", fontSize: 11.5, marginTop: 3, lineHeight: 1.4 }}>{opt.desc}</div>
+                    </button>
+                  );
+                })}
               </div>
 
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>

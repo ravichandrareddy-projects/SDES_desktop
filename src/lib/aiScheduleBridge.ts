@@ -94,12 +94,14 @@ export function buildSdesMasterPrompt(options: {
   customGoal?: string;
   desktopApps?: string[];
   mobileApps?: string[];
+  desktopOnly?: boolean;
 }): string {
+  const desktopOnly = !!options.desktopOnly;
   const topics = (options.selectedTopics || []).filter(Boolean);
   const hours = (options.dailyHoursNote || "").trim();
   const custom = (options.customGoal || "").trim();
   const desktopApps = (options.desktopApps || []).filter(Boolean).slice(0, 80);
-  const mobileApps = (options.mobileApps || []).filter(Boolean).slice(0, 80);
+  const mobileApps = desktopOnly ? [] : (options.mobileApps || []).filter(Boolean).slice(0, 80);
 
   const userContextLines: string[] = [];
   if (topics.length > 0) userContextLines.push(`- Topics I want to prepare: ${topics.join(", ")}`);
@@ -128,10 +130,10 @@ SDES is an indie focus & distraction-blocking app that does not bundle a paid AI
 
 CRITICAL RULE FOR YOUR FIRST REPLY:
 - Do NOT generate a schedule and do NOT output any JSON yet!
-- First, greet me briefly, confirm you received my connected Laptop + Mobile installed apps list, and IMMEDIATELY ask me:
+- First, greet me briefly, confirm you received my ${desktopOnly ? "Laptop installed apps list" : "connected Laptop + Mobile installed apps list"}, and IMMEDIATELY ask me:
   1. What subjects, skills, or work I want to focus on today/this week
   2. My daily routine & exact available time slots (morning, afternoon, evening, breaks)
-  3. Which sessions require my laptop (where SDES should STRICTLY lock my phone) vs. which sessions allow mobile study
+${desktopOnly ? "  3. Which websites, tutorials, and documents I need (everything else will be blocked on my laptop and browser)" : "  3. Which sessions require my laptop (where SDES should STRICTLY lock my phone) vs. which sessions allow mobile study"}
 - Wait for my answers before proposing any schedule.
 
 STEP 2 — Propose 2 to 3 Different Plans (only AFTER I answer):
@@ -150,11 +152,11 @@ STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
       "start_time": "HH:mm",
       "end_time": "HH:mm",
       "category": "<Deep Work | Coding | Learning | Review | Break>",
-      "device_mode": "<laptop_strict | mobile_allowed | both>",
+      "device_mode": "${desktopOnly ? "laptop_strict" : "<laptop_strict | mobile_allowed | both>"}",
       "allowed_apps": ["<pick exact desktop apps from inventory>"],
       "allowed_websites": ["<only domains or URLs needed for this block>"],
       "allowed_files": ["<only file names, extensions, or folders needed>"],
-      "mobile_allowed_apps": ["<empty [] when laptop_strict, else exact mobile package names from inventory>"],
+      "mobile_allowed_apps": ${desktopOnly ? "[]" : '["<empty [] when laptop_strict, else exact mobile package names from inventory>"]'},
       "subtasks": ["<short milestone 1>", "<short milestone 2>"]
     }
   ]
@@ -164,8 +166,8 @@ STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
 Schema rules for Step 3:
 - Use 24-hour "HH:mm" for "start_time" and "end_time".
 - Keep Google Chrome as the default browser when web docs/tutorials are needed.
-- Set "device_mode" to "laptop_strict" whenever the block is laptop-only (keep "mobile_allowed_apps": [] so the phone stays strictly locked), "mobile_allowed" for phone study, or "both".
-- Pick ONLY the exact apps from the inventory below — SDES blocks every other app on both laptop and phone automatically.
+- ${desktopOnly ? 'This is a LAPTOP-ONLY setup: always use "device_mode": "laptop_strict" and "mobile_allowed_apps": [].' : 'Set "device_mode" to "laptop_strict" whenever the block is laptop-only (keep "mobile_allowed_apps": [] so the phone stays strictly locked), "mobile_allowed" for phone study, or "both".'}
+- Pick ONLY the exact apps from the inventory below — SDES blocks every other app automatically.
 ${inventoryBlock}${userContextBlock}`;
 }
 

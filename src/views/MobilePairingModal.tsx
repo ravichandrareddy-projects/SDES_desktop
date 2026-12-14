@@ -30,6 +30,7 @@ import {
   saveRuntimeFirebaseConfig,
 } from "../lib/firebaseConfig";
 import { firebaseCloudSync, useFirebaseCloudSync } from "../lib/firebaseAuthSync";
+import { setEcosystemMode } from "../lib/deviceMode";
 
 interface MobilePairingModalProps {
   onClose: () => void;
@@ -75,6 +76,8 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
   };
 
   useEffect(() => {
+    // Opening the pairing dialog means the user wants the Desktop + Mobile workflow.
+    setEcosystemMode("desktop_and_mobile");
     void loadInfo();
     const poll = () => {
       getMobileConnectionStatus()

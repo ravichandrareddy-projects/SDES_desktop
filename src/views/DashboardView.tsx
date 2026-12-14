@@ -212,6 +212,14 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         setPausePrompt(null);
         flash("Focus session paused");
       } else {
+        const hasSchedule =
+          Boolean(current?.scheduleId) ||
+          Boolean(s?.upcomingSchedule?.some((u) => u.status !== "completed"));
+        if (!hasSchedule) {
+          flash("⚠️ No schedule yet — create a schedule first!");
+          onNavigate?.("Schedule");
+          return;
+        }
         // Phone gate is enforced by the backend only when the user turned on
         // Settings → Integrations → "Require phone to start".
         await startFocusSession(current?.scheduleId ?? undefined);

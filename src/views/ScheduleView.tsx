@@ -96,7 +96,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
   const sAnim = prefs.globalMotion && prefs.scheduleMotion ? "show" : "static";
   const [blocks, setBlocks] = useState<DayScheduleBlock[]>([]);
   const [creationMode, setCreationMode] = useState<"manual" | "ai">("ai");
-  const [prompt, setPrompt] = useState("I am learning Python and want to practice DSA for 2 hours daily. I also want to build a small ML project this week.");
+  const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<string | null>(null);

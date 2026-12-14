@@ -201,7 +201,11 @@ function AppShell() {
   useEffect(() => {
     const open = () => setShowMobilePairing(true);
     window.addEventListener("open_mobile_pairing", open);
-    return () => window.removeEventListener("open_mobile_pairing", open);
+    window.addEventListener("sdes:open-mobile-pairing", open);
+    return () => {
+      window.removeEventListener("open_mobile_pairing", open);
+      window.removeEventListener("sdes:open-mobile-pairing", open);
+    };
   }, []);
   const extConnected = extStatus ? extStatus.active : !!summary?.extensionActive;
   const extNeedsIncognito = !!extStatus && extStatus.active && !extStatus.incognitoAllowed;
