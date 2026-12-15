@@ -15,6 +15,7 @@ import UpdateModal from "../components/shared/UpdateModal";
 import { check } from "@tauri-apps/plugin-updater";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
+import { useTutorial } from "../context/TutorialContext";
 import { useAppearance, FONT_OPTIONS, BG_OPTIONS, THEME_OPTIONS } from "../context/AppearanceContext";
 import {
   fetchAnalyticsSummary,
@@ -598,8 +599,20 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const { isTauri } = useTelemetry();
   const { prefs: animPrefs, updatePref: updateAnimPref } = useAnimations();
   const appearance = useAppearance();
+  const tutorial = useTutorial();
 
   const [activeTab, setActiveTab] = useState<Tab>("General");
+
+  useEffect(() => {
+    const onSelectTab = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail as Tab | undefined;
+      if (detail && TABS.includes(detail)) {
+        setActiveTab(detail);
+      }
+    };
+    window.addEventListener("sdes:settings-select-tab", onSelectTab);
+    return () => window.removeEventListener("sdes:settings-select-tab", onSelectTab);
+  }, []);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
@@ -937,6 +950,34 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             />
             <SettingRow icon={Lightbulb} label="Show Tips & Suggestions" sub="Display helpful productivity tips" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.tips} onChange={v => setToggle("tips", v, "notification_profile", v ? "Tips enabled" : "Tips disabled")} />}
+            />
+            <SettingRow icon={Sparkles} label="Guided Product Tours" sub="Interactive spotlight walkthroughs for Dashboard, Schedule AI, App Shield & Sync" accent="#8b5cf6"
+              right={
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    onClick={() => window.dispatchEvent(new CustomEvent("open_splash_preview"))}
+                    style={{
+                      padding: "7px 12px", borderRadius: 8, cursor: "pointer",
+                      background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.16)",
+                      color: "#cbd5e1", fontSize: 12, fontWeight: 700,
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    }}
+                  >
+                    Intro Anim
+                  </button>
+                  <button
+                    onClick={() => tutorial.openHub()}
+                    style={{
+                      padding: "7px 14px", borderRadius: 8, cursor: "pointer",
+                      background: "rgba(139,92,246,0.16)", border: "1px solid rgba(139,92,246,0.45)",
+                      color: "#c4b5fd", fontSize: 12, fontWeight: 700,
+                      fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    }}
+                  >
+                    Open Tutorials
+                  </button>
+                </div>
+              }
             />
             <SettingRow icon={Sparkles} label="Guided Setup & Onboarding" sub="Replay the 4-step laptop scan, rules, alerts, and browser extension wizard" accent="#22d3ee"
               right={
@@ -1797,6 +1838,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
       {/* ── Sub-nav Tabs — wrapped in a single horizontal glass card ── */}
       <div 
+        data-tour="settings-tabs"
         className="sdes-glass" 
         style={{ 
           display: "flex", 
@@ -1920,10 +1962,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
               <div style={{
                 width: 40, height: 40, borderRadius: 10,
-                border: "1px solid rgba(6,182,212,0.25)",
-                display: "flex", alignItems: "center", justifyContent: "center",
+                overflow: "hidden",
+                border: "1px solid rgba(6,182,212,0.35)",
+                background: "#03050c",
               }}>
-                <ShieldCheck size={20} style={{ color: "#06b6d4" }} />
+                <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
               </div>
               <div>
                 <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDES V3</div>
@@ -1937,6 +1980,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <div style={{ display: "flex", gap: 8 }}>
               {([
                 { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },
+                { Icon: Sparkles, title: "Open Guided Tutorials", run: () => tutorial.openHub() },
                 { Icon: Globe2, title: "SDES website", run: () => void openExternal(WEBSITE_URL) },
                 { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`${REPO_URL}/issues/new`) },
                 { Icon: ExternalLink, title: "Source code on GitHub", run: () => void openExternal(REPO_URL) },

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1024" />
+      <stop offset="100%" stop-color="#03050C" />
+    </linearGradient>
+    <linearGradient id="sdesGrad" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#A855F7" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="url(#sdesGrad)" stroke-width="2.5" stroke-opacity="0.45" />
+  <path
+    d="M84 36H52C41.5 36 35 42.2 35 50.8C35 59.6 41.8 64.4 54.4 66.8L72.6 70.2C80.8 71.8 84 74.6 84 79.4C84 84.8 79.2 88.2 70.6 88.2H42"
+    fill="none"
+    stroke="url(#sdesGrad)"
+    stroke-width="14"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    filter="url(#glow)"
+  />
+</svg>

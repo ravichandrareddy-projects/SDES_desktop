@@ -624,6 +624,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
         {/* Real-time Scan controls (always accessible from header) */}
         <div className="flex items-center gap-3">
           <button
+              data-tour="apps-scan-btn"
               onClick={handleScanSystem}
               disabled={discovering}
               className="flex items-center gap-2 bg-cyan-500/15 border border-cyan-500/30 rounded-lg px-4 py-1.5 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/25 transition-all disabled:opacity-50"
@@ -650,6 +651,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
 
       {/* ── Tabs (System design styling) ── */}
       <div 
+        data-tour="apps-tabs"
         className="sdes-glass flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin self-start" 
         style={{ 
           padding: "6px 12px", 
@@ -667,7 +669,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       </div>
 
       {/* ── KPI Cards (Styled perfectly like goal screen) ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full mb-6">
+      <div data-tour="apps-kpi-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full mb-6">
         {dynamicKpiCards.map((card) => (
           <div
             key={card.label}

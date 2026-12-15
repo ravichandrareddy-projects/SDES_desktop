@@ -130,7 +130,7 @@ export default function EnforcementView({ onNavigate: _onNavigate }: Enforcement
       )}
 
       {/* Main test card */}
-      <motion.div variants={cardVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard}>
+      <motion.div data-tour="enforcement-suite" variants={cardVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard}>
         <div style={{ padding: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
             <Skull size={16} color="#ef4444" />

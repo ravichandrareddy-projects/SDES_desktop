@@ -29,6 +29,7 @@ import {
   Pause,
   Maximize2,
   Minimize2,
+  HelpCircle,
 } from "lucide-react";
 import FocusMusicView from "./views/FocusMusicView";
 import { useFocusMusic, musicAutoplayEnabled } from "./hooks/useFocusMusic";
@@ -52,6 +53,10 @@ import RulesView from "./views/RulesView";
 import MobilePairingModal from "./views/MobilePairingModal";
 import UpdateModal from "./components/shared/UpdateModal";
 import WhatsNewModal from "./components/shared/WhatsNewModal";
+import StartupSplash from "./components/StartupSplash";
+import { TutorialProvider, useTutorial } from "./context/TutorialContext";
+import TutorialOverlay from "./components/TutorialOverlay";
+import TutorialHubModal from "./components/TutorialHubModal";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
 import { verifyPassword } from "./lib/tauriApi";
@@ -177,6 +182,22 @@ function AppShell() {
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const music = useFocusMusic();
+  const tutorial = useTutorial();
+
+  useEffect(() => {
+    tutorial.attachNavigator(setActiveNav);
+    return () => tutorial.attachNavigator(null);
+  }, [tutorial.attachNavigator]);
+
+  useEffect(() => {
+    tutorial.maybeStartWelcomeOnFirstLaunch();
+    // Only evaluate first-launch tour once on mounting AppShell (after onboarding).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    tutorial.onViewChanged(activeNav);
+  }, [activeNav, tutorial.onViewChanged]);
 
   // "Start with focus blocks": follow the focus session on/off.
   const prevFocusRef = useRef<boolean | null>(null);
@@ -599,14 +620,14 @@ function AppShell() {
             >
               <div style={{
                 width: 32, height: 32, borderRadius: 9,
-                background: "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(168,85,247,0.3))",
-                border: "1px solid rgba(6,182,212,0.4)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                boxShadow: "0 0 14px rgba(6,182,212,0.3)",
+                overflow: "hidden",
+                border: "1px solid rgba(6,182,212,0.45)",
+                boxShadow: "0 0 14px rgba(6,182,212,0.28)",
+                background: "#03050c",
               }}
               data-tauri-drag-region
               >
-                <Shield size={16} color="#06b6d4" />
+                <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
               </div>
               <div data-tauri-drag-region>
                 <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }} data-tauri-drag-region>SDES V3</div>
@@ -616,7 +637,7 @@ function AppShell() {
           </div>
 
           {/* Center: Status Glass Card */}
-          <div className="sdes-topbar-chip" style={{
+          <div className="sdes-topbar-chip" data-tour="topbar-status" style={{
             display: "flex", alignItems: "center", gap: 18,
             background: "rgba(255,255,255,0.04)",
             border: "1px solid rgba(255,255,255,0.08)",
@@ -656,6 +677,7 @@ function AppShell() {
             {/* Web shield = browser extension status (separate from the app Guardian) */}
             <div
               className="sdes-topbar-chip"
+              data-tour="topbar-web-shield"
               title={extNeedsIncognito
                 ? "Extension connected, but 'Allow in Incognito' is off — browsers will be closed during focus blocks"
                 : extConnected ? "Browser extension connected — websites are filtered" : "Browser extension not connected"}
@@ -684,8 +706,38 @@ function AppShell() {
               </span>
             </div>
 
+            {/* Guided Tutorials & Help Entry */}
+            <button
+              type="button"
+              data-tour="topbar-help-btn"
+              onClick={() => tutorial.openHub()}
+              title="Guided Product Tours & Tutorials"
+              aria-label="Guided Product Tours & Tutorials"
+              className="sdes-topbar-chip"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "rgba(6,182,212,0.08)",
+                border: "1px solid rgba(6,182,212,0.28)",
+                borderRadius: 12,
+                padding: "7px 11px",
+                color: "#22d3ee",
+                fontSize: 10.5,
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                cursor: "pointer",
+                backdropFilter: "blur(var(--glass-blur, 16px))",
+                transition: "all 0.2s",
+              }}
+            >
+              <HelpCircle size={13} color="#22d3ee" />
+              <span>TOURS</span>
+            </button>
+
             {/* Profile Pill */}
-            <div className="sdes-topbar-chip profile-pill-interactive" style={{
+            <div data-tour="topbar-profile" className="sdes-topbar-chip profile-pill-interactive" style={{
               display: "flex", alignItems: "center", gap: 10,
               background: "rgba(255,255,255,0.04)",
               border: "1px solid rgba(255,255,255,0.08)",
@@ -744,10 +796,11 @@ function AppShell() {
 
 
             {/* Navigation Items */}
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, padding: sidebarOpen ? "12px 10px" : "12px 6px" }}>
+            <div data-tour="sidebar-nav" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, padding: sidebarOpen ? "12px 10px" : "12px 6px" }}>
               {navItems.map(({ icon: Icon, label }) => (
                 <button
                   key={label}
+                  data-tour={`nav-${label}`}
                   className={`nav-item ${activeNav === label ? "active" : ""}`}
                   onClick={() => setActiveNav(label)}
                   style={{
@@ -784,11 +837,11 @@ function AppShell() {
                 }}>
                   <div style={{
                     width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-                    background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(34,197,94,0.15))",
-                    border: "1px solid rgba(6,182,212,0.25)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
+                    overflow: "hidden",
+                    border: "1px solid rgba(6,182,212,0.3)",
+                    background: "#03050c",
                   }}>
-                    <Shield size={14} color="#06b6d4" />
+                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDES Guardian</div>
@@ -830,6 +883,7 @@ function AppShell() {
 
                 {/* Mobile Pairing Button */}
                 <button
+                  data-tour="sidebar-pair-mobile"
                   onClick={() => setShowMobilePairing(true)}
                   className="glass-btn"
                   style={{
@@ -1055,7 +1109,9 @@ function App() {
   return (
     <TelemetryProvider>
       <AnimationProvider>
-        <BootGate />
+        <TutorialProvider>
+          <BootGate />
+        </TutorialProvider>
       </AnimationProvider>
     </TelemetryProvider>
   );
@@ -1176,6 +1232,9 @@ function DesktopTitleBar({
 
 function BootGate() {
   const [phase, setPhase] = useState<BootPhase>("loading");
+  const [targetPhase, setTargetPhase] = useState<"onboarding" | "ready" | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
+  const { openHub } = useTutorial();
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -1225,48 +1284,67 @@ function BootGate() {
 
   useEffect(() => {
     const openOnboard = () => setPhase("onboarding");
+    const openTutorial = () => openHub();
+    const replaySplash = () => {
+      setSplashDone(false);
+      setPhase("loading");
+    };
     window.addEventListener("open_onboarding", openOnboard);
+    window.addEventListener("open_tutorial", openTutorial);
+    window.addEventListener("open_splash_preview", replaySplash);
 
     const forceOnboarding =
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("onboarding") === "1";
     if (forceOnboarding) {
-      setPhase("onboarding");
-      return () => window.removeEventListener("open_onboarding", openOnboard);
+      setTargetPhase("onboarding");
+      return () => {
+        window.removeEventListener("open_onboarding", openOnboard);
+        window.removeEventListener("open_tutorial", openTutorial);
+        window.removeEventListener("open_splash_preview", replaySplash);
+      };
     }
 
     if (!inTauriShell()) {
       const done =
         typeof window !== "undefined" &&
         window.localStorage?.getItem("sdes_onboarding_done") === "1";
-      setPhase(done ? "ready" : "onboarding");
-      return () => window.removeEventListener("open_onboarding", openOnboard);
+      setTargetPhase(done ? "ready" : "onboarding");
+      return () => {
+        window.removeEventListener("open_onboarding", openOnboard);
+        window.removeEventListener("open_tutorial", openTutorial);
+        window.removeEventListener("open_splash_preview", replaySplash);
+      };
     }
     void checkInitStatus()
       .then((status) => {
-        setPhase(status.initComplete ? "ready" : "onboarding");
+        setTargetPhase(status.initComplete ? "ready" : "onboarding");
       })
-      .catch(() => setPhase("ready"));
-    return () => window.removeEventListener("open_onboarding", openOnboard);
+      .catch(() => setTargetPhase("ready"));
+    return () => {
+      window.removeEventListener("open_onboarding", openOnboard);
+      window.removeEventListener("open_tutorial", openTutorial);
+      window.removeEventListener("open_splash_preview", replaySplash);
+    };
   }, []);
+
+  useEffect(() => {
+    if (phase === "loading" && splashDone && targetPhase) {
+      setPhase(targetPhase);
+    }
+  }, [phase, splashDone, targetPhase]);
 
   let content: React.ReactNode;
   if (phase === "loading") {
     content = (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#030712",
-          color: "#64748b",
-          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-        }}
-      >
-        Initializing SDES V3…
-      </div>
+      <StartupSplash
+        onComplete={() => setSplashDone(true)}
+        statusText={
+          targetPhase
+            ? "Focus shield & local workspace ready"
+            : "Initializing focus engine & local shield..."
+        }
+      />
     );
   } else if (phase === "onboarding") {
     content = (
@@ -1315,6 +1393,8 @@ function BootGate() {
         />
       )}
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>{content}</div>
+      <TutorialOverlay />
+      <TutorialHubModal />
     </div>
   );
 }

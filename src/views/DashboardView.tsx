@@ -427,7 +427,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 14, minHeight: 0, flex: "1 1 auto", alignItems: "stretch" }}>
 
         {/* ── LEFT COLUMN (col-span-3) ── */}
-        <div style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, minWidth: 0 }}>
+        <div data-tour="dashboard-left-col" style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, minWidth: 0 }}>
 
           {/* CARD 1: FOCUS SCORE */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, flex: "1 1 auto", display: "flex", flexDirection: "column", justifyContent: "space-between" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
@@ -549,6 +549,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         {/* ── CENTER COLUMN (col-span-5) ── */}
         <div style={{ gridColumn: "span 5", display: "flex", justifyContent: "center", alignItems: "center", minHeight: 0, minWidth: 0 }}>
           <motion.div
+            data-tour="dashboard-timer"
             variants={centerTimerVariants}
             style={{
               width: "100%",
@@ -656,7 +657,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             </motion.div>
 
           {/* CARD 5: PC HEALTH */}
-          <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, flex: "1 1 auto", display: "flex", flexDirection: "column", justifyContent: "space-between" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+          <motion.div data-tour="dashboard-pc-health" variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, flex: "1 1 auto", display: "flex", flexDirection: "column", justifyContent: "space-between" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
               <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -877,7 +878,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </motion.div>
 
         {/* CARD 6c: RECOMMENDED RESOURCES */}
-        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+        <motion.div data-tour="dashboard-resources-card" variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
             <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
               <div>
                 <div style={{ ...sectionHeader, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>RECOMMENDED RESOURCES</div>

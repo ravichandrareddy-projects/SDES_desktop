@@ -581,6 +581,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
       <motion.div variants={rDropDown}>
       <FadeIn delay={30}>
         <div 
+          data-tour="reports-tabs"
           className="sdes-glass flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin" 
           style={{ 
             padding: "6px 12px", 
@@ -605,7 +606,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
       {/* ═══ TIER 1: 6 KPI CARDS ═══ */}
       <motion.div variants={rDropDown} initial="hidden" animate="show">
       <FadeIn delay={60}>
-        <div className="grid grid-cols-4 gap-4 w-full">
+        <div data-tour="reports-kpis" className="grid grid-cols-4 gap-4 w-full">
           {(data?.kpis ?? EMPTY_KPIS).map((kpi, i) => (
             <div
               key={i}

@@ -16,6 +16,7 @@ import AiBridgeModal from "../components/AiBridgeModal";
 import { listen } from "@tauri-apps/api/event";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
+import { useTutorial } from "../context/TutorialContext";
 import {
   fetchDaySchedule, generateSchedule, saveScheduleBulk, getSystemScanStats,
   saveScheduleBlock, launchResourcesBatch, inTauriShell, errorText,
@@ -93,6 +94,7 @@ const slideRightBlock = {
 export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
   const { refresh } = useTelemetry();
   const { prefs } = useAnimations();
+  const { notifyAction } = useTutorial();
   const sAnim = prefs.globalMotion && prefs.scheduleMotion ? "show" : "static";
   const [blocks, setBlocks] = useState<DayScheduleBlock[]>([]);
   const [creationMode, setCreationMode] = useState<"manual" | "ai">("ai");
@@ -300,6 +302,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               {/* Card A: Manual Mode */}
               <div
+                data-tour="schedule-manual-card"
                 onClick={() => setCreationMode("manual")}
                 className="dashboard-card"
                 style={{
@@ -333,6 +336,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                     e.stopPropagation();
                     setCreationMode("manual");
                     setManualModalOpen(true);
+                    notifyAction("schedule-manual-opened");
                   }}
                   className="sdes-btn-ghost"
                   style={{
@@ -345,6 +349,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
 
               {/* Card B: AI Schedule Generator */}
               <div
+                data-tour="schedule-ai-card"
                 onClick={() => setCreationMode("ai")}
                 className="dashboard-card"
                 style={{
@@ -390,9 +395,11 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                     />
                     <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                       <button
+                        data-tour="schedule-ai-btn"
                         onClick={(e) => {
                           e.stopPropagation();
                           setAiBridgeOpen(true);
+                          notifyAction("schedule-ai-opened");
                         }}
                         className="sdes-btn-primary"
                         style={{
@@ -431,7 +438,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           </motion.div>
 
           {/* SECTION 2: GENERATED SCHEDULE TIMELINE */}
-          <motion.div variants={slideLeftBlock} initial="hidden" animate="show">
+          <motion.div data-tour="schedule-timeline" variants={slideLeftBlock} initial="hidden" animate="show">
           <FadeIn delay={100}>
             <div className="dashboard-card" style={{
               padding: "20px 24px",
@@ -658,7 +665,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
           </motion.div>
 
           {/* BOTTOM ACTION BAR */}
-          <motion.div variants={slideUpBlock} initial="hidden" animate="show">
+          <motion.div data-tour="schedule-bottom-actions" variants={slideUpBlock} initial="hidden" animate="show">
           <FadeIn delay={150}>
           <div className="dashboard-card" style={{
             padding: "10px 16px",

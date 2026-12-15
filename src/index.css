@@ -348,3 +348,80 @@ body.theme-light .sdes-tab.active {
     background: rgba(var(--glass-tint-rgb, 13, 22, 38), 0.88) !important;
   }
 }
+
+/* =========================================================
+   GUIDED TUTORIAL OVERLAY & HUB — THEME-SAFE CONTRAST LOCK
+   Overrides global App.css / themes.css h1..h6 & p !important rules
+   so every tutorial popover is 100% readable on every screen/theme.
+   ========================================================= */
+body .sdes-tour-card,
+body[class*="theme-"] .sdes-tour-card {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+body .sdes-tour-card .sdes-tour-title,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-title {
+  color: #0f172a !important;
+}
+
+body .sdes-tour-card .sdes-tour-desc,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-desc {
+  color: #334155 !important;
+}
+
+body .sdes-tour-card .sdes-tour-meta,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-meta,
+body .sdes-tour-card .sdes-tour-skip,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-skip {
+  color: #475569 !important;
+}
+
+body .sdes-tour-card .sdes-tour-skip:hover,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-skip:hover {
+  color: #0f172a !important;
+}
+
+body .sdes-tour-card .sdes-tour-hint,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-hint {
+  color: #1e40af !important;
+  background: #eff6ff !important;
+}
+
+body .sdes-tour-card .sdes-tour-btn-back,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-btn-back {
+  color: #1e293b !important;
+  background: #e2e8f0 !important;
+}
+
+body .sdes-tour-card .sdes-tour-btn-back:disabled,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-btn-back:disabled {
+  color: #94a3b8 !important;
+  background: #f1f5f9 !important;
+}
+
+body .sdes-tour-card .sdes-tour-btn-next,
+body[class*="theme-"] .sdes-tour-card .sdes-tour-btn-next {
+  color: #ffffff !important;
+}
+
+body .sdes-tour-hub,
+body[class*="theme-"] .sdes-tour-hub {
+  background: rgba(10, 16, 34, 0.97) !important;
+  color: #f8fafc !important;
+}
+
+body .sdes-tour-hub .sdes-tour-hub-title,
+body[class*="theme-"] .sdes-tour-hub .sdes-tour-hub-title {
+  color: #ffffff !important;
+}
+
+body .sdes-tour-hub .sdes-tour-hub-sub,
+body[class*="theme-"] .sdes-tour-hub .sdes-tour-hub-sub {
+  color: #cbd5e1 !important;
+}
+
+body .sdes-tour-hub .sdes-tour-hub-muted,
+body[class*="theme-"] .sdes-tour-hub .sdes-tour-hub-muted {
+  color: #94a3b8 !important;
+}
