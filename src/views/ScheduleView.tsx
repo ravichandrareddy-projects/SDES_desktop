@@ -10,6 +10,7 @@ import {
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { FadeIn, PulseDot, ToggleSwitch } from "../components/shared";
+import GlassSelect from "../components/shared/GlassSelect";
 import AssessmentModal from "../components/AssessmentModal";
 import ManualScheduleModal from "../components/ManualScheduleModal";
 import AiBridgeModal from "../components/AiBridgeModal";
@@ -452,19 +453,13 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                   <span style={{ color: "var(--text-muted, #64748b)", fontSize: 10, letterSpacing: "0.06em" }}>Auto Arrange</span>
                   <ToggleSwitch enabled={autoArrange} onChange={toggleAutoArrange} />
                 </div>
-                <select style={{
-                  background: "rgba(8,12,24,0.15)", border: "1px solid rgba(6,182,212,0.18)",
-                  borderRadius: 6, padding: "4px 10px", color: "var(--text-secondary, #94a3b8)", fontSize: 10,
-                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, cursor: "pointer",
-                  outline: "none",
-                }}
+                <GlassSelect
                   value={dayView}
-                  onChange={e => setDayView(e.target.value)}
-                >
-                  <option>Day View</option>
-                  <option>Week View</option>
-                  <option>Month View</option>
-                </select>
+                  options={["Day View", "Week View", "Month View"]}
+                  onChange={setDayView}
+                  ariaLabel="Schedule view granularity"
+                  minWidth={108}
+                />
               </div>
             </div>
 

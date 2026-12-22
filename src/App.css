@@ -772,3 +772,15 @@ body.theme-cyberBlue .section-card-glass {
 
 /* Small dropdown menus (Applications page) */
 .sdes-popover button:hover { background: rgba(6, 182, 212, 0.12) !important; color: #fff !important; }
+
+/* Keep the centered topbar status cards clean and centered across narrow Windows/macOS/Linux sizes */
+@media (max-width: 1120px) {
+  .sdes-topbar-sub,
+  .sdes-topbar-tours-label {
+    display: none !important;
+  }
+  .sdes-topbar-status-card {
+    padding: 6px 12px !important;
+    gap: 10px !important;
+  }
+}

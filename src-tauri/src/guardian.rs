@@ -173,11 +173,18 @@ fn check_browser_extension() -> bool {
     now.saturating_sub(last) < 8
 }
 
+fn guardian_process_refresh_kind() -> sysinfo::ProcessRefreshKind {
+    sysinfo::ProcessRefreshKind::nothing()
+        .with_exe(sysinfo::UpdateKind::OnlyIfNotSet)
+        .with_cmd(sysinfo::UpdateKind::Never)
+        .with_user(sysinfo::UpdateKind::Never)
+}
+
 fn get_system_monitor() -> &'static Mutex<System> {
     SYSTEM_MONITOR.get_or_init(|| {
         Mutex::new(System::new_with_specifics(
             sysinfo::RefreshKind::nothing()
-                .with_processes(sysinfo::ProcessRefreshKind::everything())
+                .with_processes(guardian_process_refresh_kind())
         ))
     })
 }
@@ -832,7 +839,11 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     };
 
     let mut system_guard = get_system_monitor().lock().map_err(|e| format!("lock system monitor: {e}"))?;
-    system_guard.refresh_processes(ProcessesToUpdate::All, true);
+    system_guard.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        guardian_process_refresh_kind(),
+    );
     let own_children = own_descendants(&system_guard, own_pid);
 
     let mut seen_pids = HashSet::new();
@@ -919,22 +930,49 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     };
 
     if !is_empty {
-        let mut violating_apps = Vec::new();
+        let mut violating_by_key: HashMap<String, (String, String, Option<String>, u64)> = HashMap::new();
         let now = Instant::now();
 
         if let Ok(pending) = pending_grace_map().lock() {
             for entry in pending.values() {
-                let (display_name, icon_base64) = get_app_display_info(&conn, &entry.process_name);
+                let app_key = process_policy::process_key(&entry.process_name);
                 let elapsed = now.duration_since(entry.warned_at).as_secs();
                 let seconds_remaining = grace_secs.saturating_sub(elapsed);
-                violating_apps.push(json!({
-                    "name": display_name,
-                    "exe_name": entry.process_name,
-                    "icon_base64": icon_base64,
-                    "seconds_remaining": seconds_remaining,
-                }));
+                if let Some(existing) = violating_by_key.get_mut(&app_key) {
+                    if seconds_remaining < existing.3 {
+                        existing.3 = seconds_remaining;
+                    }
+                } else {
+                    let (display_name, icon_base64) = get_app_display_info(&conn, &entry.process_name);
+                    violating_by_key.insert(
+                        app_key,
+                        (display_name, entry.process_name.clone(), icon_base64, seconds_remaining),
+                    );
+                }
             }
         }
+
+        let mut violating_apps: Vec<serde_json::Value> = violating_by_key
+            .into_values()
+            .map(|(display_name, exe_name, icon_base64, seconds_remaining)| {
+                json!({
+                    "name": display_name,
+                    "exe_name": exe_name,
+                    "icon_base64": icon_base64,
+                    "seconds_remaining": seconds_remaining,
+                })
+            })
+            .collect();
+        violating_apps.sort_by(|a, b| {
+            let sa = a["seconds_remaining"].as_u64().unwrap_or(u64::MAX);
+            let sb = b["seconds_remaining"].as_u64().unwrap_or(u64::MAX);
+            sa.cmp(&sb).then_with(|| {
+                a["name"]
+                    .as_str()
+                    .unwrap_or("")
+                    .cmp(b["name"].as_str().unwrap_or(""))
+            })
+        });
 
         if settings.distraction_alerts {
             let message = match settings.block_level {
@@ -992,15 +1030,17 @@ fn handle_violating_process(
                 }
                 return Ok(());
             }
-            if recently_logged(conn, process_name)? {
+            if !process.kill() {
                 return Ok(());
             }
-            if !process.kill() {
+            remove_pending_grace(pid_u32);
+            // Multi-process apps (e.g. Electron/browsers) share one log + notification per 60s window,
+            // while still terminating every expired PID cleanly.
+            if recently_logged(conn, process_name)? {
                 return Ok(());
             }
             let new_score =
                 db::log_enforcement_violation(conn, process_name, VIOLATION_SCORE_DELTA)?;
-            remove_pending_grace(pid_u32);
 
             let friendly = friendly_process_name(process_name);
             let payload = json!({
@@ -1227,10 +1267,11 @@ pub fn break_reminder_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String>
 }
 
 #[cfg(target_os = "linux")]
+#[allow(dead_code)]
 pub fn get_running_apps_linux() -> Vec<String> {
-    use sysinfo::{System, ProcessesToUpdate};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     sys.processes()
         .values()
         .filter_map(|p| {

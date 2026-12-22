@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
@@ -83,6 +83,7 @@ pub fn spawn_workspace_autosave(pool: DbPool) {
     tauri::async_runtime::spawn(async move {
         // Wait at boot so the user has time to inspect / click "Resume Workspace" before any overwrite.
         tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        let interval_secs = if crate::telemetry::is_low_end_device() { 120 } else { 60 };
         loop {
             let p = pool.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -91,7 +92,7 @@ pub fn spawn_workspace_autosave(pool: DbPool) {
                 }
             })
             .await;
-            tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(interval_secs)).await;
         }
     });
 }
@@ -110,11 +111,44 @@ pub fn resume_workspace_detailed(
     Ok(restore_snapshot(pool, snapshot))
 }
 
+fn insert_unique_app(open_apps_by_key: &mut std::collections::HashMap<String, String>, exe: &str) {
+    if !should_capture_app(exe) {
+        return;
+    }
+    let key = crate::process_policy::process_key(exe);
+    if key.is_empty() {
+        return;
+    }
+    open_apps_by_key
+        .entry(key)
+        .or_insert_with(|| normalize_path(exe));
+}
+
+fn sanitize_snapshot(mut snap: WorkspaceSnapshot) -> WorkspaceSnapshot {
+    let mut apps_by_key = std::collections::HashMap::new();
+    for app in &snap.open_apps {
+        let restored = restore_native_path(app);
+        insert_unique_app(&mut apps_by_key, &restored);
+    }
+    snap.open_apps = sorted_vec(apps_by_key.into_values().collect());
+
+    let mut clean_folders = HashSet::new();
+    for folder in &snap.open_folders {
+        let restored = restore_native_path(folder);
+        if should_capture_folder(&restored) {
+            clean_folders.insert(restored);
+        }
+    }
+    snap.open_folders = sorted_vec(clean_folders);
+    snap
+}
+
 fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
     let windows = collect_visible_windows();
     let processes = collect_process_map();
 
-    let mut open_apps = HashSet::new();
+    let mut open_apps_by_key: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     let mut open_folders = HashSet::new();
     let mut open_tabs = HashSet::new();
 
@@ -125,31 +159,31 @@ fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
 
         if let Some(folder) = folder_from_explorer_title(&window.title) {
             if let Some(resolved) = resolve_shell_folder(&folder) {
-                open_folders.insert(resolved);
+                if should_capture_folder(&resolved) {
+                    open_folders.insert(resolved);
+                }
             }
         }
 
         if let Some(folder) = folder_from_ide_title(&window.title) {
-            if looks_like_directory(&folder) {
+            if looks_like_directory(&folder) && should_capture_folder(&folder) {
                 open_folders.insert(normalize_path(&folder));
             }
         }
 
         for path in extract_absolute_paths(&window.title) {
-            if Path::new(&path).is_dir() {
+            if Path::new(&path).is_dir() && should_capture_folder(&path) {
                 open_folders.insert(normalize_path(&path));
             }
         }
 
         if let Some(proc_info) = processes.get(&window.pid) {
             if let Some(exe) = proc_info.exe_path.as_ref() {
-                if should_capture_app(exe) {
-                    open_apps.insert(normalize_path(exe));
-                }
+                insert_unique_app(&mut open_apps_by_key, exe);
             }
 
             for arg in &proc_info.cmd_args {
-                if looks_like_directory(arg) {
+                if looks_like_directory(arg) && should_capture_folder(arg) {
                     open_folders.insert(normalize_path(arg));
                 }
             }
@@ -161,8 +195,8 @@ fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
             continue;
         }
         if let Some(exe) = proc_info.exe_path.as_ref() {
-            if should_capture_app(exe) && is_dev_executable(exe) {
-                open_apps.insert(normalize_path(exe));
+            if is_dev_executable(exe) {
+                insert_unique_app(&mut open_apps_by_key, exe);
             }
         }
     }
@@ -177,7 +211,7 @@ fn build_snapshot_from_environment() -> Result<WorkspaceSnapshot, String> {
     Ok(WorkspaceSnapshot {
         id: None,
         captured_at,
-        open_apps: sorted_vec(open_apps),
+        open_apps: sorted_vec(open_apps_by_key.into_values().collect()),
         open_folders: sorted_vec(open_folders),
         open_tabs: sorted_vec(open_tabs),
     })
@@ -240,7 +274,7 @@ pub fn load_latest_workspace_snapshot(pool: &DbPool) -> Result<Option<WorkspaceS
             .map(|mut s| {
                 s.id = Some(id);
                 s.captured_at = captured_at;
-                s
+                sanitize_snapshot(s)
             })
     }))
 }
@@ -416,7 +450,11 @@ fn collect_visible_windows() -> Vec<WindowEntry> {
         // Uses sysinfo only — no private CoreGraphics/Objective-C calls, no extra permissions.
         let mut entries = Vec::new();
         let mut sys = System::new();
-        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
         for (pid, proc_) in sys.processes() {
             let Some(exe) = proc_.exe().and_then(|p| p.to_str()) else { continue };
             let Some(idx) = exe.find(".app/Contents/MacOS/") else { continue };
@@ -458,7 +496,14 @@ fn collect_visible_windows() -> Vec<WindowEntry> {
 
         // Wayland/RHEL fallback: inspect user GUI/session processes instead of non-PID `xlsclients`
         let mut sys = System::new();
-        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .with_user(UpdateKind::OnlyIfNotSet)
+                .with_environ(UpdateKind::OnlyIfNotSet),
+        );
         let uid_self = sysinfo::get_current_pid()
             .ok()
             .and_then(|p| sys.process(p))
@@ -586,7 +631,13 @@ unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL 
 
 fn collect_process_map() -> std::collections::HashMap<u32, ProcessSnapshot> {
     let mut system = System::new();
-    system.refresh_processes(ProcessesToUpdate::All, true);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet),
+    );
 
     let own_pid = sysinfo::get_current_pid()
         .map(|p| p.as_u32())
@@ -615,23 +666,100 @@ fn collect_process_map() -> std::collections::HashMap<u32, ProcessSnapshot> {
     map
 }
 
+fn should_capture_folder(path: &str) -> bool {
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
+    if lower.contains("/.config/")
+        || lower.contains("/.cache/")
+        || lower.contains("/.local/share/")
+        || lower.contains("/.vscode/extensions/")
+        || lower.contains("/appdata/")
+        || lower.contains("/node_modules/")
+    {
+        return false;
+    }
+    !lower.trim().is_empty()
+}
+
 fn should_capture_app(exe_path: &str) -> bool {
-    let key = crate::process_policy::process_key(exe_path);
+    let normalized = exe_path.replace('\\', "/");
+    let lower_path = normalized.to_ascii_lowercase();
+
+    // Never capture internal runtimes, helper daemons, or extension binaries.
+    if lower_path.contains("/libexec/")
+        || lower_path.contains("/usr/lib/jvm/")
+        || lower_path.contains("/usr/lib/systemd/")
+        || lower_path.contains("/.vscode/extensions/")
+        || lower_path.contains("/resources/app/")
+        || lower_path.contains("/resources/bin/")
+        || lower_path.contains("/node_modules")
+        || lower_path.contains("/contents/frameworks/")
+    {
+        return false;
+    }
+
+    let key = crate::process_policy::process_key(&normalized);
     if key.is_empty() || crate::process_policy::is_os_protected(&key) {
         return false;
     }
 
-    let name = Path::new(exe_path)
+    let name = Path::new(&normalized)
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(exe_path)
+        .unwrap_or(&normalized)
         .to_ascii_lowercase();
 
-    if is_system_process(&name) {
+    #[cfg(target_os = "linux")]
+    if crate::scanner::is_linux_system_process(&name) {
+        return false;
+    }
+
+    if is_system_process(&name) || is_helper_or_runtime_binary(&key, &name) {
         return false;
     }
 
     !name.is_empty()
+}
+
+fn is_helper_or_runtime_binary(key: &str, name: &str) -> bool {
+    if key.contains("crashpad")
+        || key.contains("language_server")
+        || key.contains("language-server")
+        || key.ends_with("-helper")
+        || key.ends_with("_helper")
+        || key.ends_with("helper")
+        || key.starts_with("xdg-")
+        || key.starts_with("ibus-")
+        || key.starts_with("goa-")
+        || key.starts_with("gvfs")
+        || key.starts_with("gsd-")
+        || key.starts_with("at-spi")
+        || key.starts_with("tracker-")
+        || key.starts_with("python")
+        || key.starts_with("dconf")
+    {
+        return true;
+    }
+    matches!(
+        key,
+        "java"
+            | "javaw"
+            | "node"
+            | "deno"
+            | "bun"
+            | "gjs"
+            | "gjs-console"
+            | "catatonit"
+            | "mutter-x11-frames"
+            | "copilot-runtime"
+            | "rust-analyzer"
+            | "cargo"
+            | "rustc"
+            | "git"
+            | "ssh"
+            | "ssh-agent"
+            | "gpg-agent"
+            | "electron"
+    ) || name.starts_with("python3")
 }
 
 fn is_system_process(name: &str) -> bool {
@@ -842,8 +970,25 @@ fn looks_like_directory(value: &str) -> bool {
         && bytes[2] == b'\\'
 }
 
+fn restore_native_path(value: &str) -> String {
+    let trimmed = value.trim().trim_matches('"');
+    #[cfg(windows)]
+    {
+        trimmed.replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        // Repair legacy Linux/macOS snapshots that mistakenly converted '/' to '\'.
+        if trimmed.starts_with('\\') && !trimmed.starts_with("\\\\") {
+            trimmed.replace('\\', "/")
+        } else {
+            trimmed.to_string()
+        }
+    }
+}
+
 fn normalize_path(value: &str) -> String {
-    value.trim().trim_matches('"').replace('/', "\\")
+    restore_native_path(value)
 }
 
 fn sorted_vec(set: HashSet<String>) -> Vec<String> {
@@ -874,5 +1019,36 @@ mod tests {
     fn extracts_drive_paths() {
         let paths = extract_absolute_paths(r"Editing C:\Projects\SDES\src\main.rs - App");
         assert!(paths.iter().any(|p| p.contains(r"C:\Projects\SDES")));
+    }
+
+    #[test]
+    fn sanitize_snapshot_removes_helpers_and_deduplicates_apps() {
+        let dirty = WorkspaceSnapshot {
+            id: Some(1),
+            captured_at: "2026-12-17 16:21:43".to_string(),
+            open_apps: vec![
+                r"\opt\vscode\code".to_string(),
+                r"\usr\bin\code".to_string(),
+                r"\opt\vscode\chrome_crashpad_handler".to_string(),
+                r"\opt\antigravity-2.0\resources\bin\language_server".to_string(),
+                r"\usr\bin\dconf".to_string(),
+                r"\usr\bin\python3.12".to_string(),
+                r"\usr\libexec\ibus-portal".to_string(),
+                r"\usr\libexec\xdg-document-portal".to_string(),
+                r"\usr\lib\jvm\java-21-openjdk\bin\java".to_string(),
+            ],
+            open_folders: vec![
+                r"\home\valtooy\.config\Code\User\globalStorage".to_string(),
+                r"\home\valtooy\sdes".to_string(),
+            ],
+            open_tabs: vec![],
+        };
+        let clean = sanitize_snapshot(dirty);
+        assert_eq!(clean.open_apps.len(), 1);
+        #[cfg(not(windows))]
+        {
+            assert_eq!(clean.open_apps[0], "/opt/vscode/code");
+            assert_eq!(clean.open_folders, vec!["/home/valtooy/sdes"]);
+        }
     }
 }

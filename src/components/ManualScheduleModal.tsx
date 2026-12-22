@@ -14,6 +14,7 @@ import {
   type InstalledAppRow,
 } from "../lib/tauriApi";
 import { suggestResourcesForTask } from "../lib/appSuggestions";
+import TimePickerInput from "./shared/TimePickerInput";
 
 interface ManualScheduleModalProps {
   onClose: () => void;
@@ -33,6 +34,7 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
   const [taskName, setTaskName] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
+  const [dayChoice, setDayChoice] = useState<"today" | "tomorrow">("today");
   const [editingId, setEditingId] = useState<number | null>(initialEditBlockId || null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -102,10 +104,20 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     setTimeout(() => setMsg(null), 2500);
   };
 
-  const loadBlocks = async () => {
+  const getDateStampForChoice = (choice: "today" | "tomorrow") => {
+    const d = new Date();
+    if (choice === "tomorrow") d.setDate(d.getDate() + 1);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const loadBlocks = async (choice: "today" | "tomorrow" = dayChoice) => {
     try {
+      const targetDate = getDateStampForChoice(choice);
       const [dayBlocks, appsList] = await Promise.all([
-        fetchDaySchedule(),
+        fetchDaySchedule(targetDate),
         inTauriShell() ? fetchInstalledApps().catch(() => []) : Promise.resolve([]),
       ]);
       setBlocks(dayBlocks);
@@ -132,8 +144,8 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
   };
 
   useEffect(() => {
-    void loadBlocks();
-  }, [initialEditBlockId]);
+    void loadBlocks(dayChoice);
+  }, [initialEditBlockId, dayChoice]);
 
   const handleSaveBlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,11 +159,7 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
     }
 
     setSaving(true);
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    const today = `${year}-${month}-${day}`;
+    const targetDate = getDateStampForChoice(dayChoice);
 
     try {
       const savedId = await saveScheduleBlock({
@@ -159,7 +167,7 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
         task_name: taskName,
         start_time: startTime,
         end_time: endTime,
-        date_stamp: today,
+        date_stamp: targetDate,
         status: "scheduled",
       });
       if (savedId && (selectedApps.size > 0 || urls.length > 0)) {
@@ -266,14 +274,39 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
             padding: 16, borderRadius: 12, border: "1px solid rgba(255,255,255,0.05)",
             background: "rgba(255,255,255,0.02)", display: "flex", flexDirection: "column", gap: 12
           }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Plus size={14} color="#8b5cf6" />
-              <span style={{ color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em" }}>
-                {editingId ? "Edit Schedule Block" : "Add New Schedule Block"}
-              </span>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Plus size={14} color="#8b5cf6" />
+                <span style={{ color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.08em" }}>
+                  {editingId ? "Edit Schedule Block" : "Add New Schedule Block"}
+                </span>
+              </div>
+              <div style={{ display: "inline-flex", borderRadius: 8, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: 2, gap: 2 }}>
+                {(["today", "tomorrow"] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setDayChoice(opt)}
+                    style={{
+                      padding: "3px 10px",
+                      borderRadius: 6,
+                      border: "none",
+                      cursor: "pointer",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: "0.06em",
+                      textTransform: "uppercase",
+                      background: dayChoice === opt ? "rgba(6,182,212,0.22)" : "transparent",
+                      color: dayChoice === opt ? "#22d3ee" : "#94a3b8",
+                    }}
+                  >
+                    {opt === "today" ? "Today" : "Tomorrow"}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.45fr 1fr 1fr", gap: 10 }}>
               <div>
                 <label style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>TASK / SUBJECT NAME</label>
                 <input
@@ -281,27 +314,26 @@ export default function ManualScheduleModal({ onClose, onSaved, initialEditBlock
                   placeholder="e.g. Python & DSA"
                   value={taskName}
                   onChange={e => setTaskName(e.target.value)}
-                  style={{ width: "100%", padding: "8px 12px" }}
+                  style={{ width: "100%", padding: "9px 12px" }}
                 />
               </div>
               <div>
                 <label style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>START TIME</label>
-                <input
-                  type="time"
-                  className="sdes-input"
+                <TimePickerInput
+                  ariaLabel="Start time"
                   value={startTime}
-                  onChange={e => setStartTime(e.target.value)}
-                  style={{ width: "100%", padding: "8px 10px", fontSize: 13, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", colorScheme: "dark" }}
+                  onChange={setStartTime}
+                  placeholder="04:30 PM"
                 />
               </div>
               <div>
                 <label style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>END TIME</label>
-                <input
-                  type="time"
-                  className="sdes-input"
+                <TimePickerInput
+                  ariaLabel="End time"
                   value={endTime}
-                  onChange={e => setEndTime(e.target.value)}
-                  style={{ width: "100%", padding: "8px 10px", fontSize: 13, background: "rgba(8,15,35,0.9)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, outline: "none", colorScheme: "dark" }}
+                  onChange={setEndTime}
+                  relativeTo={startTime}
+                  placeholder="05:30 PM"
                 />
               </div>
             </div>

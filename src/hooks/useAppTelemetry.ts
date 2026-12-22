@@ -80,9 +80,17 @@ const emptySummary = (): DashboardSummary => ({
   nextTask: {
     title: "No Upcoming Task",
     startTime: null,
+    endTime: null,
     timeRange: null,
     status: "none",
+    scheduleId: null,
+    dateStamp: null,
+    dayOffset: -1,
+    startsInSeconds: 0,
+    smartLabel: "No upcoming session",
+    shortWhen: null,
   },
+  isLowEndDevice: false,
   todayMissionStatus: 0,
   todayMission: {
     percentComplete: 0,
@@ -295,7 +303,19 @@ export function useAppTelemetry(): AppTelemetryState {
       (event) => {
         if (!mounted.current) return;
         const p = event.payload;
-        const apps = p.violating_apps ?? [];
+        const rawApps = p.violating_apps ?? [];
+        const dedupedMap = new Map<string, ViolatingApp>();
+        for (const app of rawApps) {
+          const key = (app.exe_name || app.name || "")
+            .trim()
+            .toLowerCase()
+            .replace(/\.(exe|app)$/i, "");
+          const existing = dedupedMap.get(key);
+          if (!existing || (app.seconds_remaining ?? 999) < existing.seconds_remaining) {
+            dedupedMap.set(key, app);
+          }
+        }
+        const apps = Array.from(dedupedMap.values());
         const secs = p.grace_seconds ?? 15;
         const msg = p.message;
 

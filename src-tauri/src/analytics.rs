@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter};
 
 const FOCUS_SCORE_BASE: i32 = 0;
 const LIVE_HEALTH_TICK_SECS: u64 = 30;
+const LIVE_HEALTH_TICK_LOW_END_SECS: u64 = 60;
 
 static LAST_HEALTH_MONITOR_HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 
@@ -89,7 +90,12 @@ pub fn spawn_health_monitor(
                 }
             }
 
-            tokio::time::sleep(tokio::time::Duration::from_secs(LIVE_HEALTH_TICK_SECS)).await;
+            let sleep_secs = if crate::telemetry::is_low_end_device() {
+                LIVE_HEALTH_TICK_LOW_END_SECS
+            } else {
+                LIVE_HEALTH_TICK_SECS
+            };
+            tokio::time::sleep(tokio::time::Duration::from_secs(sleep_secs)).await;
         }
     });
 }

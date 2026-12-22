@@ -523,11 +523,18 @@ pub fn within_quiet_hours(pool: &DbPool) -> bool {
     }
 }
 
+pub fn ping_database(pool: &DbPool) -> Result<(), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
+        .map(|_| ())
+        .map_err(|e| format!("database ping: {e}"))
+}
+
 pub fn verify_database_integrity(pool: &DbPool) -> Result<(), String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
     let result: String = conn
-        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|e| format!("integrity_check query: {e}"))?;
+        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+        .map_err(|e| format!("quick_check query: {e}"))?;
     if result.eq_ignore_ascii_case("ok") {
         Ok(())
     } else {

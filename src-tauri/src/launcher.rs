@@ -412,7 +412,11 @@ pub fn launch_resource_item(
 
 fn running_process_names_lower() -> HashSet<String> {
     let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
     sys.processes()
         .values()
         .filter_map(|p| p.name().to_str().map(|s| s.to_ascii_lowercase()))

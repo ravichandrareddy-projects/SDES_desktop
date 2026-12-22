@@ -50,7 +50,161 @@ const EMPTY_DISTRACTIONS = [
   { label: "Other", count: 0, pct: 0, color: "var(--text-muted, #64748b)" },
 ];
 
-const EMPTY_HEATMAP = Array.from({ length: 7 }, () => Array(24).fill(0) as number[]);
+interface ConsistencyCell {
+  dateStamp: string;
+  dateLabel: string;
+  weekLabel: string;
+  sessions: number;
+  minutes: number;
+  level: number;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+interface ConsistencyCalendar {
+  weeks: ConsistencyCell[][];
+  monthLabels: Array<{ col: number; label: string }>;
+  rangeLabel: string;
+  activeDays: number;
+}
+
+const CONSISTENCY_WEEKS = 16;
+
+function buildEmptyConsistencyCalendar(): ConsistencyCalendar {
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayIdx = (todayMidnight.getDay() + 6) % 7; // 0=Mon..6=Sun
+  const currentMonday = new Date(todayMidnight);
+  currentMonday.setDate(todayMidnight.getDate() - todayIdx);
+  const startMonday = new Date(currentMonday);
+  startMonday.setDate(currentMonday.getDate() - (CONSISTENCY_WEEKS - 1) * 7);
+
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const shortDate = (d: Date) =>
+    d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  const weeks: ConsistencyCell[][] = [];
+  const monthLabels: Array<{ col: number; label: string }> = [];
+  let lastMonth = -1;
+
+  for (let w = 0; w < CONSISTENCY_WEEKS; w++) {
+    const col: ConsistencyCell[] = [];
+    const weekStart = new Date(startMonday);
+    weekStart.setDate(startMonday.getDate() + w * 7);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 6);
+    const weekLabel = `${shortDate(weekStart)} – ${shortDate(weekEnd)}`;
+
+    for (let d = 0; d < 7; d++) {
+      const cellDate = new Date(weekStart);
+      cellDate.setDate(weekStart.getDate() + d);
+      const stamp = iso(cellDate);
+      const isToday = stamp === iso(todayMidnight);
+      const isFuture = cellDate.getTime() > todayMidnight.getTime();
+      if (d === 0 && cellDate.getMonth() !== lastMonth) {
+        lastMonth = cellDate.getMonth();
+        monthLabels.push({
+          col: w,
+          label: cellDate.toLocaleDateString(undefined, { month: "short" }),
+        });
+      }
+      col.push({
+        dateStamp: stamp,
+        dateLabel: cellDate.toLocaleDateString(undefined, {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        }),
+        weekLabel,
+        sessions: 0,
+        minutes: 0,
+        level: 0,
+        isToday,
+        isFuture,
+      });
+    }
+    weeks.push(col);
+  }
+
+  return {
+    weeks,
+    monthLabels,
+    rangeLabel: `${shortDate(startMonday)} – ${shortDate(todayMidnight)}`,
+    activeDays: 0,
+  };
+}
+
+function HeatmapGrid({
+  calendar,
+  onHoverCell,
+}: {
+  calendar: ConsistencyCalendar;
+  onHoverCell: (cell: ConsistencyCell | null) => void;
+}) {
+  const numWeeks = calendar.weeks.length || CONSISTENCY_WEEKS;
+  const cellSize = 13;
+  const gap = 3;
+  const headerH = 14;
+  const w = numWeeks * (cellSize + gap);
+  const h = headerH + 7 * (cellSize + gap);
+
+  const getColor = (cell: ConsistencyCell) => {
+    if (cell.isFuture) return "rgba(255, 255, 255, 0.02)";
+    if (cell.level === 0) return "rgba(255, 255, 255, 0.05)";
+    if (cell.level === 1) return "#0e4429";
+    if (cell.level === 2) return "#006d32";
+    if (cell.level === 3) return "#26a641";
+    return "#39d353";
+  };
+
+  return (
+    <svg
+      width="100%"
+      viewBox={`0 0 ${w} ${h}`}
+      onMouseLeave={() => onHoverCell(null)}
+    >
+      {calendar.monthLabels.map((m) => (
+        <text
+          key={`${m.col}-${m.label}`}
+          x={m.col * (cellSize + gap)}
+          y={10}
+          fill="var(--text-muted, #94a3b8)"
+          fontSize={9}
+          fontWeight={600}
+          fontFamily="var(--app-font, 'Rajdhani', sans-serif)"
+        >
+          {m.label}
+        </text>
+      ))}
+      {calendar.weeks.map((week, wi) =>
+        week.map((cell, di) => {
+          const tip = cell.isFuture
+            ? `${cell.dateLabel} · Upcoming`
+            : `${cell.dateLabel} (Week ${cell.weekLabel}) · ${cell.sessions} session${cell.sessions === 1 ? "" : "s"} · ${cell.minutes}m`;
+          return (
+            <rect
+              key={cell.dateStamp}
+              x={wi * (cellSize + gap)}
+              y={headerH + di * (cellSize + gap)}
+              width={cellSize}
+              height={cellSize}
+              rx={2.5}
+              fill={getColor(cell)}
+              stroke={cell.isToday ? "#06b6d4" : "transparent"}
+              strokeWidth={cell.isToday ? 1.2 : 0}
+              opacity={cell.isFuture ? 0.4 : 1}
+              style={{ cursor: "pointer" }}
+              onMouseEnter={() => onHoverCell(cell)}
+            >
+              <title>{tip}</title>
+            </rect>
+          );
+        }),
+      )}
+    </svg>
+  );
+}
 
 const glassCardStyle: CSSProperties = {
   background: "rgba(255,255,255,0.05)",
@@ -137,37 +291,6 @@ function NeonDonut({ segments, total, centerLabel, size = 140, stroke = 18 }: {
           <span style={{ color: "var(--text-muted, #64748b)", fontSize: 9, letterSpacing: "0.06em", marginTop: 2 }}>{centerLabel}</span>
         </div>
       </foreignObject>
-    </svg>
-  );
-}
-
-function HeatmapGrid({ data }: { data: number[][] }) {
-  const cellSize = 11, gap = 3;
-  const w = 24 * (cellSize + gap);
-  const h = 7 * (cellSize + gap);
-  const getColor = (v: number) => {
-    if (v === 0) return "rgba(255, 255, 255, 0.04)";
-    if (v === 1) return "#0e4429";
-    if (v === 2) return "#006d32";
-    if (v === 3) return "#26a641";
-    return "#39d353";
-  };
-
-  return (
-    <svg width="100%" viewBox={`0 0 ${w} ${h}`}>
-      {data.map((row, di) =>
-        row.map((val, hi) => (
-          <rect
-            key={`${di}-${hi}`}
-            x={hi * (cellSize + gap)}
-            y={di * (cellSize + gap)}
-            width={cellSize}
-            height={cellSize}
-            rx={2}
-            fill={getColor(val)}
-          />
-        ))
-      )}
     </svg>
   );
 }
@@ -267,6 +390,8 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
   void lastWeek;
   const [focusTrendRange, setFocusTrendRange] = useState("7 Days");
   const [scoreTrendRange, setScoreTrendRange] = useState("7 Days");
+  const [hoveredCell, setHoveredCell] = useState<ConsistencyCell | null>(null);
+  const emptyCalendar = useMemo(() => buildEmptyConsistencyCalendar(), []);
 
   const stats = summary?.productivityStats;
   const dailyFocus = analytics?.dailyFocus ?? [];
@@ -400,26 +525,39 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
         insights.push({ type: "success", text: `Great job completing ${stats.tasksCompleted} focus blocks! Consistent deep work builds focus stamina.` });
       }
 
-      // 6. Contribution Heatmap (heatmap)
-      const heatmap = (() => {
-        const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+      // 6. Contribution Heatmap — 16-week Dates & Weeks Calendar
+      const consistencyCalendar = (() => {
+        const cal = buildEmptyConsistencyCalendar();
+        const byDate = new Map<string, { sessions: number; minutes: number }>();
         for (const s of sessions) {
-          if (s.status !== "completed") continue;
-          if (!s.dateStamp || !s.startTime || !s.endTime) continue;
-          // Parse date stamp in local timezone to avoid UTC timezone-shifting bugs
-          const parts = s.dateStamp.split("-").map(Number);
-          if (parts.length !== 3 || parts.some(isNaN)) continue;
-          const date = new Date(parts[0], parts[1] - 1, parts[2]);
-          if (isNaN(date.getTime())) continue;
-          const dayIdx = (date.getDay() + 6) % 7;
-          const startHour = parseInt(s.startTime.split(":")[0], 10);
-          const endHour = parseInt(s.endTime.split(":")[0], 10);
-          if (isNaN(startHour) || isNaN(endHour)) continue;
-          for (let h = startHour; h <= endHour && h < 24; h++) {
-            grid[dayIdx][h] += 1;
+          if (s.status !== "completed" || !s.dateStamp) continue;
+          const prev = byDate.get(s.dateStamp) ?? { sessions: 0, minutes: 0 };
+          prev.sessions += 1;
+          prev.minutes += getSessionDuration(s);
+          byDate.set(s.dateStamp, prev);
+        }
+        let activeDays = 0;
+        for (const week of cal.weeks) {
+          for (const cell of week) {
+            if (cell.isFuture) continue;
+            const entry = byDate.get(cell.dateStamp);
+            if (entry && entry.sessions > 0) {
+              cell.sessions = entry.sessions;
+              cell.minutes = entry.minutes;
+              cell.level =
+                entry.minutes >= 180 || entry.sessions >= 4
+                  ? 4
+                  : entry.minutes >= 90 || entry.sessions >= 3
+                  ? 3
+                  : entry.minutes >= 30 || entry.sessions >= 2
+                  ? 2
+                  : 1;
+              activeDays += 1;
+            }
           }
         }
-        return grid.map(row => row.map(v => Math.min(v, 4)));
+        cal.activeDays = activeDays;
+        return cal;
       })();
 
       return {
@@ -442,7 +580,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
         websites,
         distractions,
         insights,
-        heatmap,
+        consistencyCalendar,
       };
     }
 
@@ -802,29 +940,46 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
 
           {/* Panel 3: Session Consistency (col-span-4) */}
           <div className="col-span-4 dashboard-card" style={{ ...glassCardStyle, padding: 16 }} onMouseEnter={handleCardEnter} onMouseLeave={handleCardLeave}>
-            <div className="flex items-center gap-2 mb-4">
-              <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
-              <span style={sectionHeaderStyle}>SESSION CONSISTENCY</span>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <div style={{ width: 12, height: 12, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
+                <span style={sectionHeaderStyle}>SESSION CONSISTENCY</span>
+              </div>
+              <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600 }}>
+                {(data?.consistencyCalendar ?? emptyCalendar).rangeLabel} · {(data?.consistencyCalendar ?? emptyCalendar).activeDays}d active
+              </span>
             </div>
-            <div className="flex gap-1">
-              <div className="flex flex-col gap-[3px] pt-1 pr-1">
-                {["Mon", "", "Wed", "", "Fri", "", ""].map((d, i) => (
-                  <span key={i} style={{ color: "var(--text-muted, #94a3b8)", fontSize: 9, fontWeight: 500, height: 11, display: "flex", alignItems: "center" }}>{d}</span>
+            <div className="flex gap-1.5 items-start">
+              <div className="flex flex-col gap-[3px] pr-1" style={{ paddingTop: 18 }}>
+                {["Mon", "", "Wed", "", "Fri", "", "Sun"].map((d, i) => (
+                  <span key={i} style={{ color: "var(--text-muted, #94a3b8)", fontSize: 9, fontWeight: 500, height: 13, display: "flex", alignItems: "center" }}>{d}</span>
                 ))}
               </div>
-              <div className="flex-1">
-                <HeatmapGrid data={data?.heatmap ?? EMPTY_HEATMAP} />
+              <div className="flex-1 min-w-0">
+                <HeatmapGrid
+                  calendar={data?.consistencyCalendar ?? emptyCalendar}
+                  onHoverCell={setHoveredCell}
+                />
               </div>
             </div>
-            <div className="flex items-center justify-end gap-[3px] mt-2">
-              <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, marginRight: 4 }}>Less</span>
-              {[0, 1, 2, 3, 4].map((v) => (
-                <div key={v} style={{
-                  width: 11, height: 11, borderRadius: 2,
-                  background: v === 0 ? "rgba(255, 255, 255, 0.04)" : v === 1 ? "#0e4429" : v === 2 ? "#006d32" : v === 3 ? "#26a641" : "#39d353",
-                }} />
-              ))}
-              <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, marginLeft: 4 }}>More</span>
+            <div className="flex items-center justify-between gap-2 mt-2">
+              <span style={{ color: hoveredCell ? "#22d3ee" : "var(--text-muted, #94a3b8)", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {hoveredCell
+                  ? hoveredCell.isFuture
+                    ? `${hoveredCell.dateLabel} · Upcoming`
+                    : `${hoveredCell.dateLabel} (${hoveredCell.weekLabel}) · ${hoveredCell.sessions} session${hoveredCell.sessions === 1 ? "" : "s"} · ${hoveredCell.minutes}m`
+                  : "16 weeks · Hover any day for date & focus total"}
+              </span>
+              <div className="flex items-center gap-[3px] shrink-0">
+                <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, marginRight: 3 }}>Less</span>
+                {[0, 1, 2, 3, 4].map((v) => (
+                  <div key={v} style={{
+                    width: 10, height: 10, borderRadius: 2,
+                    background: v === 0 ? "rgba(255, 255, 255, 0.05)" : v === 1 ? "#0e4429" : v === 2 ? "#006d32" : v === 3 ? "#26a641" : "#39d353",
+                  }} />
+                ))}
+                <span style={{ color: "var(--text-muted, #94a3b8)", fontSize: 10, marginLeft: 3 }}>More</span>
+              </div>
             </div>
           </div>
 

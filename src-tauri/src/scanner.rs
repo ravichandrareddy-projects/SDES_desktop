@@ -59,17 +59,18 @@ fn is_whitelisted_exe(exe_name: &str) -> bool {
         .any(|safe| exe_name.eq_ignore_ascii_case(safe))
 }
 
-/// RHEL/Fedora/GNOME system processes and tools that must NEVER appear as
-/// blockable apps. These are OS infrastructure, not user applications.
-#[cfg(target_os = "linux")]
+/// RHEL/Fedora/Debian/Ubuntu/GNOME system processes and tools that must NEVER
+/// appear as blockable apps. These are OS infrastructure, not user applications.
+#[cfg(any(target_os = "linux", test))]
 const LINUX_SYSTEM_WHITELIST: &[&str] = &[
     // Core system daemons
     "systemd", "systemd-journald", "systemd-logind", "systemd-udevd", "systemd-resolved",
     "systemd-networkd", "systemd-timesyncd", "dbus-daemon", "dbus-broker",
     "init", "bash", "sh", "dash", "fish", "zsh",
-    // RHEL/Fedora package management
+    // RHEL/Fedora/Debian/Ubuntu package management & system settings
     "dnf", "rpm", "yum", "dnf-automatic", "packagekitd", "pk-offline-update",
-    "subscription-manager",
+    "subscription-manager", "apt", "apt-get", "dpkg", "update-manager",
+    "software-properties-gtk", "gnome-software", "gnome-control-center", "systemsettings5",
     // Display server / Wayland / X11
     "gnome-shell", "gdm", "gdm3", "gdm-session-worker", "gdm-wayland-session",
     "Xwayland", "Xorg", "X", "xwayland",
@@ -110,10 +111,10 @@ const LINUX_SYSTEM_WHITELIST: &[&str] = &[
     "at-spi-bus-launcher", "at-spi2-registryd", "gcm-import", "gcm-picker",
     "gcr-prompter", "gcr-viewer", "geoclue", "geoclue-demo-agent",
     // SDES itself — never block
-    "sdes", "sdes-desktop",
+    "sdes", "sdes_v3", "sdes v3", "sdes-desktop", "tauri-app",
     // Freedesktop infra
     "xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
-    "flatpak-portal", "flatpak-session-helper",
+    "xdg-desktop-portal-kde", "flatpak-portal", "flatpak-session-helper",
     // Printing
     "cupsd", "cups-browsed",
     // Bluetooth
@@ -128,12 +129,56 @@ const LINUX_SYSTEM_WHITELIST: &[&str] = &[
     "gtk3-demo", "gtk3-icon-browser", "gtk3-widget-factory",
 ];
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn is_linux_system_process(exe_name: &str) -> bool {
     let lower = exe_name.to_ascii_lowercase();
     LINUX_SYSTEM_WHITELIST
         .iter()
         .any(|s| lower == *s || lower.starts_with(&format!("{s}-")) || lower.starts_with(&format!("{s}_")))
+}
+
+/// macOS OS shell, CoreServices, system utilities, and SDES itself that must
+/// stay whitelisted by default (without whitelisting distracting Apple apps
+/// like Safari, Music, TV, News, Chess, or Podcasts).
+#[cfg(any(target_os = "macos", test))]
+const MACOS_SYSTEM_WHITELIST: &[&str] = &[
+    // SDES itself
+    "sdes", "sdes_v3", "sdes v3", "sdes-desktop", "tauri-app",
+    // Core macOS shell & services
+    "finder", "dock", "windowserver", "loginwindow", "systemuiserver",
+    "controlcenter", "notificationcenter", "spotlight", "launchpad",
+    "mission control", "siri", "launchd", "coreaudiod",
+    "universalaccessd", "textinputmenuagent",
+    // macOS system settings & essential utilities
+    "system settings", "system preferences", "system information",
+    "terminal", "iterm", "iterm2", "activity monitor", "console",
+    "disk utility", "keychain access", "time machine", "migration assistant",
+    "audio midi setup", "airport utility", "bluetooth file exchange",
+    "boot camp assistant", "colorsync utility", "digital color meter",
+    "grapher", "screenshot", "voiceover utility",
+];
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn is_macos_system_app(
+    exe_name: &str,
+    display_name: &str,
+    install_path: Option<&str>,
+) -> bool {
+    let exe_key = crate::process_policy::process_key(exe_name);
+    let display_key = crate::process_policy::process_key(display_name);
+    if MACOS_SYSTEM_WHITELIST
+        .iter()
+        .any(|safe| exe_key == *safe || display_key == *safe)
+    {
+        return true;
+    }
+    if let Some(path) = install_path {
+        let lower_path = path.to_ascii_lowercase();
+        if lower_path.starts_with("/system/library/coreservices/") {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -173,6 +218,15 @@ fn finalize_apps(mut apps: Vec<DiscoveredApp>) -> Vec<DiscoveredApp> {
         #[cfg(target_os = "linux")]
         {
             app.is_whitelisted = app.is_whitelisted || is_linux_system_process(&app.exe_name);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            app.is_whitelisted = app.is_whitelisted
+                || is_macos_system_app(
+                    &app.exe_name,
+                    &app.display_name,
+                    app.install_path.as_deref(),
+                );
         }
     }
     apps.sort_by(|a, b| {
@@ -418,7 +472,7 @@ fn scan_system_apps() -> Result<Vec<DiscoveredApp>, String> {
         PathBuf::from("/System/Applications"),
         PathBuf::from("/System/Applications/Utilities"),
         PathBuf::from("/Applications/Utilities"),
-        PathBuf::from("/System/CORE_SERVICES"),
+        PathBuf::from("/System/Library/CoreServices"),
     ];
     if let Some(home) = dirs::home_dir() {
         search_dirs.push(home.join("Applications"));
@@ -960,7 +1014,14 @@ fn write_inventory_files(apps: &[DiscoveredApp]) -> Result<(), String> {
     let dir = crate::db::app_data_dir()?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create app data dir: {e}"))?;
 
-    let safe_lines: Vec<String> = WHITELISTED_EXE.iter().map(|e| e.to_string()).collect();
+    #[cfg(target_os = "linux")]
+    let safe_slice = LINUX_SYSTEM_WHITELIST;
+    #[cfg(target_os = "macos")]
+    let safe_slice = MACOS_SYSTEM_WHITELIST;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let safe_slice = WHITELISTED_EXE;
+
+    let safe_lines: Vec<String> = safe_slice.iter().map(|e| e.to_string()).collect();
     std::fs::write(dir.join("safe_system_apps.txt"), safe_lines.join("\n"))
         .map_err(|e| format!("write safe_system_apps.txt: {e}"))?;
 
@@ -1045,5 +1106,39 @@ mod tests {
         let apps = parse_discovered_apps_json(one).unwrap();
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].exe_name, "notepad.exe");
+    }
+
+    #[test]
+    fn linux_and_macos_system_whitelists_stay_clean() {
+        assert!(is_linux_system_process("gnome-shell"));
+        assert!(is_linux_system_process("apt-get"));
+        assert!(is_linux_system_process("tauri-app"));
+        assert!(!is_linux_system_process("discord"));
+
+        assert!(is_macos_system_app(
+            "Finder",
+            "Finder",
+            Some("/System/Library/CoreServices/Finder.app")
+        ));
+        assert!(is_macos_system_app(
+            "System Settings",
+            "System Settings",
+            Some("/System/Applications/System Settings.app")
+        ));
+        assert!(is_macos_system_app(
+            "Terminal",
+            "Terminal",
+            Some("/System/Applications/Utilities/Terminal.app")
+        ));
+        assert!(!is_macos_system_app(
+            "Safari",
+            "Safari",
+            Some("/System/Applications/Safari.app")
+        ));
+        assert!(!is_macos_system_app(
+            "Discord",
+            "Discord",
+            Some("/Applications/Discord.app")
+        ));
     }
 }

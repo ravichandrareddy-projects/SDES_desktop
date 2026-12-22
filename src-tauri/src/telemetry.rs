@@ -1,10 +1,29 @@
 use crate::db::DbPool;
-use chrono::{Duration, Local, NaiveTime, Timelike};
+use chrono::{Duration, Local, NaiveDate, NaiveTime, Timelike};
 use serde::Serialize;
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration as StdDuration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
+
+static IS_LOW_END_DEVICE: OnceLock<bool> = OnceLock::new();
+
+/// Detects low-end hardware once at startup (<= 4 logical CPUs or <= 4 GiB RAM)
+/// so background loops can scale down wakeup frequency automatically.
+pub fn is_low_end_device() -> bool {
+    *IS_LOW_END_DEVICE.get_or_init(|| {
+        let mut sys = System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::nothing())
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
+        );
+        sys.refresh_memory();
+        let cpus = sys.cpus().len();
+        let total_ram_bytes = sys.total_memory();
+        let four_gib: u64 = 4 * 1024 * 1024 * 1024;
+        (cpus > 0 && cpus <= 4) || (total_ram_bytes > 0 && total_ram_bytes <= four_gib)
+    })
+}
 
 const FOCUS_SCORE_BASE: i32 = 0;
 const WARNING_PENALTY: i32 = 2;
@@ -100,6 +119,7 @@ fn read_windows_system_times() -> Result<(u64, u64, u64), String> {
 
 pub struct HealthMonitor {
     system: Mutex<System>,
+    disks: Mutex<Disks>,
     last_cpu_refresh: Mutex<Instant>,
     #[allow(dead_code)]
     prev_win_times: Mutex<Option<(u64, u64, u64, Instant)>>,
@@ -112,10 +132,11 @@ impl HealthMonitor {
         let mut system = System::new_with_specifics(
             RefreshKind::nothing()
                 .with_cpu(CpuRefreshKind::everything())
-                .with_memory(MemoryRefreshKind::everything()),
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
         );
         system.refresh_cpu_usage();
         system.refresh_memory();
+        let disks = Disks::new_with_refreshed_list();
 
         #[cfg(windows)]
         let initial_win = read_windows_system_times()
@@ -126,6 +147,7 @@ impl HealthMonitor {
 
         Self {
             system: Mutex::new(system),
+            disks: Mutex::new(disks),
             last_cpu_refresh: Mutex::new(Instant::now()),
             prev_win_times: Mutex::new(initial_win),
             last_cpu_pct: Mutex::new(0.0),
@@ -207,8 +229,11 @@ impl HealthMonitor {
             clamp_percent((memory_used_bytes as f64 / memory_total_bytes as f64) * 100.0)
         };
 
-        let disks = Disks::new_with_refreshed_list();
-        let disk_usage_percent = compute_disk_usage_percent(&disks);
+        let disk_usage_percent = {
+            let mut disks = self.disks.lock().map_err(|e| e.to_string())?;
+            disks.refresh(false);
+            compute_disk_usage_percent(&disks)
+        };
 
         let uptime_seconds = self.app_start.elapsed().as_secs();
         let os_uptime_seconds = System::uptime();
@@ -332,39 +357,125 @@ fn focus_score_label(score: i32) -> &'static str {
     }
 }
 
+#[derive(Clone)]
 struct ScheduleRow {
     id: i64,
     task_name: String,
     start_time: String,
     end_time: String,
+    date_stamp: String,
     status: String,
 }
 
 fn load_today_schedule(pool: &DbPool) -> Result<Vec<ScheduleRow>, String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
+    let today = today_stamp();
 
     let mut stmt = conn
         .prepare(
-            "SELECT id, task_name, start_time, end_time, status
+            "SELECT id, task_name, start_time, end_time, date_stamp, status
              FROM schedules
+             WHERE date_stamp = ?1 AND status != 'deleted'
              ORDER BY start_time ASC",
         )
         .map_err(|e| format!("prepare today schedule query: {e}"))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map([&today], |row| {
             Ok(ScheduleRow {
                 id: row.get(0)?,
                 task_name: row.get(1)?,
                 start_time: row.get(2)?,
                 end_time: row.get(3)?,
-                status: row.get(4)?,
+                date_stamp: row.get(4)?,
+                status: row.get(5)?,
             })
         })
         .map_err(|e| format!("query today schedule: {e}"))?;
 
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("collect schedule rows: {e}"))
+}
+
+fn load_future_next_block(pool: &DbPool, after_date: &str) -> Result<Option<ScheduleRow>, String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, task_name, start_time, end_time, date_stamp, status
+             FROM schedules
+             WHERE date_stamp > ?1 AND status != 'deleted'
+             ORDER BY date_stamp ASC, start_time ASC
+             LIMIT 20",
+        )
+        .map_err(|e| format!("prepare future schedule query: {e}"))?;
+
+    let rows = stmt
+        .query_map([after_date], |row| {
+            Ok(ScheduleRow {
+                id: row.get(0)?,
+                task_name: row.get(1)?,
+                start_time: row.get(2)?,
+                end_time: row.get(3)?,
+                date_stamp: row.get(4)?,
+                status: row.get(5)?,
+            })
+        })
+        .map_err(|e| format!("query future schedule: {e}"))?;
+
+    for row in rows.flatten() {
+        if !is_break_block(&row.task_name, &row.status) && parse_hhmm(&row.start_time).is_some() {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+fn format_relative_wait(starts_in_seconds: i64) -> String {
+    let secs = starts_in_seconds.max(0);
+    if secs < 60 {
+        return "in <1m".to_string();
+    }
+    let total_mins = secs / 60;
+    let hours = total_mins / 60;
+    let mins = total_mins % 60;
+    if hours > 0 {
+        if mins > 0 {
+            format!("in {hours}h {mins:02}m")
+        } else {
+            format!("in {hours}h")
+        }
+    } else {
+        format!("in {mins}m")
+    }
+}
+
+fn format_next_session_labels(
+    day_offset: i64,
+    starts_in_seconds: i64,
+    start_time: &str,
+    target_date: Option<NaiveDate>,
+) -> (String, String) {
+    let clock_12 = format_hhmm_12h(start_time);
+    match day_offset {
+        0 => {
+            let rel = format_relative_wait(starts_in_seconds);
+            (format!("{rel} · {clock_12}"), rel)
+        }
+        1 => (
+            format!("Tomorrow · {clock_12}"),
+            format!("TMRW · {clock_12}"),
+        ),
+        d if d >= 2 => {
+            let day_name = target_date
+                .map(|dt| dt.format("%a, %b %-d").to_string())
+                .unwrap_or_else(|| format!("In {d} days"));
+            (
+                format!("{day_name} · {clock_12}"),
+                format!("IN {d}D · {clock_12}"),
+            )
+        }
+        _ => ("No Upcoming Task".to_string(), "NONE".to_string()),
+    }
 }
 
 fn block_total_seconds(start: &str, end: &str) -> i64 {
@@ -421,16 +532,40 @@ fn build_current_task(block: Option<&ScheduleRow>) -> serde_json::Value {
     }
 }
 
-fn build_next_task(block: Option<&ScheduleRow>) -> serde_json::Value {
+fn build_next_task(
+    block: Option<&ScheduleRow>,
+    today_date: NaiveDate,
+    now_secs: i64,
+) -> serde_json::Value {
     match block {
-        Some(row) => serde_json::json!({
-            "title": row.task_name,
-            "startTime": format_hhmm_12h(&row.start_time),
-            "endTime": format_hhmm_12h(&row.end_time),
-            "timeRange": format_time_range(&row.start_time, &row.end_time),
-            "status": "next",
-            "scheduleId": row.id,
-        }),
+        Some(row) => {
+            let target_date = NaiveDate::parse_from_str(&row.date_stamp, "%Y-%m-%d").ok();
+            let day_offset = target_date
+                .map(|d| (d - today_date).num_days().max(0))
+                .unwrap_or(0);
+            let start_min = parse_hhmm(&row.start_time).unwrap_or(0);
+            let starts_in_seconds = (day_offset * 86_400 + start_min * 60 - now_secs).max(0);
+            let (smart_label, short_when) = format_next_session_labels(
+                day_offset,
+                starts_in_seconds,
+                &row.start_time,
+                target_date,
+            );
+
+            serde_json::json!({
+                "title": row.task_name,
+                "startTime": format_hhmm_12h(&row.start_time),
+                "endTime": format_hhmm_12h(&row.end_time),
+                "timeRange": format_time_range(&row.start_time, &row.end_time),
+                "status": "next",
+                "scheduleId": row.id,
+                "dateStamp": row.date_stamp,
+                "dayOffset": day_offset,
+                "startsInSeconds": starts_in_seconds,
+                "smartLabel": smart_label,
+                "shortWhen": short_when,
+            })
+        }
         None => serde_json::json!({
             "title": "No Upcoming Task",
             "startTime": null,
@@ -438,6 +573,11 @@ fn build_next_task(block: Option<&ScheduleRow>) -> serde_json::Value {
             "timeRange": null,
             "status": "none",
             "scheduleId": null,
+            "dateStamp": null,
+            "dayOffset": -1,
+            "startsInSeconds": 0,
+            "smartLabel": "No upcoming session",
+            "shortWhen": null,
         }),
     }
 }
@@ -718,10 +858,16 @@ fn mission_encouragement(percent: u32) -> &'static str {
 
 pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, String> {
     let schedule = load_today_schedule(pool)?;
-    let now = now_minutes();
+    let local_now = Local::now();
+    let today_date = local_now.date_naive();
+    let today_str = today_date.format("%Y-%m-%d").to_string();
+    let now = (local_now.hour() as i64) * 60 + (local_now.minute() as i64);
+    let now_secs = (local_now.hour() as i64) * 3600
+        + (local_now.minute() as i64) * 60
+        + (local_now.second() as i64);
 
     let mut current: Option<&ScheduleRow> = None;
-    let mut next: Option<&ScheduleRow> = None;
+    let mut next_today: Option<&ScheduleRow> = None;
 
     for row in &schedule {
         let start = parse_hhmm(&row.start_time).unwrap_or(0);
@@ -729,20 +875,20 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
 
         if now >= start && now < end {
             current = Some(row);
-        } else if start > now
-            && next.is_none()
+        } else if start * 60 > now_secs
+            && next_today.is_none()
             && !is_break_block(&row.task_name, &row.status)
         {
-            next = Some(row);
+            next_today = Some(row);
         }
     }
 
-    if next.is_none() {
-        next = schedule.iter().find(|row| {
-            let start = parse_hhmm(&row.start_time).unwrap_or(0);
-            start > now && !is_break_block(&row.task_name, &row.status)
-        });
-    }
+    let next_future: Option<ScheduleRow> = if next_today.is_none() {
+        load_future_next_block(pool, &today_str).unwrap_or(None)
+    } else {
+        None
+    };
+    let next: Option<&ScheduleRow> = next_today.or(next_future.as_ref());
 
     let focus_score = compute_focus_score(pool)?;
     let (today_mission_status, today_mission) = compute_mission_status(&schedule);
@@ -778,7 +924,6 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         .get("violationsToday")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
-    let now_secs = now_seconds_since_midnight();
 
     let health_restart_limit_hours: u64 = crate::db::read_system_setting(pool, "health_restart_limit_hours")
         .unwrap_or_default()
@@ -805,6 +950,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
         "healthRestartLimitHours": health_restart_limit_hours,
         "dailyGoalMinutes": daily_goal_minutes,
         "extensionActive": extension_active,
+        "isLowEndDevice": is_low_end_device(),
         "focusScore": focus_score,
         "focusLabel": focus_score_label(focus_score),
         "focusMessage": if focus_score >= 90 {
@@ -819,7 +965,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
             "Start and complete a focus session to earn focus points."
         },
         "currentTask": build_current_task(current),
-        "nextTask": build_next_task(next),
+        "nextTask": build_next_task(next, today_date, now_secs),
         "todayMissionStatus": today_mission_status,
         "todayMission": today_mission,
         "missionEncouragement": mission_encouragement(today_mission_status),
@@ -833,7 +979,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
             let end = parse_hhmm(&row.end_time).unwrap_or(0);
             let status = if Some(row.id) == current.map(|c| c.id) {
                 "current"
-            } else if Some(row.id) == next.map(|n| n.id) {
+            } else if Some(row.id) == next_today.map(|n| n.id) {
                 "next"
             } else if now >= end {
                 "completed"
@@ -979,5 +1125,25 @@ mod tests {
         assert!(snap.memory_used_percent.is_finite() && snap.memory_used_percent >= 0.0 && snap.memory_used_percent <= 100.0);
         assert!(snap.disk_usage_percent.is_finite() && snap.disk_usage_percent >= 0.0 && snap.disk_usage_percent <= 100.0);
         assert!(chrono::DateTime::parse_from_rfc3339(&snap.last_checked_at).is_ok());
+    }
+
+    #[test]
+    fn smart_next_session_labels_cover_today_tomorrow_and_future() {
+        let (today_full, today_short) = format_next_session_labels(0, 3600, "16:05", None);
+        assert_eq!(today_short, "in 1h");
+        assert!(today_full.contains("in 1h") && today_full.contains("04:05 PM"));
+
+        let (soon_full, soon_short) = format_next_session_labels(0, 25 * 60, "15:30", None);
+        assert_eq!(soon_short, "in 25m");
+        assert!(soon_full.contains("in 25m"));
+
+        let (tmrw_full, tmrw_short) = format_next_session_labels(1, 50_000, "09:00", None);
+        assert_eq!(tmrw_full, "Tomorrow · 09:00 AM");
+        assert_eq!(tmrw_short, "TMRW · 09:00 AM");
+
+        let d = NaiveDate::from_ymd_opt(2026, 12, 21);
+        let (future_full, future_short) = format_next_session_labels(4, 300_000, "09:00", d);
+        assert_eq!(future_full, "Mon, Dec 21 · 09:00 AM");
+        assert_eq!(future_short, "IN 4D · 09:00 AM");
     }
 }

@@ -159,16 +159,63 @@ function AppShell() {
   const { prefs } = useAnimations();
   const current = summary?.currentTask;
   const { display: sessionTime } = useCountdownTimer(current?.remainingSeconds ?? 0, !current?.isActive);
-  // Next break that hasn't started yet → count down to its start time.
+  // Next upcoming break block → count down live even while in STANDBY.
   const breakBlock = summary?.upcomingSchedule.find(
     (s) => s.task.toLowerCase().includes("break") && (s.startsInSeconds ?? 0) > 0,
   ) ?? summary?.upcomingSchedule.find((s) => s.task.toLowerCase().includes("break"));
-  const { display: breakTime } = useCountdownTimer(
+  const breakTargetSecs =
     breakBlock?.startsInSeconds && breakBlock.startsInSeconds > 0
       ? breakBlock.startsInSeconds
-      : breakBlock?.remaining ? parseRemaining(breakBlock.remaining) : 0,
-    !current?.isActive,
+      : breakBlock?.remaining
+      ? parseRemaining(breakBlock.remaining)
+      : 0;
+  const { display: breakTime } = useCountdownTimer(breakTargetSecs, breakTargetSecs <= 0);
+  // Next upcoming focus session (today, tomorrow, or future date) from backend telemetry.
+  const nextTaskInfo = summary?.nextTask;
+  const fallbackTodayNext = summary?.upcomingSchedule.find(
+    (s) =>
+      !s.task.toLowerCase().includes("break") &&
+      s.status !== "current" &&
+      s.status !== "completed" &&
+      (s.startsInSeconds ?? 0) > 0,
   );
+  const nextDayOffset =
+    nextTaskInfo && typeof nextTaskInfo.dayOffset === "number"
+      ? nextTaskInfo.dayOffset
+      : fallbackTodayNext
+      ? 0
+      : -1;
+  const nextSessionTargetSecs =
+    nextTaskInfo && nextTaskInfo.status === "next"
+      ? nextTaskInfo.startsInSeconds ?? 0
+      : fallbackTodayNext?.startsInSeconds ?? 0;
+  const { display: nextSessionCountdown } = useCountdownTimer(
+    nextDayOffset === 0 ? nextSessionTargetSecs : 0,
+    nextDayOffset !== 0 || nextSessionTargetSecs <= 0,
+  );
+  const nextSessionDisplay =
+    nextDayOffset === 0 && nextSessionTargetSecs > 0
+      ? nextSessionCountdown
+      : nextDayOffset >= 1 && nextTaskInfo?.shortWhen
+      ? nextTaskInfo.shortWhen
+      : "00:00:00";
+  const nextSessionTooltip =
+    nextTaskInfo && nextTaskInfo.status === "next"
+      ? `Next session: ${nextTaskInfo.title} · ${nextTaskInfo.smartLabel ?? nextTaskInfo.timeRange ?? ""}`
+      : fallbackTodayNext
+      ? `Next session: ${fallbackTodayNext.task} (${fallbackTodayNext.time})`
+      : "No upcoming focus session scheduled";
+
+  useEffect(() => {
+    const hwCores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
+    const memGb = typeof navigator !== "undefined" ? ((navigator as any).deviceMemory ?? 8) : 8;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const isLowEnd = Boolean(summary?.isLowEndDevice) || hwCores <= 4 || memGb <= 4 || reduced;
+    document.body.classList.toggle("low-end-device", isLowEnd);
+    return () => document.body.classList.remove("low-end-device");
+  }, [summary?.isLowEndDevice]);
   const [activeNav, setActiveNav] = useState("Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [clock, setClock] = useState("");
@@ -249,10 +296,8 @@ function AppShell() {
         // Auto-updates gate
         const autoUpdatesOff = ["0", "false", "no", "off"].includes((s.auto_updates ?? "").trim().toLowerCase());
 
-        // Accent colour (live CSS var)
-        if (s.accent_color) {
-          document.documentElement.style.setProperty("--accent-color", s.accent_color);
-        }
+        // Accent colour (live CSS var, Green Forest emerald default)
+        document.documentElement.style.setProperty("--accent-color", s.accent_color || "#22c55e");
 
         // Compact mode body class
         const compactOn = ["1", "true", "yes", "on"].includes((s.compact_mode ?? "").trim().toLowerCase());
@@ -568,7 +613,10 @@ function AppShell() {
 
          {/* ═══ TITLE BAR — Redesigned Glass Cards ═══ */}
         <div className="sdes-topbar" style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
+          display: "grid",
+          gridTemplateColumns: "minmax(max-content, 1fr) auto minmax(max-content, 1fr)",
+          alignItems: "center",
+          columnGap: 10,
           padding: "4px 16px 0",
           height: 50,
           background: "transparent",
@@ -579,7 +627,7 @@ function AppShell() {
         onDoubleClick={handleWindowDoubleClick}
         >
           {/* Left: Hamburger + Logo Glass Card */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }} data-tauri-drag-region>
+          <div style={{ justifySelf: "start", display: "flex", alignItems: "center", gap: 10, minWidth: 0 }} data-tauri-drag-region>
             <button
               className="sdes-topbar-chip"
               onClick={() => setSidebarOpen(o => !o)}
@@ -631,48 +679,75 @@ function AppShell() {
               </div>
               <div data-tauri-drag-region>
                 <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }} data-tauri-drag-region>SDES V3</div>
-                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em" }} data-tauri-drag-region>Focus Engine</div>
+                <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em" }} data-tauri-drag-region>Focus Engine</div>
               </div>
             </div>
           </div>
 
-          {/* Center: Status Glass Card */}
-          <div className="sdes-topbar-chip" data-tour="topbar-status" style={{
-            display: "flex", alignItems: "center", gap: 18,
+          {/* Center: Unified Status Glass Card (centered across Windows/macOS/Linux) */}
+          <div className="sdes-topbar-chip sdes-topbar-status-card" data-tour="topbar-status" style={{
+            justifySelf: "center",
+            display: "flex", alignItems: "center", gap: 14,
             background: "rgba(255,255,255,0.04)",
             border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 12, padding: "6px 20px",
+            borderRadius: 12, padding: "6px 18px",
             backdropFilter: "blur(var(--glass-blur, 16px))",
           }}
           data-tauri-drag-region
           >
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }} data-tauri-drag-region>
                 <Activity size={12} color="#06b6d4" className={focusSessionActive ? "animate-pulse" : ""} />
-                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.12em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Active Mode</span>
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase", whiteSpace: "nowrap" }} data-tauri-drag-region>Active Mode</span>
               </div>
-              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 8px rgba(6,182,212,0.3)" }} data-tauri-drag-region>{modeLabel}</span>
+              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, letterSpacing: "0.08em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 8px rgba(6,182,212,0.3)", whiteSpace: "nowrap" }} data-tauri-drag-region>{modeLabel}</span>
             </div>
             <div style={{ width: 1, height: 24, background: "rgba(255,255,255,0.08)" }} />
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }} data-tauri-drag-region>
                 <Clock size={12} color="#8b5cf6" />
-                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Session Time</span>
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase", whiteSpace: "nowrap" }} data-tauri-drag-region>Session Time</span>
               </div>
-              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{sessionTime}</span>
+              <span style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>{sessionTime}</span>
             </div>
             <div style={{ width: 1, height: 24, background: "rgba(255,255,255,0.08)" }} />
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }} data-tauri-drag-region>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }} data-tauri-drag-region>
                 <Coffee size={12} color="#eab308" />
-                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase" }} data-tauri-drag-region>Break In</span>
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase", whiteSpace: "nowrap" }} data-tauri-drag-region>Break In</span>
               </div>
-              <span style={{ color: "#eab308", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em" }} data-tauri-drag-region>{breakTime}</span>
+              <span style={{ color: "#eab308", fontSize: 14, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 800, letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>{breakTime}</span>
+            </div>
+            <div style={{ width: 1, height: 24, background: "rgba(255,255,255,0.08)" }} />
+            <div
+              data-tour="topbar-next-session"
+              title={nextSessionTooltip}
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}
+              data-tauri-drag-region
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }} data-tauri-drag-region>
+                <Calendar size={12} color="#06b6d4" />
+                <span style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, textTransform: "uppercase", whiteSpace: "nowrap" }} data-tauri-drag-region>Next Session In</span>
+              </div>
+              <span
+                style={{
+                  color: nextSessionTargetSecs > 0 ? "#22d3ee" : "var(--custom-heading-color, var(--text-white, #fff))",
+                  fontSize: 14,
+                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  fontWeight: 800,
+                  letterSpacing: "0.06em",
+                  textShadow: nextSessionTargetSecs > 0 ? "0 0 8px rgba(34,211,238,0.35)" : "none",
+                  whiteSpace: "nowrap",
+                }}
+                data-tauri-drag-region
+              >
+                {nextSessionDisplay}
+              </span>
             </div>
           </div>
 
           {/* Right: Icons + Profile Glass Card + Window Controls */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, height: "100%" }} data-tauri-drag-region>
+          <div style={{ justifySelf: "end", display: "flex", alignItems: "center", gap: 8, height: "100%", minWidth: 0 }} data-tauri-drag-region>
 
             {/* Web shield = browser extension status (separate from the app Guardian) */}
             <div
@@ -701,6 +776,7 @@ function AppShell() {
               <span style={{
                 color: extConnected ? extColor : "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9.5,
                 fontWeight: 700, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                whiteSpace: "nowrap",
               }}>
                 {extNeedsIncognito ? "WEB SHIELD: INCOGNITO OFF" : extConnected ? "WEB SHIELD ON" : "WEB SHIELD OFF"}
               </span>
@@ -730,10 +806,11 @@ function AppShell() {
                 cursor: "pointer",
                 backdropFilter: "blur(var(--glass-blur, 16px))",
                 transition: "all 0.2s",
+                whiteSpace: "nowrap",
               }}
             >
               <HelpCircle size={13} color="#22d3ee" />
-              <span>TOURS</span>
+              <span className="sdes-topbar-tours-label">TOURS</span>
             </button>
 
             {/* Profile Pill */}
@@ -757,7 +834,7 @@ function AppShell() {
               }}
             >
               <div style={{
-                width: 30, height: 30, borderRadius: "50%",
+                width: 30, height: 30, borderRadius: "50%", flexShrink: 0,
                 background: profilePic ? "transparent" : "linear-gradient(135deg, #06b6d4, #8b5cf6)",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 fontSize: 12, fontWeight: 700, color: "#fff",
@@ -770,9 +847,9 @@ function AppShell() {
                   username ? username.charAt(0).toUpperCase() : "?"
                 )}
               </div>
-              <div>
-                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600 }}>Welcome back,</div>
-                <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 12.5, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1 }}>
+              <div className="sdes-topbar-profile-text" style={{ minWidth: 0 }}>
+                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, whiteSpace: "nowrap" }}>Welcome back,</div>
+                <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 12.5, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1, maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {username ? username.toUpperCase() : "NO NAME"}
                 </div>
               </div>

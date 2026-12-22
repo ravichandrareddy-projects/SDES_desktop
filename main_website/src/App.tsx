@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Monitor, Apple, Terminal, Globe, Smartphone } from 'lucide-react';
 import { Routes, Route } from 'react-router-dom';
@@ -6,11 +6,14 @@ import { Routes, Route } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import GlobalBackground from './components/GlobalBackground';
 import DownloadCard from './components/DownloadCard';
+import DownloadModal, { type DownloadPlatform } from './components/DownloadModal';
 import Hero from './components/Hero';
 import WorkflowSection from './components/WorkflowSection';
 import CanvasSequence from './components/CanvasSequence';
 import Navbar from './components/Navbar';
 import SetupGuidePage from './pages/SetupGuidePage';
+import PossibilitiesPage from './pages/PossibilitiesPage';
+
 
 function SectionBadge({ text, color }: { text: string; color: string }) {
   return (
@@ -37,20 +40,20 @@ function TextSection({ badge, badgeColor, title, accentWord, accentColor, paragr
     <section id={id} style={{
       position: 'relative', minHeight: '100svh', width: '100%',
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      padding: '120px 6vw', background: 'transparent',
+      padding: 'clamp(72px, 10vw, 120px) clamp(16px, 5vw, 48px)', background: 'transparent',
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', maxWidth: '1200px', width: '100%' }}>
         <motion.div
           initial={{ opacity: 0, y: -30 }} whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: "-100px" }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }}
-          style={{ textAlign: 'center', marginBottom: '8vh', width: '100%' }}
+          style={{ textAlign: 'center', marginBottom: 'clamp(36px, 7vh, 72px)', width: '100%' }}
         >
           <SectionBadge text={badge} color={badgeColor} />
           <h2 style={{
             fontFamily: "'Outfit', sans-serif", fontWeight: 900,
-            fontSize: 'clamp(3rem, 6vw, 5rem)', letterSpacing: '-0.03em', lineHeight: 1.05,
+            fontSize: 'clamp(2.2rem, 6vw, 5rem)', letterSpacing: '-0.03em', lineHeight: 1.05,
             color: isDark ? '#ffffff' : '#0f172a',
-            marginTop: '24px'
+            marginTop: '20px'
           }}>
             {title}{' '}
             <span style={{ color: accentColor }}>{accentWord}</span>
@@ -58,8 +61,8 @@ function TextSection({ badge, badgeColor, title, accentWord, accentColor, paragr
         </motion.div>
 
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '32px', width: '100%'
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+          gap: 'clamp(16px, 3vw, 32px)', width: '100%'
         }}>
           {paragraphs.map((p, i) => (
             <motion.div
@@ -67,7 +70,7 @@ function TextSection({ badge, badgeColor, title, accentWord, accentColor, paragr
               initial={{ opacity: 0, y: 40 }} whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: "-50px" }} transition={{ duration: 0.8, delay: i * 0.15, ease: [0.16, 1, 0.3, 1] }}
               style={{
-                padding: '40px', borderRadius: '24px',
+                padding: 'clamp(22px, 4vw, 40px)', borderRadius: '24px',
                 background: isDark ? 'rgba(10,10,18,0.4)' : 'rgba(255,255,255,0.85)',
                 backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
                 border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.6)',
@@ -94,6 +97,7 @@ function Home() {
   const isDark = theme === 'dark';
   const CYAN = '#00f0ff';
   const PINK = '#ff0055';
+  const [selectedPlatform, setSelectedPlatform] = useState<DownloadPlatform | null>(null);
 
   return (
     <div style={{
@@ -132,7 +136,7 @@ function Home() {
       <section id="download-section" style={{
         position: 'relative', width: '100%', display: 'flex',
         flexDirection: 'column', alignItems: 'center',
-        padding: '120px 40px', background: 'transparent',
+        padding: 'clamp(72px, 10vw, 120px) clamp(16px, 4vw, 40px)', background: 'transparent',
       }}>
         <SectionBadge text="Acquire The System" color={CYAN} />
         <h2 style={{
@@ -143,86 +147,77 @@ function Home() {
         }}>
           Build The <span style={{ color: CYAN }}>Target.</span>
         </h2>
-        <p style={{ color: isDark ? '#64748b' : '#64748b', fontSize: '16px', marginBottom: '64px', textAlign: 'center', fontFamily: "'Inter', sans-serif" }}>
+        <p style={{ color: isDark ? '#64748b' : '#64748b', fontSize: '16px', marginBottom: 'clamp(36px, 6vw, 64px)', textAlign: 'center', fontFamily: "'Inter', sans-serif" }}>
           Let SDES build the discipline.
         </p>
 
+        {/* Primary Desktop Platforms: Windows, Linux, macOS (clean cards — click opens dedicated OS download & commands) */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '24px', maxWidth: '1280px', width: '100%', marginBottom: '48px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
+          gap: '20px', maxWidth: '1280px', width: '100%', marginBottom: '20px',
         }}>
-          <DownloadCard title="Windows 10 / 11" subtitle="Full desktop enforcement agent for maximum focus and system-level lockdown." status="AVAILABLE" icon={Monitor} accentColor={CYAN} buttonText="Download Desktop App" downloadUrl="/SDES_V3_Setup.exe" />
-          <DownloadCard title="Browser Extension" subtitle="Cross-browser web enforcer. Blocks procrastination sites with zero lag." status="AVAILABLE" icon={Globe} accentColor={PINK} buttonText="Get Web Enforcer" downloadUrl="/sdes-browser-extension.zip" />
-          <DownloadCard title="macOS" subtitle="Native .dmg build — requires Apple's toolchain. Build it yourself on any Mac with one command (see setup guide)." status="COMING SOON" icon={Apple} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
-          <DownloadCard title="Linux" subtitle="Native packages for Debian/Ubuntu, Fedora/RHEL & any distro via AppImage. Install commands below." status="AVAILABLE" icon={Terminal} accentColor="#22c55e" buttonText="Download .deb Package" downloadUrl="/SDES_V3_amd64.deb" />
-          <DownloadCard title="Mobile Companion" subtitle="Android & iOS mission sync. Never lose your focus stack on the go." status="COMING SOON" icon={Smartphone} accentColor={isDark ? '#94a3b8' : '#64748b'} buttonText="Coming Soon" disabled />
+          <DownloadCard
+            title="Windows 10 / 11"
+            subtitle="Full desktop enforcement agent (.exe) for maximum focus and system-level lockdown."
+            status="AVAILABLE"
+            icon={Monitor}
+            accentColor={CYAN}
+            buttonText="Download for Windows"
+            onClick={() => setSelectedPlatform('windows')}
+          />
+          <DownloadCard
+            title="Linux"
+            subtitle="Native 64-bit .deb & .rpm packages with dedicated Ubuntu, Debian, RHEL & Fedora install commands."
+            status="AVAILABLE"
+            icon={Terminal}
+            accentColor="#22c55e"
+            buttonText="Download for Linux"
+            onClick={() => setSelectedPlatform('linux')}
+          />
+          <DownloadCard
+            title="macOS (MacBook)"
+            subtitle="1-click macOS installer — installs SDES V3.app into /Applications on Apple Silicon & Intel."
+            status="AVAILABLE"
+            icon={Apple}
+            accentColor="#a78bfa"
+            buttonText="Download for macOS"
+            onClick={() => setSelectedPlatform('macos')}
+          />
         </div>
 
-        {/* Linux quick-install commands */}
+        {/* Companion Downloads */}
         <div style={{
-          maxWidth: '880px', width: '100%', marginBottom: '64px',
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
+          gap: '20px', maxWidth: '848px', width: '100%', marginBottom: '48px',
         }}>
-          {[
-            {
-              label: 'Debian / Ubuntu / Mint',
-              cmd: 'sudo apt install ./SDES_V3_amd64.deb',
-              extra: 'or download the .deb above and double-click it',
-            },
-            {
-              label: 'Fedora / RHEL / openSUSE',
-              cmd: 'sudo dnf install ./SDES_V3_x86_64.rpm',
-              extra: 'or: sudo zypper in ./SDES_V3_x86_64.rpm',
-            },
-            {
-              label: 'Any distro (AppImage)',
-              cmd: 'chmod +x SDES_V3.AppImage && ./SDES_V3.AppImage',
-              extra: 'no installation needed — just run it',
-            },
-          ].map((item) => (
-            <div key={item.label} style={{
-              padding: '20px', borderRadius: '14px',
-              background: isDark ? 'rgba(10,10,18,0.7)' : 'rgba(255,255,255,0.85)',
-              border: `1px solid ${isDark ? 'rgba(34,197,94,0.2)' : 'rgba(34,197,94,0.35)'}`,
-              backdropFilter: 'blur(12px)',
-              transition: 'all 0.2s ease',
-            }}>
-              <div style={{
-                fontFamily: "'JetBrains Mono', monospace", fontSize: '10px',
-                fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase',
-                color: '#22c55e', marginBottom: '10px',
-                display: 'flex', alignItems: 'center', gap: '6px',
-              }}>
-                <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 6px #22c55e' }} />
-                {item.label}
-              </div>
-              <code style={{
-                display: 'block', padding: '10px 12px', borderRadius: '8px',
-                background: isDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.92)',
-                color: '#e2e8f0', fontFamily: "'JetBrains Mono', monospace",
-                fontSize: '11.5px', lineHeight: 1.5, overflowX: 'auto', whiteSpace: 'nowrap',
-              }}>
-                $ {item.cmd}
-              </code>
-              <p style={{ marginTop: '8px', fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8', fontFamily: "'Inter', sans-serif" }}>
-                {item.extra}
-              </p>
-            </div>
-          ))}
+          <DownloadCard
+            title="Browser Extension"
+            subtitle="Cross-browser web enforcer (Chrome, Edge, Brave, Firefox). Blocks distracting sites with zero lag."
+            status="AVAILABLE"
+            icon={Globe}
+            accentColor={PINK}
+            buttonText="Download Extension (.zip)"
+            downloadUrl="/sdes-browser-extension.zip"
+          />
+          <DownloadCard
+            title="Mobile Companion"
+            subtitle="Android APK ready for LAN/Cloud focus sync. (iOS mobile build requires Xcode on macOS.)"
+            status="AVAILABLE"
+            icon={Smartphone}
+            accentColor="#38bdf8"
+            buttonText="Download Android (.apk)"
+            downloadUrl="/sdes-mobile-companion.apk"
+          />
         </div>
+
+        <DownloadModal
+          platform={selectedPlatform}
+          onClose={() => setSelectedPlatform(null)}
+        />
 
         <div style={{ width: '100%', maxWidth: '500px', height: '1px', background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)', marginBottom: '40px' }} />
-        <div style={{
-          marginBottom: '32px', padding: '14px 22px', borderRadius: '12px',
-          border: `1px dashed ${isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
-          fontFamily: "'JetBrains Mono', monospace", fontSize: '11.5px',
-          color: isDark ? '#64748b' : '#64748b', textAlign: 'center', lineHeight: 1.9,
-        }}>
-          BUILD FROM SOURCE (macOS · latest Windows) — clone the repo, then:<br />
-          <code style={{ color: isDark ? '#94a3b8' : '#334155' }}>npm install &amp;&amp; npm run tauri build</code>
-          <br />macOS outputs a .dmg · Windows outputs an .exe installer
-        </div>
         <p style={{ color: isDark ? '#64748b' : '#64748b', textAlign: 'center', maxWidth: '520px', lineHeight: '2.0', fontSize: '15px', fontFamily: "'Inter', sans-serif" }}>
           The difference between dreams and achievements is not talent. Not time. Not luck.<br />
           It is execution — disciplined, enforced, and repeated until it becomes who you are.
@@ -248,7 +243,9 @@ function AppContent() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/setup" element={<SetupGuidePage />} />
+        <Route path="/possibilities" element={<PossibilitiesPage />} />
       </Routes>
+
 
       {/* ── Footer ── */}
       <footer id="site-footer" style={{

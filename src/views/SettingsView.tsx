@@ -12,6 +12,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import UpdateModal from "../components/shared/UpdateModal";
+import TimePickerInput from "../components/shared/TimePickerInput";
 import { check } from "@tauri-apps/plugin-updater";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
@@ -676,7 +677,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
   /* ── All Settings State ── */
   const [language, setLanguage] = useState("English");
-  const [accentColor, setAccentColor] = useState("#06b6d4");
+  const [accentColor, setAccentColor] = useState("#22c55e");
 
   const [focusMode, setFocusMode] = useState("Deep Focus");
   const [blockLevel, setBlockLevel] = useState("Strict");
@@ -811,8 +812,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
   const handleRestoreDefault = useCallback(() => {
     appearance.resetToDefault();
-    setAccentColor("#06b6d4");
-    toast.success("Default UI & glass restored!", { duration: 5000 });
+    setAccentColor("#22c55e");
+    toast.success("Default Green Forest UI & glass restored!", { duration: 5000 });
   }, [appearance]);
 
   /* ─── Tab Content Renderer ─── */
@@ -1080,7 +1081,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 right={
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <SelectDropdown
-                      value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Aurora Night"}
+                      value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Green Forest"}
                       options={THEME_OPTIONS.map(t => t.label)}
                       label="Theme"
                       onChange={v => {
@@ -1094,14 +1095,14 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     <button
                       type="button"
                       className="glass-btn"
-                      title="Restore previous Default UI, glass & tint"
+                      title="Restore Default Green Forest UI, glass & tint"
                       onClick={handleRestoreDefault}
                       style={{
                         display: "inline-flex", alignItems: "center", gap: 6,
                         padding: "7px 12px", borderRadius: 8, cursor: "pointer",
-                        background: appearance.themeId === "aurora_night" ? "rgba(6,182,212,0.16)" : "rgba(255,255,255,0.06)",
-                        border: appearance.themeId === "aurora_night" ? "1px solid rgba(6,182,212,0.4)" : "1px solid rgba(255,255,255,0.14)",
-                        color: appearance.themeId === "aurora_night" ? "#22d3ee" : "var(--text-primary, #e2e8f0)",
+                        background: appearance.themeId === "greenForest" ? "rgba(34,197,94,0.16)" : "rgba(255,255,255,0.06)",
+                        border: appearance.themeId === "greenForest" ? "1px solid rgba(34,197,94,0.42)" : "1px solid rgba(255,255,255,0.14)",
+                        color: appearance.themeId === "greenForest" ? "#4ade80" : "var(--text-primary, #e2e8f0)",
                         fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
                         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                         transition: "all 0.2s ease", whiteSpace: "nowrap",
@@ -1590,18 +1591,19 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               right={
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <input
-                      type="time"
+                    <TimePickerInput
+                      compact
+                      ariaLabel="Quiet hours start"
                       value={quietStart === "10:00 PM" ? "22:00" : quietStart}
-                      onChange={e => { setQuietStart(e.target.value); void saveSetting("quiet_start", e.target.value); }}
-                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                      onChange={v => { setQuietStart(v); void saveSetting("quiet_start", v); }}
                     />
                     <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11 }}>to</span>
-                    <input
-                      type="time"
+                    <TimePickerInput
+                      compact
+                      ariaLabel="Quiet hours end"
                       value={quietEnd === "07:00 AM" ? "07:00" : quietEnd}
-                      onChange={e => { setQuietEnd(e.target.value); void saveSetting("quiet_end", e.target.value); }}
-                      style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-primary, #e2e8f0)", fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", outline: "none" }}
+                      relativeTo={quietStart === "10:00 PM" ? "22:00" : quietStart}
+                      onChange={v => { setQuietEnd(v); void saveSetting("quiet_end", v); }}
                     />
                   </div>
                   <ToggleSwitch enabled={toggles.quiet} onChange={v => setToggle("quiet", v, "quiet_hours", v ? "Quiet hours enabled" : "Quiet hours disabled")} />

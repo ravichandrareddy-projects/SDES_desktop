@@ -21,16 +21,22 @@ const steps: Step[] = [
     title: 'Download SDES Packages',
     badge: 'Acquisition',
     color: '#00f0ff',
-    desc: 'Get the desktop app installer and web enforcer extension ZIP.',
-    detail: 'Visit the download section on our homepage. Download SDES_V3_Setup.exe for system-level lockdown and sdes-browser-extension.zip for web blocking across Chrome, Edge, and Brave.',
+    desc: 'Pick your OS installer (Windows, Linux, or macOS) and the Browser Extension ZIP.',
+    detail: 'Download SDES_V3_Setup.exe (Windows), SDES_V3_amd64.deb / SDES_V3_x86_64.rpm (Linux), or install-sdes-mac.command (macOS) along with sdes-browser-extension.zip for web blocking.',
   },
   {
     num: '02',
-    title: 'Run Desktop Installer',
+    title: 'Install SDES on Windows, Linux, or macOS',
     badge: 'Installation',
     color: '#a5b4fc',
-    desc: 'Run as Administrator for full kernel & process level access.',
-    detail: 'Double-click SDES_V3_Setup.exe. When Windows UAC prompts, select "Run as Administrator". This allows the Rust core backend to monitor forbidden process trees and enforce host file/DNS filtering.',
+    desc: 'Run the 1-file installer or paste the terminal command for your OS.',
+    detail: 'Follow the instructions for your operating system:',
+    extraList: [
+      'Windows: Double-click SDES_V3_Setup.exe and approve Administrator access for process & host enforcement.',
+      'Linux (Debian/Ubuntu): sudo apt install -y ./SDES_V3_amd64.deb',
+      'Linux (RHEL/Fedora): sudo dnf install -y ./SDES_V3_x86_64.rpm',
+      'macOS (Terminal 1-liner or double-click install-sdes-mac.command): chmod +x install-sdes-mac.command && ./install-sdes-mac.command',
+    ],
   },
   {
     num: '03',
@@ -83,14 +89,14 @@ export default function SetupGuidePage() {
       <Navbar />
       <GlobalBackground />
 
-      <main style={{ paddingTop: '120px', paddingBottom: '120px', maxWidth: '960px', margin: '0 auto', padding: '120px 40px' }}>
+      <main style={{ maxWidth: '960px', margin: '0 auto', padding: 'clamp(92px, 12vw, 120px) clamp(16px, 4vw, 40px)' }}>
 
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7 }}
-          style={{ textAlign: 'center', marginBottom: '80px' }}
+          style={{ textAlign: 'center', marginBottom: 'clamp(40px, 8vw, 80px)' }}
         >
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: '8px',
@@ -116,7 +122,7 @@ export default function SetupGuidePage() {
             color: textColor, fontSize: '1.1rem', lineHeight: 1.7,
             maxWidth: '640px', margin: '0 auto',
           }}>
-            Step-by-step instructions to install the Windows Desktop Agent, load & keep the Chrome Web Enforcer, and sync your Mobile Companion.
+            Step-by-step instructions to install the Windows, Linux, or macOS Desktop Agent, load &amp; keep the Chrome Web Enforcer, and sync your Mobile Companion.
           </p>
         </motion.div>
 
@@ -127,9 +133,9 @@ export default function SetupGuidePage() {
           transition={{ duration: 0.6, delay: 0.1 }}
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: '20px',
-            marginBottom: '60px',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+            gap: '16px',
+            marginBottom: '48px',
           }}
         >
           <a
@@ -150,6 +156,50 @@ export default function SetupGuidePage() {
               </div>
               <div style={{ fontSize: '13px', color: textColor, marginTop: '2px' }}>
                 Windows 10 / 11 Installer
+              </div>
+            </div>
+          </a>
+
+          <a
+            href="/SDES_V3_amd64.deb"
+            download
+            style={{
+              padding: '24px', borderRadius: '16px',
+              background: isDark ? 'rgba(34, 197, 94, 0.06)' : 'rgba(34, 197, 94, 0.06)',
+              border: '1px solid rgba(34, 197, 94, 0.25)',
+              textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '16px',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            <Download color="#22c55e" size={28} />
+            <div>
+              <div style={{ fontWeight: 800, color: headingColor, fontSize: '16px', fontFamily: "'Outfit', sans-serif" }}>
+                Download Linux (.deb)
+              </div>
+              <div style={{ fontSize: '13px', color: textColor, marginTop: '2px' }}>
+                Debian / Ubuntu (or .rpm from Home)
+              </div>
+            </div>
+          </a>
+
+          <a
+            href="/install-sdes-mac.command"
+            download
+            style={{
+              padding: '24px', borderRadius: '16px',
+              background: isDark ? 'rgba(167, 139, 250, 0.06)' : 'rgba(139, 92, 246, 0.06)',
+              border: '1px solid rgba(167, 139, 250, 0.25)',
+              textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '16px',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            <Download color="#a78bfa" size={28} />
+            <div>
+              <div style={{ fontWeight: 800, color: headingColor, fontSize: '16px', fontFamily: "'Outfit', sans-serif" }}>
+                Download Mac (.command)
+              </div>
+              <div style={{ fontSize: '13px', color: textColor, marginTop: '2px' }}>
+                macOS 1-File Installer
               </div>
             </div>
           </a>
@@ -180,16 +230,19 @@ export default function SetupGuidePage() {
         {/* Steps Timeline */}
         <div style={{ position: 'relative' }}>
 
-          {/* Vertical line */}
-          <div style={{
-            position: 'absolute', left: '28px', top: '24px',
-            bottom: '24px', width: '2px',
-            background: isDark
-              ? 'linear-gradient(to bottom, rgba(0,240,255,0.3), rgba(0,240,255,0.05))'
-              : 'linear-gradient(to bottom, rgba(99,102,241,0.3), rgba(99,102,241,0.05))',
-          }} />
+          {/* Vertical line (desktop/tablet) */}
+          <div
+            className="hidden sm:block"
+            style={{
+              position: 'absolute', left: '28px', top: '24px',
+              bottom: '24px', width: '2px',
+              background: isDark
+                ? 'linear-gradient(to bottom, rgba(0,240,255,0.3), rgba(0,240,255,0.05))'
+                : 'linear-gradient(to bottom, rgba(99,102,241,0.3), rgba(99,102,241,0.05))',
+            }}
+          />
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             {steps.map((step, idx) => (
               <motion.div
                 key={step.num}
@@ -197,19 +250,19 @@ export default function SetupGuidePage() {
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.6, delay: idx * 0.1 }}
-                style={{ display: 'flex', gap: '32px', alignItems: 'flex-start' }}
+                className="flex flex-col sm:flex-row gap-3 sm:gap-8 items-start"
               >
                 {/* Step circle */}
                 <div style={{
                   flexShrink: 0,
-                  width: '56px', height: '56px',
+                  width: '46px', height: '46px',
                   borderRadius: '50%',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: isDark ? 'rgba(10,10,18,0.9)' : 'rgba(255,255,255,0.9)',
                   border: `2px solid ${step.color}`,
                   boxShadow: `0 0 20px ${step.color}25`,
                   fontFamily: "'JetBrains Mono', monospace",
-                  fontWeight: 900, fontSize: '14px',
+                  fontWeight: 900, fontSize: '13px',
                   color: step.color,
                   zIndex: 1,
                 }}>
@@ -219,7 +272,9 @@ export default function SetupGuidePage() {
                 {/* Content card */}
                 <div style={{
                   flex: 1,
-                  padding: '28px 32px',
+                  width: '100%',
+                  minWidth: 0,
+                  padding: 'clamp(18px, 4vw, 28px) clamp(18px, 4vw, 32px)',
                   borderRadius: '20px',
                   background: isDark ? 'rgba(10,10,18,0.7)' : 'rgba(255,255,255,0.85)',
                   backdropFilter: 'blur(20px)',
@@ -277,7 +332,8 @@ export default function SetupGuidePage() {
                       {step.extraList.map((item, i) => (
                         <div key={i} style={{
                           fontSize: '13px', fontFamily: "'JetBrains Mono', monospace",
-                          color: isDark ? '#e2e8f0' : '#1e293b', lineHeight: '1.6'
+                          color: isDark ? '#e2e8f0' : '#1e293b', lineHeight: '1.6',
+                          overflowWrap: 'anywhere', wordBreak: 'break-word',
                         }}>
                           {item}
                         </div>

@@ -70,9 +70,17 @@ export interface DashboardSummary {
   nextTask: {
     title: string;
     startTime: string | null;
+    endTime?: string | null;
     timeRange: string | null;
     status: string;
+    scheduleId?: number | null;
+    dateStamp?: string | null;
+    dayOffset?: number;
+    startsInSeconds?: number;
+    smartLabel?: string;
+    shortWhen?: string | null;
   };
+  isLowEndDevice?: boolean;
   todayMissionStatus: number;
   todayMission: DashboardTodayMission;
   missionEncouragement: string;

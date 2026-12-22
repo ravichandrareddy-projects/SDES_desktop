@@ -12,6 +12,7 @@ const GUARDIAN_STALE_SECS: u64 = 30;
 const HEALTH_MONITOR_STALE_SECS: u64 = 7200; // up to 90 min user interval + buffer
 
 static WATCHDOG_STARTED: OnceLock<()> = OnceLock::new();
+static WATCHDOG_TICK_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Phase 19 — persistent watchdog that self-heals core SDES security monitors.
 pub fn initialize_guardian_watchdog(app: AppHandle, pool: DbPool, db_path: PathBuf) {
@@ -35,15 +36,27 @@ pub fn initialize_guardian_watchdog(app: AppHandle, pool: DbPool, db_path: PathB
             })
             .await;
 
-            tokio::time::sleep(Duration::from_secs(WATCHDOG_TICK_SECS)).await;
+            let sleep_secs = if crate::telemetry::is_low_end_device() {
+                WATCHDOG_TICK_SECS * 2
+            } else {
+                WATCHDOG_TICK_SECS
+            };
+            tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
         }
     });
 }
 
 fn watchdog_tick(app: &AppHandle, pool: &DbPool, db_path: &PathBuf) -> Result<(), String> {
     let mut issues = Vec::new();
+    let tick_num = WATCHDOG_TICK_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let run_deep_check = tick_num % 20 == 0;
 
-    if let Err(err) = db::verify_database_integrity(pool) {
+    let db_check = if run_deep_check {
+        db::verify_database_integrity(pool)
+    } else {
+        db::ping_database(pool)
+    };
+    if let Err(err) = db_check {
         issues.push(format!("database integrity: {err}"));
         if db::attempt_database_self_heal(pool).unwrap_or(false) {
             issues.push("database self-heal completed (VACUUM + migration re-check)".to_string());

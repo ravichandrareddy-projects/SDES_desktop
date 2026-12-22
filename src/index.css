@@ -425,3 +425,45 @@ body .sdes-tour-hub .sdes-tour-hub-muted,
 body[class*="theme-"] .sdes-tour-hub .sdes-tour-hub-muted {
   color: #94a3b8 !important;
 }
+
+/* =========================================================
+   LOW-END DEVICE PROFILE (<= 4 CPUs or <= 4 GiB RAM / Reduced Motion)
+   Drops heavy continuous GPU blur & infinite sheen loops so UI stays
+   responsive on low-spec laptops across Windows, macOS, and Linux.
+   ========================================================= */
+body.low-end-device .liquid-glass::after,
+body.low-end-device .animate-pulse {
+  animation: none !important;
+}
+
+body.low-end-device .sdes-glass,
+body.low-end-device .dashboard-card,
+body.low-end-device .liquid-glass,
+body.low-end-device .sdes-topbar-chip,
+body.low-end-device .sdes-sidebar {
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+
+/* =========================================================
+   CROSS-PLATFORM DARK GLASS <select> OVERRIDE (fixes white GTK select boxes on Linux)
+   ========================================================= */
+body select,
+body[class*="theme-"] select {
+  color-scheme: dark;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: rgba(10, 16, 34, 0.92) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 8px center !important;
+  padding-right: 26px !important;
+  color: var(--custom-text-primary, #e2e8f0) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+body select option,
+body[class*="theme-"] select option {
+  background-color: #0b1224 !important;
+  color: #e2e8f0 !important;
+}

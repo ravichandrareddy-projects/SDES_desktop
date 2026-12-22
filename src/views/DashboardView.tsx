@@ -8,6 +8,7 @@ import {
   Cpu, BookOpen, Globe, RefreshCw, Terminal, PlayCircle, Lock, ShieldCheck,
 } from "lucide-react";
 import { Ring, HealthRing, MiniLineChart, PulseDot, useCountdownTimer, ArcGauge, ProductivityChart } from "../components/shared";
+import GlassSelect from "../components/shared/GlassSelect";
 import { motion } from "framer-motion";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
@@ -431,31 +432,56 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
           {/* CARD 1: FOCUS SCORE */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, flex: "1 1 auto", display: "flex", flexDirection: "column", justifyContent: "space-between" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
-                <div style={sectionHeader}>FOCUS SCORE</div>
-                <div style={{ display: "flex", justifyContent: "center", position: "relative", marginTop: 8 }}>
-                  <div style={{ position: "relative" }}>
-                    <ArcGauge
-                      pct={zeroState ? 0 : (s?.focusScore ?? 0)}
-                      size={142} stroke={12}
-                    >
-                      <div style={{ textAlign: "center", transform: "translateY(8px)" }}>
-                        <div style={{
-                          color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 32, fontWeight: 900,
-                          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", textShadow: "0 0 20px #06b6d4",
-                          lineHeight: 1
-                        }}>
-                          {s?.focusScore ?? 0}
-                        </div>
-                        <div style={{ color: "#06b6d4", fontSize: 12, letterSpacing: "0.05em", fontWeight: 700, marginTop: 3 }}>
-                          {s?.focusLabel ?? "Ready to Focus"}
-                        </div>
+              <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div style={sectionHeader}>FOCUS SCORE</div>
+                  <span style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    letterSpacing: "0.08em",
+                    color: "var(--custom-text-muted, var(--text-muted, #94a3b8))",
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  }}>
+                    / 100
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                  <ArcGauge
+                    pct={zeroState ? 0 : (s?.focusScore ?? 0)}
+                    size={168}
+                    stroke={13}
+                  >
+                    <div style={{ textAlign: "center", transform: "translateY(2px)" }}>
+                      <div style={{
+                        color: "var(--custom-heading-color, var(--text-white, #fff))",
+                        fontSize: 36,
+                        fontWeight: 900,
+                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                        textShadow: "0 0 20px rgba(6,182,212,0.55)",
+                        lineHeight: 1,
+                      }}>
+                        {s?.focusScore ?? 0}
                       </div>
-                    </ArcGauge>
+                    </div>
+                  </ArcGauge>
+                  <div style={{
+                    padding: "4px 12px",
+                    borderRadius: 999,
+                    background: "rgba(6,182,212,0.12)",
+                    border: "1px solid rgba(6,182,212,0.28)",
+                    color: "#22d3ee",
+                    fontSize: 11,
+                    letterSpacing: "0.06em",
+                    fontWeight: 700,
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    textAlign: "center",
+                    whiteSpace: "nowrap",
+                  }}>
+                    {s?.focusLabel ?? "Ready to Focus"}
                   </div>
                 </div>
-                <div style={{ marginTop: 8, padding: "0 8px" }}>
-                  <svg width="100%" height="20" viewBox="0 0 200 24" preserveAspectRatio="none">
+                <div style={{ padding: "0 8px" }}>
+                  <svg width="100%" height="18" viewBox="0 0 200 24" preserveAspectRatio="none">
                     <defs>
                       <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                         <stop offset="0%" stopColor="#22c55e" />
@@ -466,7 +492,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   </svg>
                 </div>
                 <p style={{
-                  color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11.5, textAlign: "center", marginTop: 6, letterSpacing: "0.02em",
+                  color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11.5, textAlign: "center", margin: 0, letterSpacing: "0.02em",
                 }}>
                   {zeroState ? "No sessions recorded yet" : (s?.focusMessage ?? "Keep going! You are doing awesome.")}
                 </p>
@@ -606,45 +632,71 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   <Calendar size={14} color="#06b6d4" />
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
-                  {(zeroState ? [] : s?.upcomingSchedule ?? [])
-                    .filter(item => item.status !== "completed")
-                    .slice(0, 2)
-                    .map((item, i) => {
-                    const isCurrent = item.status === "current" || item.status === "in_progress";
-                    const isNext = item.status === "next";
-                    return (
-                      <div key={i} style={{
-                        padding: "7px 10px", borderRadius: 8,
-                        background: isCurrent ? "rgba(6,182,212,0.08)" : isNext ? "rgba(139,92,246,0.06)" : "transparent",
-                        borderLeft: `2px solid ${isCurrent ? "#06b6d4" : isNext ? "#8b5cf6" : "transparent"}`,
-                      }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                          <div style={{ minWidth: 0 }}>
-                            {isCurrent && (
-                              <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2 }}>
-                                <PulseDot color="#22c55e" />
-                                <span style={{ color: "#22c55e", fontSize: 9.5, letterSpacing: "0.1em", fontWeight: 700 }}>Current</span>
+                  {(() => {
+                    const activeItems = (zeroState ? [] : s?.upcomingSchedule ?? [])
+                      .filter(item => item.status !== "completed")
+                      .slice(0, 2);
+                    if (activeItems.length > 0) {
+                      return activeItems.map((item, i) => {
+                        const isCurrent = item.status === "current" || item.status === "in_progress";
+                        const isNext = item.status === "next";
+                        const nextWhen = isNext && s?.nextTask?.dayOffset === 0 && s?.nextTask?.shortWhen
+                          ? `Next · ${s.nextTask.shortWhen}`
+                          : "Next";
+                        return (
+                          <div key={i} style={{
+                            padding: "7px 10px", borderRadius: 8,
+                            background: isCurrent ? "rgba(6,182,212,0.08)" : isNext ? "rgba(139,92,246,0.06)" : "transparent",
+                            borderLeft: `2px solid ${isCurrent ? "#06b6d4" : isNext ? "#8b5cf6" : "transparent"}`,
+                          }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                              <div style={{ minWidth: 0 }}>
+                                {isCurrent && (
+                                  <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2 }}>
+                                    <PulseDot color="#22c55e" />
+                                    <span style={{ color: "#22c55e", fontSize: 9.5, letterSpacing: "0.1em", fontWeight: 700 }}>Current</span>
+                                  </div>
+                                )}
+                                {isNext && <div style={{ color: "#a78bfa", fontSize: 9.5, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 2 }}>{nextWhen}</div>}
+                                <div style={{ color: "var(--custom-text-primary, #f1f5f9)", fontSize: 12.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.task}</div>
+                                <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginTop: 1 }}>{item.time}</div>
                               </div>
-                            )}
-                            {isNext && <div style={{ color: "#a78bfa", fontSize: 9.5, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 2 }}>Next</div>}
-                            <div style={{ color: "var(--custom-text-primary, #f1f5f9)", fontSize: 12.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.task}</div>
-                            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginTop: 1 }}>{item.time}</div>
-                          </div>
-                          {item.remaining && (
-                            <div style={{ textAlign: "right", flexShrink: 0 }}>
-                              <div style={{ color: "#22d3ee", fontSize: 11.5, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 700 }}>{item.remaining}</div>
-                              <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em" }}>remaining</div>
+                              {item.remaining && (
+                                <div style={{ textAlign: "right", flexShrink: 0 }}>
+                                  <div style={{ color: "#22d3ee", fontSize: 11.5, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 700 }}>{item.remaining}</div>
+                                  <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em" }}>remaining</div>
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </div>
+                        );
+                      });
+                    }
+                    if (s?.nextTask?.status === "next") {
+                      return (
+                        <div style={{
+                          padding: "7px 10px", borderRadius: 8,
+                          background: "rgba(139,92,246,0.06)",
+                          borderLeft: "2px solid #8b5cf6",
+                        }}>
+                          <div style={{ color: "#a78bfa", fontSize: 9.5, letterSpacing: "0.1em", fontWeight: 700, marginBottom: 2 }}>
+                            Next · {s.nextTask.smartLabel ?? s.nextTask.shortWhen ?? "Upcoming"}
+                          </div>
+                          <div style={{ color: "var(--custom-text-primary, #f1f5f9)", fontSize: 12.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {s.nextTask.title}
+                          </div>
+                          <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginTop: 1 }}>
+                            {s.nextTask.timeRange ?? s.nextTask.startTime ?? ""}
+                          </div>
                         </div>
+                      );
+                    }
+                    return (
+                      <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 11.5, textAlign: "center", padding: "10px 0" }}>
+                        No schedule yet — generate one in Schedule view
                       </div>
                     );
-                  })}
-                  {zeroState && (
-                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 11.5, textAlign: "center", padding: "10px 0" }}>
-                      No schedule yet — generate one in Schedule view
-                    </div>
-                  )}
+                  })()}
                 </div>
                 <button
                   className="sdes-btn-ghost"
@@ -756,20 +808,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={sectionHeader}>PRODUCTIVITY TREND</div>
-                <select
+                <GlassSelect
                   value={trendPeriod}
-                  onChange={e => setTrendPeriod(e.target.value)}
-                  style={{
-                    background: "rgba(8,12,24,0.25)", border: "1px solid rgba(6,182,212,0.22)",
-                    borderRadius: 6, padding: "2px 8px", color: "var(--custom-text-primary, #e2e8f0)", fontSize: 10,
-                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, cursor: "pointer",
-                    outline: "none",
-                  }}
-                >
-                  <option>7 Days</option>
-                  <option>30 Days</option>
-                  <option>90 Days</option>
-                </select>
+                  options={["7 Days", "30 Days", "90 Days"]}
+                  onChange={setTrendPeriod}
+                  ariaLabel="Productivity trend period"
+                  minWidth={94}
+                />
               </div>
               <div style={{ marginTop: 8 }}>
                 <ProductivityChart data={zeroState ? [0, 0, 0, 0, 0, 0, 0, 0] : trendScores} />
