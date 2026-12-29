@@ -1,7 +1,7 @@
 use crate::db::DbPool;
 use chrono::{Duration, Local, NaiveDate, NaiveTime, Timelike};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration as StdDuration, Instant};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
@@ -25,9 +25,8 @@ pub fn is_low_end_device() -> bool {
     })
 }
 
-const FOCUS_SCORE_BASE: i32 = 0;
-const WARNING_PENALTY: i32 = 2;
-const VIOLATION_PENALTY: i32 = 5;
+const PRODUCTIVITY_HISTORY_DAYS: usize = 90;
+const PRODUCTIVITY_WEEK_DAYS: usize = 7;
 const FRESH_CPU_MIN_WINDOW: StdDuration = StdDuration::from_millis(220);
 const FRESH_CPU_MAX_WINDOW: StdDuration = StdDuration::from_secs(45);
 const FRESH_CPU_SAMPLE_WAIT: StdDuration = StdDuration::from_millis(250);
@@ -737,72 +736,53 @@ fn count_violations_today(pool: &DbPool) -> Result<i64, String> {
     .map_err(|e| format!("count violations today: {e}"))
 }
 
-fn focus_score_for_date(conn: &rusqlite::Connection, date_stamp: &str) -> Result<i32, String> {
-    let delta_sum: i64 = conn
-        .query_row(
-            "SELECT COALESCE(SUM(COALESCE(score_delta, 0)), 0)
-             FROM focus_logs
-             WHERE date(created_at) = date(?1)",
-            [date_stamp],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("sum daily score deltas: {e}"))?;
+fn compute_productivity_trend(
+    pool: &DbPool,
+    today: NaiveDate,
+    focus_score: i32,
+) -> Result<(Vec<i32>, Vec<String>), String> {
+    let conn = pool.get().map_err(|e| e.to_string())?;
+    let first_day = today - Duration::days((PRODUCTIVITY_HISTORY_DAYS - 1) as i64);
+    let first_stamp = first_day.format("%Y-%m-%d").to_string();
+    let today_stamp = today.format("%Y-%m-%d").to_string();
 
-    if delta_sum != 0 {
-        return Ok((FOCUS_SCORE_BASE + delta_sum as i32).clamp(0, 100));
-    }
-
+    // focus_logs stores UTC timestamps. The score resets at local midnight.
     let mut stmt = conn
         .prepare(
-            "SELECT violation_kind
+            "SELECT date(created_at, 'localtime'), COALESCE(SUM(score_delta), 0)
              FROM focus_logs
-             WHERE event_type = 'VIOLATION' AND date(created_at) = date(?1)",
+             WHERE date(created_at, 'localtime') >= ?1 AND date(created_at, 'localtime') < ?2
+             GROUP BY date(created_at, 'localtime')",
         )
-        .map_err(|e| format!("prepare daily violations: {e}"))?;
+        .map_err(|e| format!("prepare productivity history: {e}"))?;
+    let daily_deltas = stmt
+        .query_map([&first_stamp, &today_stamp], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(|e| format!("query productivity history: {e}"))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()
+        .map_err(|e| format!("read productivity history: {e}"))?;
 
-    let kinds = stmt
-        .query_map([date_stamp], |row| row.get::<_, Option<String>>(0))
-        .map_err(|e| format!("query daily violations: {e}"))?;
-
-    let mut penalty = 0_i32;
-    for kind in kinds.flatten() {
-        let lower = kind.unwrap_or_default().to_ascii_lowercase();
-        penalty += if lower.contains("warning") {
-            WARNING_PENALTY
-        } else {
-            VIOLATION_PENALTY
-        };
-    }
-
-    Ok((FOCUS_SCORE_BASE - penalty).clamp(0, 100))
-}
-
-fn compute_productivity_trend(pool: &DbPool) -> Result<serde_json::Value, String> {
-    let conn = pool.get().map_err(|e| e.to_string())?;
-    let today = Local::now().date_naive();
-    let mut scores = Vec::new();
-    let mut labels = Vec::new();
-
-    for offset in (0..7).rev() {
-        let day = today - Duration::days(offset);
+    let mut scores = Vec::with_capacity(PRODUCTIVITY_HISTORY_DAYS);
+    let mut labels = Vec::with_capacity(PRODUCTIVITY_HISTORY_DAYS);
+    for offset in 0..PRODUCTIVITY_HISTORY_DAYS {
+        let day = first_day + Duration::days(offset as i64);
         let stamp = day.format("%Y-%m-%d").to_string();
-        let score = if offset == 0 {
-            crate::db::read_focus_score_from_conn(&conn).unwrap_or(0)
+        let score = if day == today {
+            focus_score
         } else {
-            focus_score_for_date(&conn, &stamp)?
+            daily_deltas.get(&stamp).copied().unwrap_or(0).clamp(0, 100) as i32
         };
         scores.push(score);
         labels.push(day.format("%d %b").to_string());
     }
 
-    Ok(serde_json::json!({
-        "scores": scores,
-        "labels": labels,
-    }))
+    Ok((scores, labels))
 }
 
 fn compute_productivity_stats(
     pool: &DbPool,
+    today: NaiveDate,
     focus_score: i32,
     today_mission: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -821,28 +801,24 @@ fn compute_productivity_stats(
         .filter(|m| m.get("done").and_then(|d| d.as_bool()).unwrap_or(false))
         .count();
 
-    let trend = compute_productivity_trend(pool)?;
-    let trend_scores = trend
-        .get("scores")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let avg_focus_score = if trend_scores.is_empty() {
-        focus_score
-    } else {
-        let sum: i32 = trend_scores
-            .iter()
-            .filter_map(|v| v.as_i64().map(|n| n as i32))
-            .sum();
-        sum / trend_scores.len().max(1) as i32
-    };
+    let (scores, labels) = compute_productivity_trend(pool, today, focus_score)?;
+    let week_start = scores.len() - PRODUCTIVITY_WEEK_DAYS;
+    let week_scores = &scores[week_start..];
+    let avg_focus_score = week_scores.iter().sum::<i32>() / PRODUCTIVITY_WEEK_DAYS as i32;
 
     Ok(serde_json::json!({
         "avgFocusScore": avg_focus_score,
         "totalFocusTime": format_focus_minutes(completed_minutes),
         "tasksCompleted": tasks_completed,
         "violationsToday": violations_today,
-        "trend": trend,
+        "trend": {
+            "scores": week_scores,
+            "labels": &labels[week_start..],
+        },
+        "trendHistory": {
+            "scores": scores,
+            "labels": labels,
+        },
     }))
 }
 
@@ -892,7 +868,7 @@ pub fn build_dashboard_summary(pool: &DbPool) -> Result<serde_json::Value, Strin
 
     let focus_score = compute_focus_score(pool)?;
     let (today_mission_status, today_mission) = compute_mission_status(&schedule);
-    let productivity_stats = compute_productivity_stats(pool, focus_score, &today_mission)?;
+    let productivity_stats = compute_productivity_stats(pool, today_date, focus_score, &today_mission)?;
 
     let conn = pool.get().map_err(|e| e.to_string())?;
     let (session_items, recommended_resources) = if let Some(row) = current {

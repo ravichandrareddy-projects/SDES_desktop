@@ -8,6 +8,8 @@ mod db;
 mod file_scanner;
 
 mod guardian;
+#[cfg(windows)]
+mod ego_overlay;
 
 mod guardian_watchdog;
 
@@ -87,6 +89,15 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
 
         .on_window_event(|window, event| {
+            if window.label() != "main" { return; }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(win) = window.app_handle().get_webview_window("ego-complete") {
+                    let _ = win.destroy();
+                }
+                if let Some(overlay) = window.app_handle().get_webview_window("ego-overlay") {
+                    let _ = overlay.destroy();
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let window_clone = window.clone();
@@ -148,6 +159,8 @@ pub fn run() {
             analytics::spawn_health_monitor(handle.clone(), health_pool, health_for_monitor);
 
             guardian::spawn_guardian_loop(handle.clone(), db_path.clone(), guardian_pool);
+            #[cfg(windows)]
+            ego_overlay::start(handle.clone());
 
             guardian_watchdog::initialize_guardian_watchdog(
 
@@ -170,6 +183,16 @@ pub fn run() {
         .manage(commands::AppState { db: pool, health })
 
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            ego_overlay::ego_notice,
+            #[cfg(windows)]
+            ego_overlay::ego_return,
+            #[cfg(windows)]
+            ego_overlay::demo_block_notepad,
+            #[cfg(windows)]
+            ego_overlay::demo_resize_notepad,
+            #[cfg(windows)]
+            ego_overlay::demo_stop,
 
             commands::check_init_status,
 

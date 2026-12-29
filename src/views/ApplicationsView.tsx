@@ -669,7 +669,7 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
       </div>
 
       {/* ── KPI Cards (Styled perfectly like goal screen) ── */}
-      <div data-tour="apps-kpi-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full mb-6">
+      <div data-tour="apps-kpi-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 w-full mb-4">
         {dynamicKpiCards.map((card) => (
           <div
             key={card.label}
@@ -711,10 +711,10 @@ export default function ApplicationsView({ onNavigate: _onNavigate }: Applicatio
         <div className="flex-1">
           {/* ──────────────── OVERVIEW TAB ──────────────── */}
           {activeTab === "Overview" && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-12 gap-4 items-start">
               {/* Usage Table Preview */}
               <div
-   className="col-span-12 lg:col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
+   className="col-span-8 flex flex-col dashboard-card" style={{ ...glassCardStyle, padding: 0, paddingBottom: 16 }}
             onMouseEnter={handleCardEnter}
             onMouseLeave={handleCardLeave}
           >

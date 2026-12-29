@@ -251,11 +251,12 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
 
   return (
     <div
+      className="sdes-onboarding"
       style={{
         width: "100%",
         height: "100%",
         display: "flex",
-        alignItems: "center",
+        alignItems: "safe center",
         justifyContent: "center",
         background: "#030712",
         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",

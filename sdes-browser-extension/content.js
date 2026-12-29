@@ -118,10 +118,29 @@
     }
   }
 
+  function hideYouTubeShortsShelves() {
+    const h = (window.location.hostname || "").toLowerCase();
+    if (!h.includes("youtube.com")) return;
+    const selectors = [
+      "ytd-reel-shelf-renderer",
+      "ytd-rich-shelf-renderer[is-shorts]",
+      "ytd-guide-entry-renderer a[title='Shorts']",
+      "ytd-mini-guide-entry-renderer[aria-label='Shorts']",
+    ];
+    for (const sel of selectors) {
+      document.querySelectorAll(sel).forEach((el) => {
+        const container = sel.includes("guide-entry") ? el.closest("ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer") || el : el;
+        container.style.display = "none";
+      });
+    }
+  }
+
   checkCurrentUrl();
+  hideYouTubeShortsShelves();
   window.addEventListener("popstate", checkCurrentUrl);
   window.addEventListener("hashchange", checkCurrentUrl);
   setInterval(checkCurrentUrl, 1500);
+  setInterval(hideYouTubeShortsShelves, 2000);
 
   if (isAiPlannerHost()) {
     setInterval(scanForSdesScheduleBlocks, 2000);

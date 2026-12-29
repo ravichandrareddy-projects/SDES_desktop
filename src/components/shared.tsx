@@ -93,11 +93,11 @@ export function MiniLineChart({ color = "#06b6d4", data }: { color?: string; dat
   return (
     <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
       <defs>
-        <linearGradient id={`chartGrad-${color.replace("#", "")}`} x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={`chartGrad-${color.replace("#", "")}`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={h}>
           <stop offset="0%" stopColor={color} stopOpacity="0.35" />
           <stop offset="100%" stopColor={color} stopOpacity="0.02" />
         </linearGradient>
-        <linearGradient id={`lineGrad-${color.replace("#", "")}`} x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id={`lineGrad-${color.replace("#", "")}`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={w} y2="0">
           <stop offset="0%" stopColor="#a855f7" />
           <stop offset="100%" stopColor={color} />
         </linearGradient>
@@ -172,15 +172,26 @@ export function ArcGauge({ pct, size = 160, stroke = 12, children }: { pct: numb
 /* ─────────────────────────────────────────
    PRODUCTIVITY CHART (With Axes & Gradient)
 ───────────────────────────────────────── */
-export function ProductivityChart({ data }: { data?: number[] }) {
-  const points = data || [50, 65, 52, 90, 60, 75, 52, 86];
+export function ProductivityChart({ data: points, labels }: { data: number[]; labels: string[] }) {
   const w = 500, h = 135;
+  const chartStyle = { maxHeight: 105, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" };
+  if (!points.length) {
+    return (
+      <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible" style={chartStyle}>
+        <text x={w / 2} y={h / 2} textAnchor="middle" fill="var(--text-muted, #64748b)" fontSize={14}>
+          No focus score history available
+        </text>
+      </svg>
+    );
+  }
+
   const padding = { top: 20, right: 20, bottom: 25, left: 40 };
   const chartW = w - padding.left - padding.right;
   const chartH = h - padding.top - padding.bottom;
   
   const minV = 0, maxV = 100;
-  const toX = (i: number) => padding.left + (i / (points.length - 1)) * chartW;
+  const lastIndex = points.length - 1;
+  const toX = (i: number) => padding.left + (i / Math.max(1, lastIndex)) * chartW;
   const toY = (v: number) => padding.top + chartH - ((v - minV) / (maxV - minV)) * chartH;
   
   let path = `M${toX(0).toFixed(1)},${toY(points[0]).toFixed(1)}`;
@@ -194,22 +205,20 @@ export function ProductivityChart({ data }: { data?: number[] }) {
 
   const yLabels = [100, 75, 50, 25, 0];
   
-  const dates: string[] = [];
-  const today = new Date();
-  for (let i = points.length - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    dates.push(`${d.getDate()} ${d.toLocaleString('default', { month: 'short' })}`);
-  }
+  const tickCount = Math.min(7, points.length);
+  const tickIndices = Array.from({ length: tickCount }, (_, i) =>
+    Math.round(i * lastIndex / Math.max(1, tickCount - 1)),
+  );
+  const dense = points.length > 7;
 
   return (
-    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible" style={{ fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} className="overflow-visible" style={chartStyle}>
       <defs>
-        <linearGradient id="prodChartArea" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="prodChartArea" gradientUnits="userSpaceOnUse" x1="0" y1={padding.top} x2="0" y2={padding.top + chartH}>
           <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.5" />
           <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0" />
         </linearGradient>
-        <linearGradient id="prodChartLine" x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id="prodChartLine" gradientUnits="userSpaceOnUse" x1={padding.left} y1="0" x2={w - padding.right} y2="0">
           <stop offset="0%" stopColor="#8b5cf6" />
           <stop offset="100%" stopColor="#06b6d4" />
         </linearGradient>
@@ -224,23 +233,24 @@ export function ProductivityChart({ data }: { data?: number[] }) {
       ))}
 
       {/* X-Axis */}
-      {points.map((_, i) => (
-        <text key={`x-${i}`} x={toX(i)} y={h - 5} fill="#94a3b8" fontSize={11} textAnchor="middle">{dates[i]}</text>
+      {tickIndices.map(i => (
+        <text key={`x-${i}`} x={toX(i)} y={h - 5} fill="#94a3b8" fontSize={11} textAnchor="middle">{labels[i]}</text>
       ))}
 
       {/* Area & Line */}
       <path d={area} fill="url(#prodChartArea)" />
-      <path d={path} fill="none" stroke="url(#prodChartLine)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={path} fill="none" stroke="url(#prodChartLine)" strokeWidth={dense ? 2 : 3} strokeLinecap="round" strokeLinejoin="round" />
       
       {/* Points */}
       {points.map((v, i) => {
-        const pct = i / (points.length - 1);
-        const color = pct > 0.5 ? "#06b6d4" : "#8b5cf6"; 
+        const color = i > lastIndex / 2 ? "#06b6d4" : "#8b5cf6";
         return (
-          <circle key={`p-${i}`} cx={toX(i)} cy={toY(v)} r={4}
-            fill={color} stroke="#fff" strokeWidth={1.5}
-            style={{ filter: `drop-shadow(0 0 6px ${color})` }}
-          />
+          <circle key={`p-${i}`} cx={toX(i)} cy={toY(v)} r={dense ? 2 : 4}
+            fill={color} stroke="#fff" strokeWidth={dense ? 0.5 : 1.5}
+            style={dense ? undefined : { filter: `drop-shadow(0 0 6px ${color})` }}
+          >
+            <title>{labels[i] ? `${labels[i]}: ${v}%` : `${v}%`}</title>
+          </circle>
         );
       })}
     </svg>

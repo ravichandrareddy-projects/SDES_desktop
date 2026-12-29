@@ -415,6 +415,9 @@ fn reject_weakening_during_focus(conn: &rusqlite::Connection, pool: &db::DbPool,
         _ => 2,
     };
     let weakens = match k.as_str() {
+        "desktop_block_action" => {
+            return Err("Change the app blocking action between focus blocks.".into());
+        }
         "distraction_block_level" => {
             let current = db::read_system_setting(pool, "distraction_block_level").ok().flatten().unwrap_or_else(|| "moderate".into());
             rank(&v) < rank(&current.to_ascii_lowercase())

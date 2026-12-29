@@ -19,7 +19,8 @@
         "width": 1280,
         "height": 800,
         "minWidth": 960,
-        "minHeight": 600,
+        "minHeight": 540,
+        "preventOverflow": true,
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
@@ -31,6 +32,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm"],
+    "licenseFile": "EULA-AND-PRIVACY.txt",
     "resources": {
       "../sdes-browser-extension": "sdes-browser-extension"
     },
@@ -40,7 +42,16 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      }
+    }
   },
   "plugins": {}
 }

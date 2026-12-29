@@ -10,8 +10,105 @@
   const reasonEl = document.getElementById("violation-reason");
   const backBtn = document.getElementById("back-btn");
 
-  if (targetEl) targetEl.textContent = blockedUrl;
-  if (reasonEl) reasonEl.textContent = reason;
+  let host = "This site";
+  try { host = new URL(blockedUrl).hostname.replace(/^www\./, "") || host; } catch {}
+  if (targetEl) targetEl.textContent = host;
+  document.querySelector("sdes-ego").setAttribute("target-name", host);
+  reasonEl.textContent = reason.startsWith("SDES desktop app is not")
+    ? reason : "This site isn't part of your current focus block.";
+  const ego = document.querySelector("sdes-ego");
+  const title = document.querySelector("h1");
+  const detail = document.getElementById("focus-task");
+  const label = document.getElementById("time-label");
+  const open = document.getElementById("open-site");
+  let deadline = 0;
+  let done = false;
+  let waiting = false;
+  let lastCheck = 0;
+  let exitTimer;
+  let url;
+  try {
+    const parsed = new URL(blockedUrl);
+    if (["http:", "https:"].includes(parsed.protocol)) url = parsed;
+  } catch {}
+  open.onclick = () => { if (url && done) location.replace(url.href); };
+
+  function clock(until, next) {
+    label.hidden = !until;
+    if (!until) return;
+    const timer = document.createElement("sdes-clock");
+    timer.setAttribute("until", String(until));
+    label.replaceChildren(timer, next ? "" : " left");
+  }
+  function showFocus(data) {
+    clearTimeout(exitTimer);
+    deadline = Number(data.focusUntilMs) || 0;
+    if (done) {
+      document.getElementById("mode").textContent = "SDES / FOCUS TIME";
+      title.textContent = host + " can wait.";
+      reasonEl.textContent = "Switch to a site for your current task.";
+      ego.removeAttribute("rest");
+      ego.classList.remove("leaving");
+      ego.hidden = false;
+      open.hidden = true;
+    }
+    done = false;
+    detail.textContent = data.task ? "Back to " + data.task : "Return to your focus task";
+    clock(deadline, false);
+  }
+  function finish(data) {
+    if (!done) {
+      done = true;
+      document.getElementById("mode").textContent = "SDES / FOCUS COMPLETE";
+      title.textContent = "Good job!";
+      reasonEl.textContent = "Your focus block is complete. You can use " + host + " again.";
+      ego.setAttribute("rest", "");
+      ego.classList.add("leaving");
+      exitTimer = setTimeout(() => { ego.hidden = true; }, 7500);
+      open.textContent = "Open " + host;
+      open.hidden = !url;
+    }
+    detail.textContent = data.nextMs ? "Next session in" : "No more sessions scheduled.";
+    clock(data.nextMs, true);
+    deadline = data.nextMs || 0;
+  }
+  async function sync() {
+    if (waiting) return;
+    waiting = true;
+    lastCheck = Date.now();
+    try {
+      const res = await fetch("http://127.0.0.1:4721/api/focus-clock", {
+        method: "POST", signal: AbortSignal.timeout(2300), cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.active) showFocus(data);
+      else if (done || (deadline && deadline <= Date.now())) finish(data);
+      else {
+        deadline = 0;
+        clock(0, false);
+        detail.textContent = "No active focus block.";
+      }
+    } catch {
+      if (deadline && Date.now() >= deadline) {
+        detail.textContent = "Check your next session in SDES.";
+        clock(0, false);
+      }
+    } finally { waiting = false; }
+  }
+  async function startClock() {
+    try {
+      const saved = await chrome.storage.local.get({focusUntilMs: 0});
+      if (saved.focusUntilMs) showFocus(saved);
+    } catch {}
+    await sync();
+    setInterval(() => {
+      if (document.hidden) return;
+      if (Date.now() - lastCheck >= (deadline && Date.now() >= deadline ? 1000 : 10000)) void sync();
+    }, 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) void sync(); });
+  }
+  void startClock();
 
   function fallbackNewTabUrl() {
     const ua = navigator.userAgent || "";

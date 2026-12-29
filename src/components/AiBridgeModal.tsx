@@ -26,6 +26,7 @@ import {
   QUICK_GOAL_TOPICS,
   buildSdesMasterPrompt,
   parseExternalAiSchedule,
+  youtubeChannelToUrl,
   type LlmProviderOption,
 } from "../lib/aiScheduleBridge";
 import {
@@ -43,18 +44,41 @@ interface AiBridgeModalProps {
   onClose: () => void;
   onImported: () => Promise<void> | void;
   initialGoal?: string;
+  initialYoutubeChannels?: string[];
+  initialBlockShorts?: boolean;
+  existingScheduleSummary?: string;
+  initialIsPermanent?: boolean;
+  initialRepeatDays?: number;
+  initialWeekdays?: string[];
+  initialJumbleDays?: boolean;
 }
+
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 export default function AiBridgeModal({
   open,
   onClose,
   onImported,
   initialGoal = "",
+  initialYoutubeChannels = [],
+  initialBlockShorts = true,
+  existingScheduleSummary = "",
+  initialIsPermanent = false,
+  initialRepeatDays = 7,
+  initialWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  initialJumbleDays = false,
 }: AiBridgeModalProps) {
   const [selectedLlm, setSelectedLlm] = useState<LlmProviderOption>(EXTERNAL_LLM_PROVIDERS[0]);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [hoursNote, setHoursNote] = useState("");
   const [customGoal, setCustomGoal] = useState(initialGoal);
+  const [ytChannels, setYtChannels] = useState<string[]>(initialYoutubeChannels);
+  const [ytInput, setYtInput] = useState("");
+  const [blockShorts, setBlockShorts] = useState(initialBlockShorts);
+  const [isPermanent, setIsPermanent] = useState(initialIsPermanent);
+  const [repeatDays, setRepeatDays] = useState(initialRepeatDays);
+  const [weekdays, setWeekdays] = useState<string[]>(initialWeekdays);
+  const [jumbleDays, setJumbleDays] = useState(initialJumbleDays);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -87,6 +111,13 @@ export default function AiBridgeModal({
 
   useEffect(() => {
     if (!open) return;
+    if (initialGoal) setCustomGoal(initialGoal);
+    if (initialYoutubeChannels.length > 0) setYtChannels(initialYoutubeChannels);
+    setBlockShorts(initialBlockShorts);
+    setIsPermanent(initialIsPermanent);
+    setRepeatDays(initialRepeatDays);
+    if (initialWeekdays.length > 0) setWeekdays(initialWeekdays);
+    setJumbleDays(initialJumbleDays);
     fetchInstalledApps()
       .then((rows) => {
         const list = rows
@@ -130,9 +161,29 @@ export default function AiBridgeModal({
         desktopApps,
         mobileApps: mobileAppStrings,
         desktopOnly,
+        youtubeChannels: ytChannels,
+        blockShorts,
+        existingScheduleSummary,
+        isPermanent,
+        repeatDays,
+        selectedWeekdays: weekdays,
+        jumbleDays,
       }),
-    [selectedLlm.name, selectedTopics, hoursNote, customGoal, desktopApps, mobileAppStrings, desktopOnly],
+    [selectedLlm.name, selectedTopics, hoursNote, customGoal, desktopApps, mobileAppStrings, desktopOnly, ytChannels, blockShorts, existingScheduleSummary, isPermanent, repeatDays, weekdays, jumbleDays],
   );
+
+  const addYtChannel = () => {
+    const val = ytInput.trim();
+    if (!val) return;
+    if (!ytChannels.includes(val)) setYtChannels((prev) => [...prev, val]);
+    setYtInput("");
+  };
+
+  const toggleWeekday = (day: string) => {
+    setWeekdays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
+    );
+  };
 
   const parsed = useMemo(() => {
     if (!pastedText.trim()) return { plans: [], error: undefined };
@@ -572,8 +623,137 @@ export default function AiBridgeModal({
                       fontSize: 12,
                       resize: "vertical",
                       outline: "none",
+                      boxSizing: "border-box",
                     }}
                   />
+                </div>
+
+                {/* Preferred YouTube Channel(s) + Block Shorts */}
+                <div style={{
+                  padding: "10px 12px", borderRadius: 12,
+                  background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.22)",
+                  display: "flex", flexDirection: "column", gap: 8,
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ color: "#fca5a5", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.04em" }}>
+                      PREFERRED YOUTUBE CHANNEL(S)
+                    </span>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, color: "#e2e8f0", cursor: "pointer" }}>
+                      <input type="checkbox" checked={blockShorts} onChange={(e) => setBlockShorts(e.target.checked)} style={{ accentColor: "#ef4444" }} />
+                      Block Shorts
+                    </label>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      value={ytInput}
+                      onChange={(e) => setYtInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addYtChannel(); } }}
+                      placeholder="e.g., Bro Code or youtube.com/@BroCodez"
+                      style={{
+                        flex: 1, minWidth: 0, padding: "7px 10px", borderRadius: 9,
+                        background: "rgba(2,6,23,0.55)", border: "1px solid rgba(255,255,255,0.12)",
+                        color: "#f8fafc", fontSize: 11.5, outline: "none",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={addYtChannel}
+                      style={{
+                        padding: "7px 12px", borderRadius: 9, cursor: "pointer",
+                        background: "rgba(239,68,68,0.2)", border: "1px solid rgba(239,68,68,0.45)",
+                        color: "#fecaca", fontSize: 11, fontWeight: 700,
+                      }}
+                    >
+                      Add
+                    </button>
+                  </div>
+                  {ytChannels.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                      {ytChannels.map((ch, idx) => (
+                        <span key={`${ch}-${idx}`} style={{
+                          display: "inline-flex", alignItems: "center", gap: 5,
+                          padding: "3px 8px", borderRadius: 999, fontSize: 10.5,
+                          background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.35)", color: "#fee2e2",
+                        }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const link = youtubeChannelToUrl(ch);
+                              if (inTauriShell()) void openUrl(link);
+                              else window.open(link, "_blank", "noopener,noreferrer");
+                            }}
+                            style={{ background: "none", border: "none", color: "#fca5a5", cursor: "pointer", padding: 0, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 600 }}
+                            title="Open YouTube channel link"
+                          >
+                            {ch} <ExternalLink size={10} />
+                          </button>
+                          <button type="button" onClick={() => setYtChannels((p) => p.filter((_, i) => i !== idx))} style={{ background: "none", border: "none", color: "#fca5a5", cursor: "pointer", padding: 0 }}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Permanent / Multi-Day / Weekdays / Jumble */}
+                <div style={{
+                  padding: "10px 12px", borderRadius: 12,
+                  background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.22)",
+                  display: "flex", flexDirection: "column", gap: 8,
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "#ddd6fe", cursor: "pointer" }}>
+                      <input type="checkbox" checked={isPermanent} onChange={(e) => setIsPermanent(e.target.checked)} style={{ accentColor: "#8b5cf6" }} />
+                      Permanent / Multi-day Schedule
+                    </label>
+                    {isPermanent && (
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, color: "#e2e8f0", cursor: "pointer" }}>
+                        <input type="checkbox" checked={jumbleDays} onChange={(e) => setJumbleDays(e.target.checked)} style={{ accentColor: "#22d3ee" }} />
+                        Jumble across days
+                      </label>
+                    )}
+                  </div>
+                  {isPermanent && (
+                    <>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ color: "#94a3b8", fontSize: 10.5 }}>Days:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={repeatDays}
+                          onChange={(e) => setRepeatDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))}
+                          style={{
+                            width: 58, padding: "4px 6px", borderRadius: 7,
+                            background: "rgba(2,6,23,0.6)", border: "1px solid rgba(255,255,255,0.14)",
+                            color: "#fff", fontSize: 11, textAlign: "center",
+                          }}
+                        />
+                        {[7, 14, 30, 90].map((d) => (
+                          <button key={d} type="button" onClick={() => setRepeatDays(d)} style={{
+                            padding: "3px 7px", borderRadius: 6, fontSize: 10, cursor: "pointer",
+                            border: `1px solid ${repeatDays === d ? "#8b5cf6" : "rgba(255,255,255,0.12)"}`,
+                            background: repeatDays === d ? "rgba(139,92,246,0.28)" : "rgba(255,255,255,0.04)",
+                            color: repeatDays === d ? "#fff" : "#cbd5e1",
+                          }}>{d}d</button>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                        {WEEKDAY_LABELS.map((day) => {
+                          const on = weekdays.includes(day);
+                          return (
+                            <button key={day} type="button" onClick={() => toggleWeekday(day)} style={{
+                              padding: "4px 8px", borderRadius: 7, fontSize: 10, fontWeight: 700, cursor: "pointer",
+                              border: `1px solid ${on ? "rgba(6,182,212,0.65)" : "rgba(255,255,255,0.12)"}`,
+                              background: on ? "rgba(6,182,212,0.22)" : "rgba(255,255,255,0.03)",
+                              color: on ? "#22d3ee" : "#94a3b8",
+                            }}>{day}</button>
+                          );
+                        })}
+                        <button type="button" onClick={() => setWeekdays(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])} style={{ padding: "4px 7px", borderRadius: 7, fontSize: 9.5, cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", color: "#cbd5e1" }}>Mon-Sat</button>
+                        <button type="button" onClick={() => setWeekdays(["Mon", "Wed", "Fri", "Sat"])} style={{ padding: "4px 7px", borderRadius: 7, fontSize: 9.5, cursor: "pointer", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", color: "#cbd5e1" }}>M/W/F/S</button>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div style={{ display: "flex", gap: 8 }}>

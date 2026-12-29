@@ -31,6 +31,9 @@ export interface ViolatingApp {
 }
 
 export interface WarningOverlayState {
+  focusUntilMs?: number;
+  focusTask?: string;
+  warnOnly?: boolean;
   active: boolean;
   violatingApps: ViolatingApp[];
   processName: string;
@@ -298,7 +301,7 @@ export function useAppTelemetry(): AppTelemetryState {
       }));
     }));
 
-    unlisteners.push(listen<{ message?: string; violating_apps?: any[]; grace_seconds?: number }>(
+    unlisteners.push(listen<{ message?: string; violating_apps?: any[]; grace_seconds?: number; focus_until_ms?: number; focus_task?: string; warn_only?: boolean }>(
       "warning-animation",
       (event) => {
         if (!mounted.current) return;
@@ -328,6 +331,9 @@ export function useAppTelemetry(): AppTelemetryState {
         setWarningOverlay({
           active: true,
           violatingApps: apps,
+          focusUntilMs: p.focus_until_ms,
+          focusTask: p.focus_task,
+          warnOnly: p.warn_only,
           processName: apps.length > 0 ? apps[0].name : "Unknown Process",
           graceSeconds: secs,
           timeRemaining: maxTimeRemaining,
@@ -408,6 +414,7 @@ export function useAppTelemetry(): AppTelemetryState {
 
     unlisteners.push(listen("focus-session-stopped", () => {
       if (mounted.current) {
+        clearOverlay();
         setFocusSessionActive(false);
         void refresh();
       }

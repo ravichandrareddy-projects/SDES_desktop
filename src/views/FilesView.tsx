@@ -287,7 +287,7 @@ export default function FilesView() {
       ) : (
         <div className="flex w-full flex-col gap-5">
           {/* Top Summary Stat Cards */}
-          <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             {[
               { icon: Files, label: "Files Indexed", value: (activeReport.totalFiles ?? 0).toLocaleString(), color: "#06b6d4", sub: (activeReport.roots || []).join(", ") || "All Fixed Drives" },
               { icon: Database, label: "Total Size", value: fmtBytes(totalBytes), color: "#8b5cf6", sub: "Occupied Disk" },
@@ -309,7 +309,7 @@ export default function FilesView() {
 
           {/* ──────────────── TAB: OVERVIEW & STORAGE ──────────────── */}
           {(activeTab === "overview" || activeTab === "breakdown") && (
-            <div className="grid w-full grid-cols-1 items-start gap-5 lg:grid-cols-2">
+            <div className="grid w-full grid-cols-1 items-start gap-4 md:grid-cols-2">
               {/* Left Column: STORAGE BY TYPE */}
               <div className="dashboard-card flex w-full flex-col gap-4 p-5">
                 <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-3">

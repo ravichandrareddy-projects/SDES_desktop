@@ -705,3 +705,142 @@ body.theme-light .sonner-toast {
   border-color: rgba(56, 189, 248, 0.28) !important;
   color: #f8fafc !important;
 }
+
+/* ╔══════════════════════════════════════════════════════════════╗
+   ║  6–11. ADDITIONAL VIVID THEMES (instant backdrop + accents)  ║
+   ╚══════════════════════════════════════════════════════════════╝ */
+
+body.theme-crimsonNight,
+body.theme-midnightGold,
+body.theme-cyberpunkNeon,
+body.theme-synthwaveSunset,
+body.theme-royalEmerald,
+body.theme-arcticSlate {
+  color: var(--custom-text-primary, #f8fafc) !important;
+  background-attachment: fixed !important;
+}
+
+body.theme-crimsonNight .sdes-bg-layer,
+body.theme-midnightGold .sdes-bg-layer,
+body.theme-cyberpunkNeon .sdes-bg-layer,
+body.theme-synthwaveSunset .sdes-bg-layer,
+body.theme-royalEmerald .sdes-bg-layer,
+body.theme-arcticSlate .sdes-bg-layer {
+  opacity: 0 !important;
+}
+
+body.theme-crimsonNight .sdes-root,
+body.theme-midnightGold .sdes-root,
+body.theme-cyberpunkNeon .sdes-root,
+body.theme-synthwaveSunset .sdes-root,
+body.theme-royalEmerald .sdes-root,
+body.theme-arcticSlate .sdes-root {
+  background: transparent !important;
+}
+
+body.theme-crimsonNight {
+  background:
+    radial-gradient(circle at 18% 18%, rgba(244, 63, 94, 0.22), transparent 40%),
+    radial-gradient(circle at 82% 76%, rgba(159, 18, 57, 0.28), transparent 44%),
+    linear-gradient(160deg, #160407 0%, #24070e 50%, #0d0305 100%) !important;
+}
+body.theme-crimsonNight :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 34, 7, 13), max(0.45, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(251, 113, 133, 0.28) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(140%) !important;
+}
+body.theme-crimsonNight :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(251, 113, 133, 0.52) !important;
+}
+
+body.theme-midnightGold {
+  background:
+    radial-gradient(circle at 20% 22%, rgba(251, 191, 36, 0.18), transparent 38%),
+    radial-gradient(circle at 80% 78%, rgba(217, 119, 6, 0.18), transparent 44%),
+    linear-gradient(160deg, #070a14 0%, #171206 55%, #06080f 100%) !important;
+}
+body.theme-midnightGold :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 27, 21, 8), max(0.46, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(251, 191, 36, 0.28) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(140%) !important;
+}
+body.theme-midnightGold :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(251, 191, 36, 0.55) !important;
+}
+
+body.theme-cyberpunkNeon {
+  background:
+    radial-gradient(circle at 18% 20%, rgba(236, 72, 153, 0.26), transparent 38%),
+    radial-gradient(circle at 85% 24%, rgba(34, 211, 238, 0.22), transparent 38%),
+    radial-gradient(circle at 52% 85%, rgba(168, 85, 247, 0.22), transparent 42%),
+    linear-gradient(160deg, #0c021f 0%, #1d0431 52%, #070112 100%) !important;
+}
+body.theme-cyberpunkNeon :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 27, 6, 41), max(0.48, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(244, 114, 182, 0.30) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(165%) !important;
+}
+body.theme-cyberpunkNeon :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(34, 211, 238, 0.55) !important;
+}
+
+body.theme-synthwaveSunset {
+  background:
+    radial-gradient(circle at 50% 82%, rgba(251, 146, 60, 0.28), transparent 44%),
+    radial-gradient(circle at 22% 22%, rgba(139, 92, 246, 0.28), transparent 40%),
+    radial-gradient(circle at 82% 26%, rgba(236, 72, 153, 0.22), transparent 42%),
+    linear-gradient(170deg, #16092b 0%, #2b1144 52%, #3d1629 100%) !important;
+}
+body.theme-synthwaveSunset :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 35, 16, 45), max(0.46, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(253, 186, 116, 0.28) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(150%) !important;
+}
+body.theme-synthwaveSunset :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(251, 146, 60, 0.56) !important;
+}
+
+body.theme-royalEmerald {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(16, 185, 129, 0.20), transparent 40%),
+    radial-gradient(circle at 80% 76%, rgba(52, 211, 153, 0.14), transparent 44%),
+    linear-gradient(160deg, #020806 0%, #041911 55%, #010504 100%) !important;
+}
+body.theme-royalEmerald :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 4, 22, 16), max(0.50, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(52, 211, 153, 0.28) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(145%) !important;
+}
+body.theme-royalEmerald :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(52, 211, 153, 0.56) !important;
+}
+
+body.theme-arcticSlate {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(96, 165, 250, 0.20), transparent 42%),
+    radial-gradient(circle at 80% 78%, rgba(148, 163, 184, 0.16), transparent 44%),
+    linear-gradient(160deg, #0b1120 0%, #152238 55%, #090e1a 100%) !important;
+}
+body.theme-arcticSlate :is(.sdes-glass, .dashboard-card, .liquid-glass) {
+  background: rgba(var(--glass-tint-rgb, 17, 28, 47), max(0.52, var(--glass-opacity, 0.42))) !important;
+  border: 1px solid rgba(147, 197, 253, 0.28) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(150%) !important;
+}
+body.theme-arcticSlate :is(.sdes-glass, .dashboard-card, .liquid-glass):hover {
+  border-color: rgba(147, 197, 253, 0.54) !important;
+}
+
+:is(body.theme-crimsonNight, body.theme-midnightGold, body.theme-cyberpunkNeon, body.theme-synthwaveSunset, body.theme-royalEmerald, body.theme-arcticSlate) .sdes-sidebar {
+  background: rgba(var(--glass-tint-rgb, 12, 16, 28), max(0.56, calc(var(--glass-opacity, 0.42) + 0.14))) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) saturate(140%) !important;
+}
+:is(body.theme-crimsonNight, body.theme-midnightGold, body.theme-cyberpunkNeon, body.theme-synthwaveSunset, body.theme-royalEmerald, body.theme-arcticSlate) .sdes-statusbar {
+  background: rgba(var(--glass-tint-rgb, 8, 10, 18), min(0.92, calc(var(--glass-opacity, 0.42) + 0.34))) !important;
+  backdrop-filter: blur(var(--glass-blur, 16px)) !important;
+}
+:is(body.theme-crimsonNight, body.theme-midnightGold, body.theme-cyberpunkNeon, body.theme-synthwaveSunset, body.theme-royalEmerald, body.theme-arcticSlate) .nav-item.active,
+:is(body.theme-crimsonNight, body.theme-midnightGold, body.theme-cyberpunkNeon, body.theme-synthwaveSunset, body.theme-royalEmerald, body.theme-arcticSlate) .sdes-tab.active {
+  background: rgba(var(--tab-active-color-rgb, 56, 189, 248), 0.18) !important;
+  color: var(--tab-active-color, #38bdf8) !important;
+  border-color: rgba(var(--tab-active-color-rgb, 56, 189, 248), 0.42) !important;
+}

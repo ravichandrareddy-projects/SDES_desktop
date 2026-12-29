@@ -465,6 +465,28 @@ pub fn maybe_auto_launch_schedule_resources(
     report.launched
 }
 
+/// Find the next actual task across dates, skipping breaks just like the scheduler.
+pub(crate) fn next_focus_ms(conn: &Connection) -> Option<i64> {
+    use chrono::{NaiveDate, TimeZone};
+    let now = Local::now();
+    let mut stmt = conn.prepare(
+        "SELECT date_stamp, start_time, end_time, task_name, status FROM schedules
+         WHERE date_stamp >= ?1 ORDER BY date_stamp, start_time"
+    ).ok()?;
+    let mut rows = stmt.query([now.format("%Y-%m-%d").to_string()]).ok()?;
+    while let Some(row) = rows.next().ok()? {
+        let (day, start, end, name, status): (String, String, String, String, String) =
+            (row.get(0).ok()?, row.get(1).ok()?, row.get(2).ok()?, row.get(3).ok()?, row.get(4).ok()?);
+        if is_break_block(&name, &status) || parse_hhmm(&end) <= parse_hhmm(&start) { continue; }
+        let Ok(day) = NaiveDate::parse_from_str(&day, "%Y-%m-%d") else { continue; };
+        let Ok(start) = NaiveTime::parse_from_str(&start, "%H:%M") else { continue; };
+        if let Some(date) = Local.from_local_datetime(&day.and_time(start)).single() {
+            if date > now { return Some(date.timestamp_millis()); }
+        }
+    }
+    None
+}
+
 /// Every guardian tick: auto start/stop focus sessions based on the live schedule.
 fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
@@ -502,6 +524,8 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
         }
         Some(schedule_id) if session.schedule_id != Some(schedule_id) => {
             let updated = start_session(&conn, Some(schedule_id))?;
+            #[cfg(windows)]
+            crate::ego_overlay::completed(app, &conn, &session, updated.task_name.as_deref());
             drop(conn);
             let title_name = updated
                 .task_name
@@ -535,6 +559,8 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
                 .unwrap_or_else(|| "Focus Block".to_string());
             let new_score = award_block_completion_if_clean(&conn, &session)?;
             stop_session(&conn)?;
+            #[cfg(windows)]
+            crate::ego_overlay::completed(app, &conn, &session, None);
             LAST_AUTO_LAUNCHED_SCHEDULE_ID.store(0, Ordering::SeqCst);
             clear_pending_grace();
             let _ = app.emit(
@@ -625,11 +651,11 @@ pub fn read_session_public(conn: &Connection) -> Result<FocusSessionState, Strin
 }
 
 #[cfg(windows)]
-fn get_visible_window_pids() -> HashSet<u32> {
+fn get_visible_windows() -> HashMap<isize, (u32, u32)> {
     {
         // Existing Windows implementation (unchanged from previous)
         struct WindowCollector {
-            pids: HashSet<u32>,
+            windows: HashMap<isize, (u32, u32)>,
         }
 
         unsafe fn get_class_name(hwnd: HWND) -> String {
@@ -696,18 +722,19 @@ fn get_visible_window_pids() -> HashSet<u32> {
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hwnd, Some(&mut pid));
                 if pid != 0 {
+                    let owner = pid;
                     let class_name = get_class_name(hwnd);
                     if class_name == "ApplicationFrameWindow" {
                         pid = get_uwp_real_pid(hwnd, pid);
                     }
-                    collector.pids.insert(pid);
+                    collector.windows.insert(hwnd.0 as isize, (owner, pid));
                 }
                 BOOL(1)
             }
         }
 
         let mut collector = WindowCollector {
-            pids: HashSet::new(),
+            windows: HashMap::new(),
         };
         unsafe {
             let _ = EnumWindows(
@@ -715,7 +742,7 @@ fn get_visible_window_pids() -> HashSet<u32> {
                 LPARAM(&mut collector as *mut _ as isize),
             );
         }
-        collector.pids
+        collector.windows
     }
 
 }
@@ -792,6 +819,8 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     let session = read_session(&conn)?;
 
     if !session.is_active {
+        #[cfg(windows)]
+        crate::ego_overlay::publish(HashMap::new());
         let was_empty = {
             if let Ok(map) = pending_grace_map().lock() {
                 map.is_empty()
@@ -809,6 +838,8 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     // LIVE settings — flipped OFF in Settings takes effect on this very tick
     let settings = EnforcementSettings::load(pool);
     if settings.block_level == BlockLevel::Off {
+        #[cfg(windows)]
+        crate::ego_overlay::publish(HashMap::new());
         let had_pending = !pending_grace_map().lock().map(|m| m.is_empty()).unwrap_or(true);
         clear_pending_grace();
         if had_pending {
@@ -826,7 +857,15 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
     let db_permitted = build_database_permitted_set(&conn, schedule_id)?;
     let own_pid = sysinfo::get_current_pid().map_err(|e| e.to_string())?.as_u32();
     #[cfg(windows)]
-    let visible_pids = get_visible_window_pids();
+    let windows = get_visible_windows();
+    #[cfg(windows)]
+    let visible_pids: HashSet<u32> = windows.values().map(|(_,pid)| *pid).collect();
+    let until = crate::web_enforcer::block_end_epoch_ms(&conn, schedule_id);
+    #[cfg(windows)]
+    let overlay = settings.block_level != BlockLevel::Light &&
+        db::read_system_setting(pool, "desktop_block_action")?.as_deref() == Some("overlay");
+    #[cfg(windows)]
+    let mut covered = HashMap::new();
     #[cfg(not(windows))]
     let known_apps = known_app_keys(&conn);
 
@@ -865,6 +904,24 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
         let explicitly_permitted = db_permitted.contains(&key);
         if process_policy::is_os_protected_with_path(&key, process.exe()) || explicitly_permitted {
             remove_pending_grace(pid_u32);
+            continue;
+        }
+
+        // Overlay mode never enters the process-closing or grace-period paths.
+        #[cfg(windows)]
+        if overlay {
+            if visible_pids.contains(&pid_u32) && !process_policy::is_tamper_tool(&key)
+                && !(is_browser(&process_name) && check_browser_extension()) {
+                let (name, icon) = get_app_display_info(&conn, &process_name);
+                for (&hwnd, &(owner, pid)) in &windows {
+                    if pid == pid_u32 {
+                        covered.insert(hwnd, (owner, crate::ego_overlay::Notice {
+                            name: name.clone(), icon: icon.clone(), task: session.task_name.clone(),
+                            until, schedule: schedule_id, demo: None,
+                        }));
+                    }
+                }
+            }
             continue;
         }
 
@@ -919,6 +976,15 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
         )?;
     }
 
+    #[cfg(windows)]
+    {
+        crate::ego_overlay::publish(covered);
+        if overlay {
+            clear_pending_grace();
+            if !was_empty { let _ = app.emit("warning-clear", json!({})); }
+            return Ok(());
+        }
+    }
     prune_stale_grace(&seen_pids);
 
     let is_empty = {
@@ -987,6 +1053,9 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
             };
             let payload = json!({
                 "violating_apps": violating_apps,
+                "focus_until_ms": until,
+                "focus_task": session.task_name,
+                "warn_only": settings.block_level == BlockLevel::Light,
                 "grace_seconds": grace_secs,
                 "message": message,
             });
@@ -1033,6 +1102,8 @@ fn handle_violating_process(
             if !process.kill() {
                 return Ok(());
             }
+            #[cfg(windows)]
+            crate::ego_overlay::remember(schedule_id, get_app_display_info(conn, process_name).0);
             remove_pending_grace(pid_u32);
             // Multi-process apps (e.g. Electron/browsers) share one log + notification per 60s window,
             // while still terminating every expired PID cleanly.

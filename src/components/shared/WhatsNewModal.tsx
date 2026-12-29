@@ -4,9 +4,10 @@ import { Sparkles, Check, Monitor, Zap, Shield, ChevronRight, X } from "lucide-r
 interface WhatsNewModalProps {
   currentVersion?: string;
   onClose?: () => void;
+  suppress?: boolean;
 }
 
-export default function WhatsNewModal({ currentVersion = "3.0.0", onClose }: WhatsNewModalProps) {
+export default function WhatsNewModal({ currentVersion = "3.0.0", onClose, suppress = false }: WhatsNewModalProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
@@ -22,7 +23,7 @@ export default function WhatsNewModal({ currentVersion = "3.0.0", onClose }: Wha
     onClose?.();
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || suppress) return null;
 
   return (
     <div

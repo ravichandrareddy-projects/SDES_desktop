@@ -161,6 +161,8 @@ function HeatmapGrid({
   return (
     <svg
       width="100%"
+      height={h}
+      preserveAspectRatio="none"
       viewBox={`0 0 ${w} ${h}`}
       onMouseLeave={() => onHoverCell(null)}
     >
@@ -799,7 +801,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
               </div>
             </div>
             {(data?.focusTrend ?? []).some(d => d.hours > 0) ? (
-              <ResponsiveContainer width="100%" height={190}>
+              <ResponsiveContainer className="sdes-report-trend" width="100%" height={190}>
                 <BarChart data={data?.focusTrend ?? []} barCategoryGap="20%">
                   <defs>
                     <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
@@ -818,7 +820,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center" style={{ height: 190 }}>
+              <div className="flex items-center justify-center" style={{ height: "var(--trend-height, 190px)" }}>
                 <p style={{ color: "var(--text-muted, #475569)", fontSize: 12 }}>No focus time data available</p>
               </div>
             )}
@@ -950,7 +952,7 @@ export default function ReportsView({ onNavigate }: ReportsViewProps) {
               </span>
             </div>
             <div className="flex gap-1.5 items-start">
-              <div className="flex flex-col gap-[3px] pr-1" style={{ paddingTop: 18 }}>
+              <div className="flex flex-col gap-[3px] pr-1" style={{ paddingTop: 14 }}>
                 {["Mon", "", "Wed", "", "Fri", "", "Sun"].map((d, i) => (
                   <span key={i} style={{ color: "var(--text-muted, #94a3b8)", fontSize: 9, fontWeight: 500, height: 13, display: "flex", alignItems: "center" }}>{d}</span>
                 ))}

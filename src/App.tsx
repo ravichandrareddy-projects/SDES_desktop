@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { EgoWarning } from "./components/Ego";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Toaster } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -16,10 +17,9 @@ import {
   Zap,
   ChevronRight,
   Coffee,
-  AlertTriangle,
   Minus,
+  Plus,
   Square,
-  XIcon,
   Menu,
   BookOpen,
   FolderSearch,
@@ -27,8 +27,6 @@ import {
   Headphones,
   Play,
   Pause,
-  Maximize2,
-  Minimize2,
   HelpCircle,
 } from "lucide-react";
 import FocusMusicView from "./views/FocusMusicView";
@@ -53,6 +51,7 @@ import RulesView from "./views/RulesView";
 import MobilePairingModal from "./views/MobilePairingModal";
 import UpdateModal from "./components/shared/UpdateModal";
 import WhatsNewModal from "./components/shared/WhatsNewModal";
+import TesterAccessGate, { isTesterAccessGranted } from "./components/shared/TesterAccessGate";
 import StartupSplash from "./components/StartupSplash";
 import { TutorialProvider, useTutorial } from "./context/TutorialContext";
 import TutorialOverlay from "./components/TutorialOverlay";
@@ -60,7 +59,7 @@ import TutorialHubModal from "./components/TutorialHubModal";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { checkInitStatus } from "./lib/tauriApi";
 import { verifyPassword } from "./lib/tauriApi";
-import { inTauriShell, getSystemSettings, getExtensionStatus, toAppIconSrc, type ExtensionStatus } from "./lib/tauriApi";
+import { inTauriShell, getSystemSettings, getExtensionStatus, type ExtensionStatus } from "./lib/tauriApi";
 import "./App.css";
 import "./themes/themes.css";
 
@@ -230,6 +229,82 @@ function AppShell() {
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const music = useFocusMusic();
   const tutorial = useTutorial();
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
+  const [autoScale, setAutoScale] = useState(1);
+  const [uiScales, setUiScales] = useState<Record<string, "auto" | number>>(() => {
+    try {
+      const saved = localStorage.getItem("sdes_ui_scales");
+      if (!saved) return {};
+      const parsed = JSON.parse(saved);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("sdes_ui_scales", JSON.stringify(uiScales));
+    } catch {}
+  }, [uiScales]);
+
+  const currentPageScale = uiScales[activeNav] ?? "auto";
+  const effectiveScale = currentPageScale === "auto" ? autoScale : currentPageScale;
+
+  useLayoutEffect(() => {
+    const viewport = page?.parentElement;
+    if (!page || !viewport || currentPageScale !== "auto") return;
+    const dashboard = activeNav === "Dashboard";
+    let lastSize = "";
+    const updateScale = () => {
+      if (!viewport.clientHeight || !viewport.clientWidth) return;
+      const css = getComputedStyle(viewport);
+      const width = viewport.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      const height = viewport.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+      const size = () => [width, height, page.offsetWidth, page.offsetHeight].join("/");
+      if (size() === lastSize) return;
+
+      // Measure the actual cards at a usable width. offsetHeight excludes CSS zoom
+      // and motion transforms, so data changes and sidebar resizes can refit safely.
+      const widthScale = Math.min(dashboard ? 1.18 : 1, width / (dashboard ? 1080 : 1040));
+      page.style.zoom = String(widthScale);
+      const fit = Math.min(widthScale, (height - 2) / Math.max(1, page.offsetHeight));
+      // Long tables/settings must stay readable even when their contents grow.
+      const longView = !dashboard && fit < 0.72;
+      const target = longView ? Math.min(0.9, widthScale) : fit;
+      let scale = Math.floor(Math.max(0.65, target) * 100) / 100;
+      page.style.zoom = String(scale);
+      // A fluid chart can get taller when zoom gives it more layout width.
+      // Recheck after reflow, including fractional-pixel rounding in WebView2.
+      if (!longView && page.offsetHeight * scale > height) {
+        scale = Math.max(0.65, Math.floor((height - 2) * 100 / page.offsetHeight) / 100);
+        page.style.zoom = String(scale);
+      }
+      lastSize = size();
+      setAutoScale(scale);
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(viewport);
+    ro.observe(page);
+    return () => ro.disconnect();
+  }, [page, activeNav, currentPageScale]);
+
+  const adjustUiScale = (delta: number) => {
+    setUiScales((prev) => {
+      const cur = prev[activeNav] ?? "auto";
+      const base = cur === "auto" ? effectiveScale : cur;
+      const next = Math.min(1.25, Math.max(0.7, Math.round((base + delta) * 20) / 20));
+      return { ...prev, [activeNav]: next };
+    });
+  };
+  const resetCurrentPageScale = () => {
+    setUiScales((prev) => {
+      const next = { ...prev };
+      delete next[activeNav];
+      return next;
+    });
+  };
 
   useEffect(() => {
     tutorial.attachNavigator(setActiveNav);
@@ -237,7 +312,12 @@ function AppShell() {
   }, [tutorial.attachNavigator]);
 
   useEffect(() => {
-    tutorial.maybeStartWelcomeOnFirstLaunch();
+    // Sequence first-launch tour after What's New modal if it hasn't been seen yet,
+    // so WhatsNewModal's backdrop blur never obscures the tour spotlight.
+    const lastSeen = localStorage.getItem("sdes_last_seen_version");
+    if (lastSeen === "3.0.0") {
+      tutorial.maybeStartWelcomeOnFirstLaunch();
+    }
     // Only evaluate first-launch tour once on mounting AppShell (after onboarding).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -456,131 +536,8 @@ function AppShell() {
         opacity: 1,
       }} />
 
-      {/* Violation Warning — Premium Floating Notification (bottom-right, non-blocking) */}
-      {warningOverlay.active && !warningDismissed && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 24,
-            right: 24,
-            width: 420,
-            zIndex: 9999,
-            background: "rgba(8, 6, 20, 0.82)",
-            backdropFilter: "blur(28px)",
-            WebkitBackdropFilter: "blur(28px)",
-            border: "1.5px solid rgba(239,68,68,0.55)",
-            borderRadius: 18,
-            boxShadow: "0 8px 48px rgba(239,68,68,0.25), 0 2px 0 rgba(255,255,255,0.04) inset",
-            overflow: "hidden",
-            animation: "sdes-slide-in-br 0.35s cubic-bezier(0.34,1.56,0.64,1) both",
-          }}
-        >
-          {/* Subtle red grid overlay */}
-          <div style={{
-            position: "absolute", inset: 0, pointerEvents: "none",
-            backgroundImage: "linear-gradient(to bottom,rgba(239,68,68,0.04) 1px,transparent 1px),linear-gradient(to right,rgba(239,68,68,0.04) 1px,transparent 1px)",
-            backgroundSize: "18px 18px",
-          }} />
-
-          <div style={{ position: "relative", zIndex: 1, padding: "18px 20px 14px" }}>
-            {/* Header row */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
-                background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.35)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <AlertTriangle size={20} color="#ef4444" style={{ filter: "drop-shadow(0 0 6px rgba(239,68,68,0.7))", animation: "pulse 2s infinite" }} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: "#ef4444", fontSize: 13, fontWeight: 800, letterSpacing: "0.1em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-                  VIOLATION DETECTED
-                </div>
-                <div style={{ color: "#94a3b8", fontSize: 10, letterSpacing: "0.08em", fontWeight: 600, marginTop: 1 }}>
-                  STRICT DISCIPLINE ENFORCER SYSTEM
-                </div>
-              </div>
-              <button
-                onClick={() => setWarningDismissed(true)}
-                style={{
-                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8, width: 28, height: 28, cursor: "pointer", flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b",
-                  transition: "all 0.2s",
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = "rgba(239,68,68,0.15)"; e.currentTarget.style.color = "#ef4444"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; e.currentTarget.style.color = "#64748b"; }}
-              >
-                <XIcon size={14} />
-              </button>
-            </div>
-
-            {/* Warning message */}
-            <div style={{
-              background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.15)",
-              borderRadius: 10, padding: "8px 12px", marginBottom: 10,
-              color: "#fca5a5", fontSize: 11, lineHeight: 1.5, fontWeight: 500,
-            }}>
-              "We are killing these applications in 15 seconds. Please focus on your allowed applications and softwares. Please be focused."
-            </div>
-
-            {/* Violating apps list */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 180, overflowY: "auto" }}>
-              {(warningOverlay as any).violatingApps && (warningOverlay as any).violatingApps.length > 0 ? (
-                (warningOverlay as any).violatingApps.map((app: any, idx: number) => (
-                  <div key={idx} style={{
-                    display: "flex", alignItems: "center", gap: 10,
-                    background: "rgba(15,10,35,0.55)", border: "1px solid rgba(255,255,255,0.06)",
-                    borderRadius: 10, padding: "8px 10px",
-                  }}>
-                    {toAppIconSrc(app.icon_base64) ? (
-                      <img src={toAppIconSrc(app.icon_base64)} alt={app.name}
-                        style={{ width: 32, height: 32, objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.5))" }} />
-                    ) : (
-                      <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        <AppWindow size={16} color="#64748b" />
-                      </div>
-                    )}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{app.name}</div>
-                      <div style={{ color: "#64748b", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{app.exe_name}</div>
-                    </div>
-                    <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <div style={{ color: "#ef4444", fontSize: 18, fontWeight: 900, fontFamily: "monospace", lineHeight: 1 }}>{app.seconds_remaining}s</div>
-                      <div style={{ color: "#64748b", fontSize: 8, letterSpacing: "0.1em", textTransform: "uppercase" }}>terminating</div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div style={{
-                  display: "flex", alignItems: "center", gap: 10,
-                  background: "rgba(15,10,35,0.55)", border: "1px solid rgba(255,255,255,0.06)",
-                  borderRadius: 10, padding: "8px 10px",
-                }}>
-                  <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <AppWindow size={16} color="#64748b" />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ color: "#e2e8f0", fontSize: 12, fontWeight: 700 }}>{warningOverlay.processName}</div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ color: "#ef4444", fontSize: 18, fontWeight: 900, fontFamily: "monospace" }}>{warningOverlay.timeRemaining}s</div>
-                    <div style={{ color: "#64748b", fontSize: 8, letterSpacing: "0.1em", textTransform: "uppercase" }}>terminating</div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Progress bar */}
-            <div style={{ width: "100%", height: 3, background: "rgba(239,68,68,0.15)", borderRadius: 4, overflow: "hidden", marginTop: 10 }}>
-              <div style={{
-                height: "100%", background: "linear-gradient(90deg, #dc2626, #ef4444)",
-                borderRadius: 4, transition: "width 1s linear",
-                width: `${(warningOverlay.timeRemaining / warningOverlay.graceSeconds) * 100}%`,
-              }} />
-            </div>
-          </div>
-        </div>
+      {warningOverlay.active && warningOverlay.violatingApps.length > 0 && !warningDismissed && (
+        <EgoWarning warning={warningOverlay} dismiss={() => setWarningDismissed(true)} />
       )}
       <Toaster
         position="top-right"
@@ -611,90 +568,318 @@ function AppShell() {
       />
       <div style={{ position: "relative", zIndex: 3, display: "flex", flexDirection: "column", height: "100%" }}>
 
-         {/* ═══ TITLE BAR — Redesigned Glass Cards ═══ */}
-        <div className="sdes-topbar" style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(max-content, 1fr) auto minmax(max-content, 1fr)",
-          alignItems: "center",
-          columnGap: 10,
-          padding: "4px 16px 0",
-          height: 50,
-          background: "transparent",
-          borderBottom: "none",
-          flexShrink: 0,
-        }}
-        onMouseDown={handleWindowDrag}
-        onDoubleClick={handleWindowDoubleClick}
-        >
-          {/* Left: Hamburger + Logo Glass Card */}
-          <div style={{ justifySelf: "start", display: "flex", alignItems: "center", gap: 10, minWidth: 0 }} data-tauri-drag-region>
-            <button
-              className="sdes-topbar-chip"
-              onClick={() => setSidebarOpen(o => !o)}
+        {/* ═══ BODY (Full-Height Sidebar + Right Column) ═══ */}
+        <div style={{ display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }}>
+
+          {/* ═══ SIDEBAR ═══ */}
+          <div className="sdes-sidebar scrollbar-thin" style={{
+            width: sidebarOpen ? 190 : 52, flexShrink: 0,
+            display: "flex", flexDirection: "column",
+            transition: "width 0.25s ease",
+            overflowX: "hidden",
+            overflowY: "auto",
+          }}>
+            {/* Integrated Brand + Sidebar Toggle Header (inside sidebar card, above Dashboard) */}
+            <div
               style={{
-                display: "flex", alignItems: "center", justifyContent: "center",
-                width: 40, height: 40,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: sidebarOpen ? "space-between" : "center",
+                gap: sidebarOpen ? 8 : 0,
+                height: 50,
+                padding: sidebarOpen ? "0 10px 0 12px" : "0 6px",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+                flexShrink: 0,
+              }}
+              onMouseDown={handleWindowDrag}
+              onDoubleClick={handleWindowDoubleClick}
+              data-tauri-drag-region
+            >
+              {sidebarOpen && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }} data-tauri-drag-region>
+                  <div
+                    style={{
+                      width: 28, height: 28, borderRadius: 7,
+                      overflow: "hidden",
+                      border: "1px solid rgba(6,182,212,0.45)",
+                      boxShadow: "0 0 10px rgba(6,182,212,0.24)",
+                      background: "#03050c",
+                      flexShrink: 0,
+                    }}
+                    data-tauri-drag-region
+                  >
+                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
+                  </div>
+                  <div style={{ lineHeight: 1.05, minWidth: 0, overflow: "hidden" }} data-tauri-drag-region>
+                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SDES V3</div>
+                    <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }} data-tauri-drag-region>Focus Engine</div>
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                aria-label="Toggle sidebar"
+                title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                onClick={() => setSidebarOpen(o => !o)}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  width: sidebarOpen ? 28 : 32,
+                  height: sidebarOpen ? 28 : 32,
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  borderRadius: 7,
+                  color: "var(--custom-text-muted, #94a3b8)",
+                  cursor: "pointer",
+                  transition: "all 0.16s ease",
+                  outline: "none",
+                  flexShrink: 0,
+                }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.color = "#fff";
+                  e.currentTarget.style.background = "rgba(255,255,255,0.1)";
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.color = "var(--custom-text-muted, #94a3b8)";
+                  e.currentTarget.style.background = "rgba(255,255,255,0.04)";
+                }}
+              >
+                <Menu size={16} />
+              </button>
+            </div>
+
+            {/* Navigation Items */}
+            <div data-tour="sidebar-nav" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, padding: sidebarOpen ? "10px 10px" : "10px 6px" }}>
+              {navItems.map(({ icon: Icon, label }) => (
+                <button
+                  key={label}
+                  data-tour={`nav-${label}`}
+                  className={`nav-item ${activeNav === label ? "active" : ""}`}
+                  onClick={() => setActiveNav(label)}
+                  style={{
+                    position: "relative",
+                    display: "flex", alignItems: "center",
+                    gap: sidebarOpen ? 12 : 0,
+                    justifyContent: sidebarOpen ? "flex-start" : "center",
+                    padding: sidebarOpen ? "9px 14px" : "9px",
+                    borderRadius: 10, border: "none", cursor: "pointer",
+                    background: activeNav === label ? "rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.14)" : "transparent",
+                    color: activeNav === label ? "var(--tab-active-color, #22d3ee)" : "var(--sidebar-text, #94a3b8)",
+                    fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600,
+                    letterSpacing: "0.04em", transition: "all 0.2s ease", textAlign: "left",
+                    width: "100%", outline: "none",
+                  }}
+                >
+                  <Icon size={18} />
+                  {sidebarOpen ? label : null}
+                  {!sidebarOpen && <span className="nav-tooltip">{label}</span>}
+                </button>
+              ))}
+            </div>
+
+            {/* Bottom Section */}
+            {sidebarOpen && (
+              <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
+                {/* SDES Guardian */}
+                <div style={{
+                  display: "flex", alignItems: "center", gap: 9,
+                  padding: "8px 10px",
+                  borderRadius: 10,
+                  background: "rgba(6,182,212,0.06)",
+                  border: "1px solid rgba(6,182,212,0.14)",
+                }}>
+                  <div style={{
+                    width: 28, height: 28, borderRadius: 8, flexShrink: 0,
+                    overflow: "hidden",
+                    border: "1px solid rgba(6,182,212,0.3)",
+                    background: "#03050c",
+                  }}>
+                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDES Guardian</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                      <span style={{ flexShrink: 0, display: "inline-flex" }}>
+                        <PulseDot color={focusSessionActive ? "#22c55e" : "var(--sidebar-text, #94a3b8)"} />
+                      </span>
+                      <span className="sidebar-muted-text" style={{ color: focusSessionActive ? "#22c55e" : "var(--sidebar-text, #cbd5e1)", fontSize: 9.5, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {focusSessionActive ? "Active & Protected" : "Standby · Free"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Actions */}
+                <button
+                  onClick={() => {
+                    void runDiscovery()
+                      .then((msg) => import("sonner").then(({ toast }) => toast.info(msg)))
+                      .then(() => refresh())
+                      .catch(() => {});
+                  }}
+                  className="glass-btn"
+                  style={{
+                    width: "100%", padding: "9px 12px",
+                    background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(139,92,246,0.2))",
+                    border: "1px solid rgba(6,182,212,0.3)", borderRadius: 10,
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.06em", cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Zap size={13} />
+                    Quick Actions
+                  </div>
+                  <ChevronRight size={13} />
+                </button>
+
+                {/* Mobile Pairing Button */}
+                <button
+                  data-tour="sidebar-pair-mobile"
+                  onClick={() => setShowMobilePairing(true)}
+                  className="glass-btn"
+                  style={{
+                    width: "100%", padding: "9px 12px",
+                    background: "linear-gradient(135deg, rgba(34,197,94,0.15), rgba(6,182,212,0.15))",
+                    border: "1px solid rgba(34,197,94,0.3)", borderRadius: 10,
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    color: "#22c55e", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    letterSpacing: "0.06em", cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <Smartphone size={14} style={{ flexShrink: 0 }} />
+                    Pair Mobile (Optional)
+                  </div>
+                  <ChevronRight size={13} />
+                </button>
+
+                {/* Browser Extension Status */}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
+                  <Shield size={12} color={extColor} />
+                  <span className="sidebar-muted-text" style={{ color: "var(--sidebar-text, #cbd5e1)", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", marginRight: "auto" }}>Extension</span>
+                  <span style={{
+                    fontSize: 9,
+                    fontWeight: 800,
+                    letterSpacing: "0.05em",
+                    padding: "2px 6px",
+                    borderRadius: 4,
+                    color: extColor,
+                    background: `${extColor}1f`,
+                    border: `1px solid ${extColor}40`
+                  }} title={extNeedsIncognito ? "Turn on 'Allow in Incognito' for the SDES extension" : undefined}>
+                    {extLabel}
+                  </span>
+                </div>
+
+              </div>
+            )}
+
+            {/* Collapsed Bottom Icons (Mobile & Extension Shield) */}
+            {!sidebarOpen && (
+              <div style={{
+                padding: "8px 6px 10px",
+                borderTop: "1px solid rgba(255,255,255,0.08)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 6,
+                flexShrink: 0,
+              }}>
+                <button
+                  type="button"
+                  data-tour="sidebar-pair-mobile"
+                  className="nav-item"
+                  aria-label="Pair Mobile (Optional)"
+                  title="Pair Mobile (Optional)"
+                  onClick={() => setShowMobilePairing(true)}
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
+                    background: "linear-gradient(135deg, rgba(34,197,94,0.16), rgba(6,182,212,0.14))",
+                    border: "1px solid rgba(34,197,94,0.32)",
+                    color: "#22c55e",
+                    cursor: "pointer",
+                    outline: "none",
+                  }}
+                >
+                  <Smartphone size={17} />
+                  <span className="nav-tooltip">Pair Mobile (Optional)</span>
+                </button>
+
+                <div
+                  className="nav-item"
+                  aria-label={`Extension: ${extLabel}`}
+                  title={extNeedsIncognito ? "Extension connected — turn on 'Allow in Incognito'" : `Extension: ${extLabel}`}
+                  style={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
+                    background: `${extColor}18`,
+                    border: `1px solid ${extColor}40`,
+                    color: extColor,
+                    cursor: "default",
+                  }}
+                >
+                  <Shield size={17} color={extColor} />
+                  <span
+                    style={{
+                      position: "absolute",
+                      right: 5,
+                      bottom: 5,
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: extColor,
+                      boxShadow: `0 0 6px ${extColor}`,
+                    }}
+                  />
+                  <span className="nav-tooltip">Extension: {extLabel}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ═══ RIGHT COLUMN (Title Bar + Main Content) ═══ */}
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
+
+            {/* ═══ TITLE BAR — Redesigned Glass Cards ═══ */}
+            <div className="sdes-topbar" style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr) auto minmax(max-content, 1fr)",
+              alignItems: "center",
+              columnGap: 10,
+              padding: "4px 16px 0",
+              height: 50,
+              background: "transparent",
+              borderBottom: "none",
+              flexShrink: 0,
+            }}
+            onMouseDown={handleWindowDrag}
+            onDoubleClick={handleWindowDoubleClick}
+            >
+              <div style={{ justifySelf: "start" }} data-tauri-drag-region />
+              {/* Center: Status Glass Card */}
+              <div className="sdes-topbar-chip sdes-topbar-status-card" data-tour="topbar-status" style={{
+                justifySelf: "center",
+                display: "flex", alignItems: "center", gap: 12,
+                height: 38,
                 background: "rgba(255,255,255,0.04)",
                 border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 12,
+                borderRadius: 11, padding: "4px 14px",
                 backdropFilter: "blur(var(--glass-blur, 16px))",
-                WebkitBackdropFilter: "blur(var(--glass-blur, 16px))",
-                color: "var(--custom-text-muted, #94a3b8)",
-                cursor: "pointer",
-                transition: "all 0.2s",
-                outline: "none",
-              }}
-              onMouseEnter={e => {
-                e.currentTarget.style.color = "#fff";
-                e.currentTarget.style.background = "rgba(255,255,255,0.08)";
-                e.currentTarget.style.borderColor = "rgba(255,255,255,0.15)";
-              }}
-              onMouseLeave={e => {
-                e.currentTarget.style.color = "var(--custom-text-muted, #94a3b8)";
-                e.currentTarget.style.background = "rgba(255,255,255,0.04)";
-                e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
-              }}
-            >
-              <Menu size={18} />
-            </button>
-            <div className="sdes-topbar-chip" style={{
-              display: "flex", alignItems: "center", gap: 10,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 12, padding: "5px 14px 5px 7px",
-              backdropFilter: "blur(var(--glass-blur, 16px))",
-            }}
-            data-tauri-drag-region
-            >
-              <div style={{
-                width: 32, height: 32, borderRadius: 9,
-                overflow: "hidden",
-                border: "1px solid rgba(6,182,212,0.45)",
-                boxShadow: "0 0 14px rgba(6,182,212,0.28)",
-                background: "#03050c",
               }}
               data-tauri-drag-region
               >
-                <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
-              </div>
-              <div data-tauri-drag-region>
-                <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 14, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", lineHeight: 1.1 }} data-tauri-drag-region>SDES V3</div>
-                <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, fontWeight: 600, letterSpacing: "0.06em" }} data-tauri-drag-region>Focus Engine</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Center: Unified Status Glass Card (centered across Windows/macOS/Linux) */}
-          <div className="sdes-topbar-chip sdes-topbar-status-card" data-tour="topbar-status" style={{
-            justifySelf: "center",
-            display: "flex", alignItems: "center", gap: 14,
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 12, padding: "6px 18px",
-            backdropFilter: "blur(var(--glass-blur, 16px))",
-          }}
-          data-tauri-drag-region
-          >
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }} data-tauri-drag-region>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }} data-tauri-drag-region>
                 <Activity size={12} color="#06b6d4" className={focusSessionActive ? "animate-pulse" : ""} />
@@ -855,170 +1040,40 @@ function AppShell() {
               </div>
               <ChevronDown size={14} color="var(--custom-text-muted, #94a3b8)" />
             </div>
-          </div>
-        </div>
-
-        {/* ═══ BODY ═══ */}
-        <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
-
-          {/* ═══ SIDEBAR ═══ */}
-          <div className="sdes-sidebar scrollbar-thin" style={{
-            width: sidebarOpen ? 190 : 52, flexShrink: 0,
-            display: "flex", flexDirection: "column",
-            transition: "width 0.25s ease",
-            overflowX: "hidden",
-            overflowY: "auto",
-          }}>
-
-
-
-            {/* Navigation Items */}
-            <div data-tour="sidebar-nav" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 3, padding: sidebarOpen ? "12px 10px" : "12px 6px" }}>
-              {navItems.map(({ icon: Icon, label }) => (
-                <button
-                  key={label}
-                  data-tour={`nav-${label}`}
-                  className={`nav-item ${activeNav === label ? "active" : ""}`}
-                  onClick={() => setActiveNav(label)}
-                  style={{
-                    position: "relative",
-                    display: "flex", alignItems: "center",
-                    gap: sidebarOpen ? 12 : 0,
-                    justifyContent: sidebarOpen ? "flex-start" : "center",
-                    padding: sidebarOpen ? "9px 14px" : "9px",
-                    borderRadius: 10, border: "none", cursor: "pointer",
-                    background: activeNav === label ? "rgba(var(--tab-active-color-rgb, 6, 182, 212), 0.14)" : "transparent",
-                    color: activeNav === label ? "var(--tab-active-color, #22d3ee)" : "var(--sidebar-text, #94a3b8)",
-                    fontSize: 13, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600,
-                    letterSpacing: "0.04em", transition: "all 0.2s ease", textAlign: "left",
-                    width: "100%", outline: "none",
-                  }}
-                >
-                  <Icon size={18} />
-                  {sidebarOpen ? label : null}
-                  {!sidebarOpen && <span className="nav-tooltip">{label}</span>}
-                </button>
-              ))}
             </div>
-
-            {/* Bottom Section */}
-            {sidebarOpen && (
-              <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
-                {/* SDES Guardian */}
-                <div style={{
-                  display: "flex", alignItems: "center", gap: 9,
-                  padding: "8px 10px",
-                  borderRadius: 10,
-                  background: "rgba(6,182,212,0.06)",
-                  border: "1px solid rgba(6,182,212,0.14)",
-                }}>
-                  <div style={{
-                    width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-                    overflow: "hidden",
-                    border: "1px solid rgba(6,182,212,0.3)",
-                    background: "#03050c",
-                  }}>
-                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                  </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDES Guardian</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
-                      <span style={{ flexShrink: 0, display: "inline-flex" }}>
-                        <PulseDot color={focusSessionActive ? "#22c55e" : "var(--sidebar-text, #94a3b8)"} />
-                      </span>
-                      <span className="sidebar-muted-text" style={{ color: focusSessionActive ? "#22c55e" : "var(--sidebar-text, #cbd5e1)", fontSize: 9.5, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {focusSessionActive ? "Active & Protected" : "Standby · Free"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Actions */}
-                <button
-                  onClick={() => {
-                    void runDiscovery()
-                      .then((msg) => import("sonner").then(({ toast }) => toast.info(msg)))
-                      .then(() => refresh())
-                      .catch(() => {});
-                  }}
-                  className="glass-btn"
-                  style={{
-                    width: "100%", padding: "9px 12px",
-                    background: "linear-gradient(135deg, rgba(6,182,212,0.2), rgba(139,92,246,0.2))",
-                    border: "1px solid rgba(6,182,212,0.3)", borderRadius: 10,
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    color: "#06b6d4", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                    letterSpacing: "0.06em", cursor: "pointer",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <Zap size={13} />
-                    Quick Actions
-                  </div>
-                  <ChevronRight size={13} />
-                </button>
-
-                {/* Mobile Pairing Button */}
-                <button
-                  data-tour="sidebar-pair-mobile"
-                  onClick={() => setShowMobilePairing(true)}
-                  className="glass-btn"
-                  style={{
-                    width: "100%", padding: "9px 12px",
-                    background: "linear-gradient(135deg, rgba(34,197,94,0.15), rgba(6,182,212,0.15))",
-                    border: "1px solid rgba(34,197,94,0.3)", borderRadius: 10,
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    color: "#22c55e", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                    letterSpacing: "0.06em", cursor: "pointer",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <Shield size={13} />
-                    Pair Mobile (Optional)
-                  </div>
-                  <ChevronRight size={13} />
-                </button>
-
-                {/* Browser Extension Status */}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px" }}>
-                  <Shield size={12} color={extColor} />
-                  <span className="sidebar-muted-text" style={{ color: "var(--sidebar-text, #cbd5e1)", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", marginRight: "auto" }}>Extension</span>
-                  <span style={{
-                    fontSize: 9,
-                    fontWeight: 800,
-                    letterSpacing: "0.05em",
-                    padding: "2px 6px",
-                    borderRadius: 4,
-                    color: extColor,
-                    background: `${extColor}1f`,
-                    border: `1px solid ${extColor}40`
-                  }} title={extNeedsIncognito ? "Turn on 'Allow in Incognito' for the SDES extension" : undefined}>
-                    {extLabel}
-                  </span>
-                </div>
-
-              </div>
-            )}
           </div>
 
-          {/* ═══ MAIN CONTENT ═══ */}
-          <div style={{ flex: 1, minWidth: 0, overflowX: "hidden", overflowY: "auto", padding: "14px 20px 14px 20px" }} className="scrollbar-thin">
-            {prefs.globalMotion ? (
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeNav}
-                  variants={pageVariants}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  style={{ height: activeNav === "Dashboard" ? "100%" : "auto" }}
-                >
+            {/* ═══ MAIN CONTENT ═══ */}
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                overflow: "auto",
+                padding: activeNav === "Dashboard" ? "8px 14px" : "14px 20px 14px 20px",
+              }}
+              className="sdes-viewport scrollbar-thin"
+              data-view={activeNav}
+            >
+              {prefs.globalMotion ? (
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeNav}
+                    variants={pageVariants}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    ref={setPage}
+                    style={{ zoom: effectiveScale }}
+                  >
+                    {renderView()}
+                  </motion.div>
+                </AnimatePresence>
+              ) : (
+                <div ref={setPage} style={{ zoom: effectiveScale }}>
                   {renderView()}
-                </motion.div>
-              </AnimatePresence>
-            ) : (
-              renderView()
-            )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1053,7 +1108,50 @@ function AppShell() {
               <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, letterSpacing: "0.04em" }}>Stay focused. Your future is being built.</span>
             </div>
           )}
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                display: "flex", alignItems: "center", gap: 4,
+                background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: 6, padding: "1px 4px",
+              }}
+              title={`Adjust ${activeNav} screen ratio (click percentage to reset to Auto)`}
+            >
+              <button
+                type="button"
+                aria-label="Decrease screen scale"
+                onClick={() => adjustUiScale(-0.05)}
+                style={{
+                  background: "none", border: "none", color: "#94a3b8", cursor: "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center", padding: 2,
+                }}
+              >
+                <Minus size={10} />
+              </button>
+              <button
+                type="button"
+                onClick={resetCurrentPageScale}
+                style={{
+                  background: "none", border: "none", cursor: "pointer", padding: "0 3px",
+                  color: currentPageScale === "auto" ? "#22d3ee" : "#e2e8f0",
+                  fontSize: 9.5, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                {currentPageScale === "auto" ? `AUTO ${Math.round(effectiveScale * 100)}%` : `${Math.round(effectiveScale * 100)}%`}
+              </button>
+              <button
+                type="button"
+                aria-label="Increase screen scale"
+                onClick={() => adjustUiScale(0.05)}
+                style={{
+                  background: "none", border: "none", color: "#94a3b8", cursor: "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center", padding: 2,
+                }}
+              >
+                <Plus size={10} />
+              </button>
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
               <Clock size={11} color="var(--custom-text-muted, #cbd5e1)" />
               <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>{clock}</span>
@@ -1073,7 +1171,11 @@ function AppShell() {
           updateInfo={autoUpdateObj ? { version: autoUpdateObj.version, body: autoUpdateObj.body, date: autoUpdateObj.date } : null}
           rawUpdateObj={autoUpdateObj}
         />
-        <WhatsNewModal currentVersion="3.0.0" />
+        <WhatsNewModal
+          currentVersion="3.0.0"
+          suppress={!!tutorial.activeFlow}
+          onClose={() => tutorial.maybeStartWelcomeOnFirstLaunch()}
+        />
         <AnimatePresence>
           {locked && (
             <motion.div
@@ -1268,18 +1370,6 @@ function DesktopTitleBar({
           )}
         </button>
         <button
-          className="win-caption-button"
-          style={{ height: "100%", width: "44px", color: isFullscreen ? "#06b6d4" : undefined }}
-          onClick={async () => {
-            await windowToggleFullscreen();
-            onSyncWindowState();
-          }}
-          title={isFullscreen ? "Exit Full Screen (F11)" : "Full Screen (F11)"}
-          aria-label={isFullscreen ? "Exit Full Screen" : "Full Screen"}
-        >
-          {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-        </button>
-        <button
           className="win-caption-button win-caption-close"
           style={{ height: "100%", width: "46px" }}
           onClick={async () => {
@@ -1311,6 +1401,7 @@ function BootGate() {
   const [phase, setPhase] = useState<BootPhase>("loading");
   const [targetPhase, setTargetPhase] = useState<"onboarding" | "ready" | null>(null);
   const [splashDone, setSplashDone] = useState(false);
+  const [testerUnlocked, setTesterUnlocked] = useState(() => isTesterAccessGranted());
   const { openHub } = useTutorial();
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1423,6 +1514,8 @@ function BootGate() {
         }
       />
     );
+  } else if (!testerUnlocked) {
+    content = <TesterAccessGate onUnlocked={() => setTesterUnlocked(true)} />;
   } else if (phase === "onboarding") {
     content = (
       <OnboardingView

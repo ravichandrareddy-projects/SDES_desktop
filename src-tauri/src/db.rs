@@ -346,6 +346,7 @@ const ALLOWED_SYSTEM_SETTING_KEYS: &[&str] = &[
     "background_style",
     "default_focus_mode",
     "distraction_block_level",
+    "desktop_block_action",
     "grace_period",
     "daily_focus_goal",
     "break_interval",
@@ -402,6 +403,9 @@ pub fn update_app_category(
 
 pub fn update_system_setting(pool: &DbPool, key: &str, value: &str) -> Result<(), String> {
     let normalized_key = key.trim().to_ascii_lowercase();
+    if normalized_key == "desktop_block_action" && !matches!(value.trim(), "overlay" | "close") {
+        return Err("Unknown desktop block action".into());
+    }
     if normalized_key.is_empty() {
         return Err("setting key must not be empty".to_string());
     }

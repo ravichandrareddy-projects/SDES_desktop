@@ -87,6 +87,24 @@ export interface AiParseResult {
   error?: string;
 }
 
+export function youtubeChannelToUrl(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "https://www.youtube.com/";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^(www\.)?(youtube\.com|youtu\.be)\//i.test(s)) return `https://${s.replace(/^www\./i, "www.")}`;
+  if (s.startsWith("@")) return `https://www.youtube.com/${s.replace(/\s+/g, "")}`;
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(s)}`;
+}
+
+export function youtubeChannelToAllowPattern(raw: string): string {
+  const s = raw.trim();
+  const handleMatch = s.match(/youtube\.com\/(@[A-Za-z0-9._-]+)/i) || s.match(/^(@[A-Za-z0-9._-]+)$/);
+  if (handleMatch) return `youtube.com/${handleMatch[1]}`;
+  const pathMatch = s.match(/youtube\.com\/((?:c|channel|user)\/[A-Za-z0-9._-]+)/i);
+  if (pathMatch) return `youtube.com/${pathMatch[1]}`;
+  return "youtube.com";
+}
+
 export function buildSdesMasterPrompt(options: {
   llmName: string;
   selectedTopics?: string[];
@@ -95,6 +113,13 @@ export function buildSdesMasterPrompt(options: {
   desktopApps?: string[];
   mobileApps?: string[];
   desktopOnly?: boolean;
+  youtubeChannels?: string[];
+  blockShorts?: boolean;
+  existingScheduleSummary?: string;
+  isPermanent?: boolean;
+  repeatDays?: number;
+  selectedWeekdays?: string[];
+  jumbleDays?: boolean;
 }): string {
   const desktopOnly = !!options.desktopOnly;
   const topics = (options.selectedTopics || []).filter(Boolean);
@@ -102,11 +127,36 @@ export function buildSdesMasterPrompt(options: {
   const custom = (options.customGoal || "").trim();
   const desktopApps = (options.desktopApps || []).filter(Boolean).slice(0, 80);
   const mobileApps = desktopOnly ? [] : (options.mobileApps || []).filter(Boolean).slice(0, 80);
+  const ytChannels = (options.youtubeChannels || []).map((c) => c.trim()).filter(Boolean);
+  const blockShorts = options.blockShorts !== false;
+  const existingSchedule = (options.existingScheduleSummary || "").trim();
+  const isPermanent = !!options.isPermanent;
+  const repeatDays = Math.max(1, Math.min(365, options.repeatDays || 1));
+  const weekdays = (options.selectedWeekdays || []).filter(Boolean);
+  const jumbleDays = !!options.jumbleDays;
 
   const userContextLines: string[] = [];
   if (topics.length > 0) userContextLines.push(`- Topics I want to prepare: ${topics.join(", ")}`);
   if (hours) userContextLines.push(`- My available time: ${hours}`);
   if (custom) userContextLines.push(`- Extra notes: ${custom}`);
+  if (isPermanent) {
+    userContextLines.push(
+      `- Schedule Duration: PERMANENT / recurring daily for ${repeatDays} days${weekdays.length > 0 ? ` on: ${weekdays.join(", ")}` : " (every day)"}.`,
+    );
+    userContextLines.push(
+      `- Jumble / Rotate Across Days: ${jumbleDays ? "YES — please jumble/rotate subject order and create varied daily focus combinations across the active days so it stays fresh!" : "NO — keep a consistent repeatable daily routine."}`,
+    );
+  }
+  if (ytChannels.length > 0) {
+    userContextLines.push(
+      `- Preferred YouTube channel(s) I study from: ${ytChannels.join(", ")} (please include their exact youtube.com/@handle URLs in allowed_websites and recommend specific tutorials/playlists from them! ${blockShorts ? "Also BLOCK YouTube Shorts (youtube.com/shorts) — do NOT allow Shorts." : ""})`,
+    );
+  } else if (blockShorts) {
+    userContextLines.push(`- YouTube preference: Recommend top educational YouTube channels for my topic (with exact youtube.com/@handle links), and keep YouTube Shorts blocked.`);
+  }
+  if (existingSchedule) {
+    userContextLines.push(`- Schedule I already created in SDES Manual Builder:\n${existingSchedule}`);
+  }
 
   const userContextBlock =
     userContextLines.length > 0
@@ -146,6 +196,10 @@ STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
 {
   "schema": "SDES_SCHEDULE_V1",
   "plan_name": "<chosen plan name>",
+  "is_permanent": ${isPermanent ? "true" : "false"},
+  "repeat_days": ${isPermanent ? repeatDays : 1},
+  "weekdays": ${JSON.stringify(weekdays.length > 0 ? weekdays : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])},
+  "jumble_days": ${jumbleDays ? "true" : "false"},
   "blocks": [
     {
       "task_name": "<block title>",
@@ -154,7 +208,10 @@ STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
       "category": "<Deep Work | Coding | Learning | Review | Break>",
       "device_mode": "${desktopOnly ? "laptop_strict" : "<laptop_strict | mobile_allowed | both>"}",
       "allowed_apps": ["<pick exact desktop apps from inventory>"],
-      "allowed_websites": ["<only domains or URLs needed for this block>"],
+      "blocked_apps": ["<distracting apps to strictly block during this block>"],
+      "allowed_websites": ["<only domains or exact youtube.com/@handle URLs needed for this block>"],
+      "youtube_channels": ["<preferred channel name + https://www.youtube.com/@handle link>"],
+      "block_shorts": ${blockShorts ? "true" : "false"},
       "allowed_files": ["<only file names, extensions, or folders needed>"],
       "mobile_allowed_apps": ${desktopOnly ? "[]" : '["<empty [] when laptop_strict, else exact mobile package names from inventory>"]'},
       "subtasks": ["<short milestone 1>", "<short milestone 2>"]
@@ -166,6 +223,8 @@ STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
 Schema rules for Step 3:
 - Use 24-hour "HH:mm" for "start_time" and "end_time".
 - Keep Google Chrome as the default browser when web docs/tutorials are needed.
+- ${blockShorts ? 'IMPORTANT: Keep YouTube Shorts blocked! Use exact "youtube.com/@channelhandle" patterns in allowed_websites instead of allowing all of youtube.com whenever possible.' : "Include exact YouTube channel links where helpful."}
+- Always include BOTH "allowed_apps" (essential for the task) AND "blocked_apps" (distracting apps to close/block) plus "allowed_websites".
 - ${desktopOnly ? 'This is a LAPTOP-ONLY setup: always use "device_mode": "laptop_strict" and "mobile_allowed_apps": [].' : 'Set "device_mode" to "laptop_strict" whenever the block is laptop-only (keep "mobile_allowed_apps": [] so the phone stays strictly locked), "mobile_allowed" for phone study, or "both".'}
 - Pick ONLY the exact apps from the inventory below — SDES blocks every other app automatically.
 ${inventoryBlock}${userContextBlock}`;

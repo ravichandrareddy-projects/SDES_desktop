@@ -1,3 +1,4 @@
+import { Ego } from "../components/Ego";
 import { useEffect, useState, useRef, useCallback } from "react";
 import {
   Globe, Power, Minimize, RefreshCw, Volume2, Lightbulb, Database,
@@ -5,9 +6,10 @@ import {
   Lock, Key, Timer, ShieldCheck, Trash2, Download,
   CheckCircle, MessageCircle, Globe2,
   ChevronDown, ChevronRight, AlertTriangle, Info,
-  Target, Clock, Check, X, Type, User, Briefcase, Sliders, Smartphone, FolderOpen, FileText, ExternalLink
+  Target, Clock, Check, X, Type, User, Briefcase, Sliders, Smartphone, FolderOpen, FileText, ExternalLink, Eye
 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
@@ -211,7 +213,7 @@ function SettingRow({
   return (
     <div style={{
       display: "flex", alignItems: "center", justifyContent: "space-between",
-      gap: 16, padding: "10px 0",
+      gap: 16, padding: "var(--settings-row-space, 10px) 0",
       borderBottom: "1px solid rgba(255,255,255,0.04)",
     }}>
       {/* Left: icon + text */}
@@ -681,6 +683,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
   const [focusMode, setFocusMode] = useState("Deep Focus");
   const [blockLevel, setBlockLevel] = useState("Strict");
+  const [blockAction, setBlockAction] = useState("close");
+  const [savingAction, setSavingAction] = useState(false);
   const [gracePeriod, setGracePeriod] = useState("15 seconds");
   const [dailyGoal, setDailyGoal] = useState("8 hours");
   const [breakInterval, setBreakInterval] = useState("60 minutes");
@@ -735,6 +739,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       if (s.accent_color) setAccentColor(s.accent_color);
       if (s.default_focus_mode) setFocusMode(s.default_focus_mode);
       if (s.distraction_block_level) setBlockLevel(s.distraction_block_level.charAt(0).toUpperCase() + s.distraction_block_level.slice(1).toLowerCase());
+      setBlockAction(s.desktop_block_action === "overlay" ? "overlay" : "close");
       if (s.grace_period) setGracePeriod(graceSecsToLabel(s.grace_period));
       if (s.daily_focus_goal) setDailyGoal(goalMinutesToLabel(s.daily_focus_goal));
       if (s.break_interval) setBreakInterval(`${s.break_interval} minutes`);
@@ -1013,11 +1018,47 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 right={<SelectDropdown value={focusMode} options={FOCUS_MODES} label="Focus Mode"
                   onChange={v => handleSelectChange(setFocusMode, "default_focus_mode", v, "Focus Mode")} />}
               />
-              <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="Off = engine paused · Light = warn only · Moderate = grace then close · Strict = instant close" accent="#ef4444"
+              {detectPlatform() === "Windows" && <SettingRow icon={ShieldCheck} label="When a restricted app opens"
+                sub={blockAction === "overlay" ? "EGO covers the active app. Your work stays open." : "EGO warns you, then SDES closes the app. Save your work first."}
+                accent="#34d399" right={<div role="group" aria-label="Desktop app action" className="ego-action">
+                  {(["close", "overlay"] as const).map(action => {
+                    const title = action === "close" ? "Close app" : "Block app";
+                    return <button type="button" key={action} aria-pressed={blockAction === action}
+                      disabled={savingAction} onClick={async () => {
+                        if (blockAction === action) return;
+                        setSavingAction(true);
+                        if (await saveSetting("desktop_block_action", action, title + " selected")) setBlockAction(action);
+                        setSavingAction(false);
+                      }}>{title}</button>;
+                  })}
+                </div>} />}
+              {detectPlatform() === "Windows" && <SettingRow icon={Eye} label="Preview Block Overlay (Demo)"
+                sub="Opens Notepad and covers it with EGO so you can test Full, Large, Med, Small, Short & Tiny sizes. Never closes apps."
+                accent="#22d3ee" right={<button type="button" onClick={async () => {
+                  try {
+                    await invoke("demo_block_notepad");
+                    toast.success("Notepad block demo opened — try the size buttons or resize Notepad!");
+                  } catch (err) {
+                    toast.error("Could not start demo: " + String(err));
+                  }
+                }} style={{
+                  padding: "7px 14px",
+                  borderRadius: 9,
+                  border: "1px solid rgba(52, 211, 153, 0.5)",
+                  background: "rgba(52, 211, 153, 0.16)",
+                  color: "#80edbb",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                  letterSpacing: "0.04em",
+                }}>Open Notepad Demo</button>} />}
+              <SettingRow icon={ShieldCheck} label="Distraction Block Level" sub="Off pauses protection. Light only warns. Moderate and Strict use your selected action." accent="#ef4444"
                 right={<SelectDropdown value={blockLevel} options={BLOCK_LEVELS} label="Block Level"
                   onChange={v => handleSelectChange(setBlockLevel, "distraction_block_level", v.toLowerCase(), "Block Level")} />}
               />
-              <SettingRow icon={Timer} label="Grace Period" sub="Warning time before a distracting app is closed" accent="#f59e0b"
+              <SettingRow icon={Timer} label="Grace Period" sub="Time to save work in Moderate mode with Close app selected" accent="#f59e0b"
                 right={<SelectDropdown value={gracePeriod} options={GRACE_PERIODS} label="Grace Period"
                   onChange={v => handleSelectChange(setGracePeriod, "grace_period", graceLabelToSecs(v), "Grace Period")} />}
               />
@@ -1076,43 +1117,91 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* ── Theme Settings ── */}
-            <SectionCard title="App Theme" accentColor="#3b82f6" style={{ zIndex: 11, position: 'relative' }}>
-              <SettingRow icon={Palette} label="Active Theme" sub="Select a theme to test, or click Default to restore the current UI & glass preset" accent="#3b82f6"
-                right={
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <SelectDropdown
-                      value={THEME_OPTIONS.find(t => t.id === appearance.themeId)?.label || "Green Forest"}
-                      options={THEME_OPTIONS.map(t => t.label)}
-                      label="Theme"
-                      onChange={v => {
-                        const theme = THEME_OPTIONS.find(t => t.label === v);
-                        if (theme) {
-                          appearance.setTheme(theme.id);
-                          toast.success(`Theme set to: ${theme.label}`, { duration: 5000 });
-                        }
-                      }}
-                    />
+            <SectionCard title="App Theme (12 Presets)" accentColor="#3b82f6" style={{ zIndex: 11, position: 'relative' }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+                <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 12 }}>
+                  Click any theme card to switch wallpaper, glass tint, borders, and accents instantly.
+                </div>
+                <button
+                  type="button"
+                  className="glass-btn"
+                  title="Restore Default Green Forest UI, glass & tint"
+                  onClick={handleRestoreDefault}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    padding: "6px 12px", borderRadius: 8, cursor: "pointer",
+                    background: appearance.themeId === "greenForest" ? "rgba(34,197,94,0.16)" : "rgba(255,255,255,0.06)",
+                    border: appearance.themeId === "greenForest" ? "1px solid rgba(34,197,94,0.42)" : "1px solid rgba(255,255,255,0.14)",
+                    color: appearance.themeId === "greenForest" ? "#4ade80" : "var(--text-primary, #e2e8f0)",
+                    fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    transition: "all 0.2s ease", whiteSpace: "nowrap",
+                  }}
+                >
+                  <RefreshCw size={12} /> Restore Default
+                </button>
+              </div>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+                gap: 10,
+                marginBottom: 14,
+              }}>
+                {THEME_OPTIONS.map(t => {
+                  const active = appearance.themeId === t.id;
+                  return (
                     <button
+                      key={t.id}
                       type="button"
-                      className="glass-btn"
-                      title="Restore Default Green Forest UI, glass & tint"
-                      onClick={handleRestoreDefault}
+                      onClick={() => {
+                        appearance.setTheme(t.id);
+                        toast.success(`Theme set to: ${t.label}`, { duration: 3000 });
+                      }}
                       style={{
-                        display: "inline-flex", alignItems: "center", gap: 6,
-                        padding: "7px 12px", borderRadius: 8, cursor: "pointer",
-                        background: appearance.themeId === "greenForest" ? "rgba(34,197,94,0.16)" : "rgba(255,255,255,0.06)",
-                        border: appearance.themeId === "greenForest" ? "1px solid rgba(34,197,94,0.42)" : "1px solid rgba(255,255,255,0.14)",
-                        color: appearance.themeId === "greenForest" ? "#4ade80" : "var(--text-primary, #e2e8f0)",
-                        fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
-                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
-                        transition: "all 0.2s ease", whiteSpace: "nowrap",
+                        position: "relative",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "stretch",
+                        gap: 8,
+                        padding: 8,
+                        borderRadius: 12,
+                        cursor: "pointer",
+                        background: active ? `${t.accent}1f` : "rgba(255,255,255,0.04)",
+                        border: `1.5px solid ${active ? t.accent : "rgba(255,255,255,0.12)"}`,
+                        boxShadow: active ? `0 0 18px ${t.accent}35` : "none",
+                        transition: "all 0.16s ease",
+                        textAlign: "left",
                       }}
                     >
-                      <RefreshCw size={12} /> Default
+                      <div style={{
+                        height: 44,
+                        borderRadius: 8,
+                        background: t.preview,
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                        padding: 6,
+                      }}>
+                        <span style={{
+                          width: 10, height: 10, borderRadius: "50%",
+                          background: t.accent,
+                          boxShadow: `0 0 10px ${t.accent}`,
+                        }} />
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                        <span style={{
+                          fontSize: 12, fontWeight: 700,
+                          color: active ? "#ffffff" : "var(--text-primary, #e2e8f0)",
+                          fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                          letterSpacing: "0.03em",
+                        }}>{t.label}</span>
+                        {active && <Check size={13} color={t.accent} />}
+                      </div>
                     </button>
-                  </div>
-                }
-              />
+                  );
+                })}
+              </div>
               <SettingRow icon={Monitor} label="Background Image" sub={appearance.themeId === "aurora_night" ? "Choose wallpaper for Aurora Night" : "Theme uses its built-in wallpaper — pick one to switch to Aurora Night"} accent="#06b6d4"
                 right={<SelectDropdown
                   value={appearance.themeId === "aurora_night" ? (BG_OPTIONS.find(b => b.id === appearance.bgId)?.label || "Aurora") : "Theme Built-in"}
@@ -1584,6 +1673,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={Bell} label="Break Reminders" sub="Notify you when it's time for a break" accent="#f59e0b"
               right={<ToggleSwitch enabled={toggles.breakRem} onChange={v => setToggle("breakRem", v, "break_reminders", v ? "Break reminders on" : "Break reminders off")} />}
             />
+            <div className="ego-settings">
+              <h3 style={{ color: "white", textAlign: "center", margin: 0 }}>Ego</h3>
+              <Ego />
+            </div>
             <SettingRow icon={AlertTriangle} label="Distraction Alerts" sub="Alert when a distraction is blocked" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.distraction} onChange={v => setToggle("distraction", v, "distraction_alerts", v ? "Distraction alerts on" : "Distraction alerts off")} />}
             />

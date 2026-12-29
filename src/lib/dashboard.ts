@@ -43,15 +43,18 @@ export interface DashboardResourceItem {
   sub: string;
 }
 
+interface ProductivityTrend {
+  scores: number[];
+  labels: string[];
+}
+
 export interface DashboardProductivityStats {
   avgFocusScore: number;
   totalFocusTime: string;
   tasksCompleted: number;
   violationsToday: number;
-  trend: {
-    scores: number[];
-    labels: string[];
-  };
+  trend: ProductivityTrend;
+  trendHistory?: ProductivityTrend;
 }
 
 export interface WorkspaceSnapshotPreview {

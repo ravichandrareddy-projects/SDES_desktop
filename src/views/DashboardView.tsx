@@ -340,9 +340,9 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     }
   };
 
-  const trendScores = s?.productivityStats?.trend?.scores?.length
-    ? s.productivityStats.trend.scores
-    : [0, 0, 0, 0, 0, 0, 0, 0];
+  const trendDays = Number.parseInt(trendPeriod, 10);
+  const stats = s?.productivityStats;
+  const trend = stats?.trendHistory ?? (trendDays === 7 ? stats?.trend : undefined);
 
   const enforcementIcon = (type: string) => {
     if (type === "terminated") return { Icon: XCircle, color: "#ef4444" };
@@ -402,7 +402,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
   };
 
   return (
-    <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", minHeight: 0, overflow: "hidden", justifyContent: "space-between" }}>
+    <motion.div variants={containerVariants} initial={dAnim === "show" ? "hidden" : false} animate={dAnim} className="sdes-dash-root" style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: "100%", justifyContent: "space-between" }}>
       {actionMsg && (
         <div style={{
           position: "fixed", top: 48, right: 24, zIndex: 99999,
@@ -425,14 +425,14 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       )}
 
       {/* ═══ TOP: 12-COL GRID ═══ */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: 14, minHeight: 0, flex: "1 1 auto", alignItems: "stretch" }}>
+      <div className="sdes-dash-top-grid">
 
         {/* ── LEFT COLUMN (col-span-3) ── */}
-        <div data-tour="dashboard-left-col" style={{ gridColumn: "span 3", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, minWidth: 0 }}>
+        <div data-tour="dashboard-left-col" className="sdes-dash-col-left" style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
 
           {/* CARD 1: FOCUS SCORE */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, flex: "1 1 auto", display: "flex", flexDirection: "column", justifyContent: "space-between" }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between", gap: 4 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <div style={sectionHeader}>FOCUS SCORE</div>
                   <span style={{
@@ -445,16 +445,16 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     / 100
                   </span>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
                   <ArcGauge
                     pct={zeroState ? 0 : (s?.focusScore ?? 0)}
-                    size={168}
-                    stroke={13}
+                    size={114}
+                    stroke={10}
                   >
                     <div style={{ textAlign: "center", transform: "translateY(2px)" }}>
                       <div style={{
                         color: "var(--custom-heading-color, var(--text-white, #fff))",
-                        fontSize: 36,
+                        fontSize: 28,
                         fontWeight: 900,
                         fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                         textShadow: "0 0 20px rgba(6,182,212,0.55)",
@@ -465,12 +465,12 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     </div>
                   </ArcGauge>
                   <div style={{
-                    padding: "4px 12px",
+                    padding: "3px 10px",
                     borderRadius: 999,
                     background: "rgba(6,182,212,0.12)",
                     border: "1px solid rgba(6,182,212,0.28)",
                     color: "#22d3ee",
-                    fontSize: 11,
+                    fontSize: 10.5,
                     letterSpacing: "0.06em",
                     fontWeight: 700,
                     fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
@@ -481,7 +481,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   </div>
                 </div>
                 <div style={{ padding: "0 8px" }}>
-                  <svg width="100%" height="18" viewBox="0 0 200 24" preserveAspectRatio="none">
+                  <svg width="100%" height="12" viewBox="0 0 200 24" preserveAspectRatio="none">
                     <defs>
                       <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                         <stop offset="0%" stopColor="#22c55e" />
@@ -501,7 +501,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
 
           {/* CARD 2: RESUME PREVIOUS SESSION */}
             <motion.div variants={leftItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-              <div style={{ padding: "14px 16px" }}>
+              <div style={{ padding: "10px 14px" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                   <div style={sectionHeader}>RESUME PREVIOUS SESSION</div>
                   <button
@@ -522,7 +522,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     {s.latestSnapshot.openApps.length} app(s) • {s.latestSnapshot.openTabs.length} browser tab(s)
                   </div>
                 )}
-                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap", paddingBottom: 4 }}>
+                <div style={{ display: "flex", gap: 4, marginTop: 6, paddingBottom: 2 }}>
                   {resumePreviewItems.slice(0, 8).map((item: DashboardResourceItem, i: number) => {
                     const { Icon, color } = resourceIcon(item.resourceType);
                     const appIcon = resolveNativeAppIcon(item, appIconMap);
@@ -535,15 +535,15 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                           try { void launchResource(item.resourceType, item.resourceValue); } catch {}
                         }}
                         style={{
-                          width: 34, height: 34, borderRadius: 9, background: `${color}15`,
+                          width: 26, height: 26, borderRadius: 7, background: `${color}15`,
                           border: `1px solid ${color}30`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
                           transition: "all 0.2s ease"
                         }}
                       >
                         {toAppIconSrc(appIcon) ? (
-                          <img src={toAppIconSrc(appIcon)} alt={item.label} style={{ width: 20, height: 20, objectFit: "contain" }} />
+                          <img src={toAppIconSrc(appIcon)} alt={item.label} style={{ width: 15, height: 15, objectFit: "contain" }} />
                         ) : (
-                          <Icon size={18} color={color} />
+                          <Icon size={14} color={color} />
                         )}
                       </div>
                     );
@@ -558,7 +558,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   onClick={() => void handleResume()}
                   className="glow-cyan"
                   style={{
-                    width: "100%", marginTop: 8, padding: "8px 0",
+                    width: "100%", marginTop: 6, padding: "6px 0",
                     background: "linear-gradient(135deg, rgba(6,182,212,0.25), rgba(139,92,246,0.15))",
                     border: "1px solid rgba(6,182,212,0.4)", borderRadius: 10,
                     color: "#22d3ee", fontSize: 12.5, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
@@ -573,7 +573,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         {/* ── CENTER COLUMN (col-span-5) ── */}
-        <div style={{ gridColumn: "span 5", display: "flex", justifyContent: "center", alignItems: "center", minHeight: 0, minWidth: 0 }}>
+        <div className="sdes-dash-col-center" style={{ display: "flex", justifyContent: "center", alignItems: "center", minWidth: 0 }}>
           <motion.div
             data-tour="dashboard-timer"
             variants={centerTimerVariants}
@@ -622,7 +622,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         {/* ── RIGHT COLUMN (col-span-4) ── */}
-        <div style={{ gridColumn: "span 4", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, minWidth: 0 }}>
+        <div className="sdes-dash-col-right" style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
 
           {/* CARD 4: UPCOMING SCHEDULE */}
           <motion.div variants={rightItemVariants} initial="hidden" animate="show" className="dashboard-card" style={glassCard} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
@@ -631,7 +631,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   <div style={sectionHeader}>UPCOMING SCHEDULE</div>
                   <Calendar size={14} color="#06b6d4" />
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+                <div className="sdes-dash-schedule" style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
                   {(() => {
                     const activeItems = (zeroState ? [] : s?.upcomingSchedule ?? [])
                       .filter(item => item.status !== "completed")
@@ -739,7 +739,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                     </span>
                   </button>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, marginTop: 10, marginBottom: 8, justifyItems: "center" }}>
+                <div className="sdes-dash-rings" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, marginTop: 10, marginBottom: 8, justifyItems: "center" }}>
                   <HealthRing pct={h ? Math.round(h.cpuUsagePercent) : 0} label="CPU" color="#06b6d4" />
                   <HealthRing pct={h ? Math.round(h.memoryUsedPercent) : 0} label="RAM" color="#8b5cf6" />
                   <HealthRing pct={h ? Math.round(h.diskUsagePercent) : 0} label="DISK" color="#a855f7" />
@@ -801,11 +801,11 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
       </div>
 
       {/* ═══ BOTTOM: 5-COL GRID ═══ */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 14, minHeight: 0, alignItems: "stretch" }}>
+      <div className="sdes-dash-bottom-grid">
 
         {/* CARD 6a: PRODUCTIVITY TREND */}
-        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 2", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-            <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card sdes-dash-bottom-wide" style={{ ...glassCard, display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={sectionHeader}>PRODUCTIVITY TREND</div>
                 <GlassSelect
@@ -816,10 +816,13 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   minWidth={94}
                 />
               </div>
-              <div style={{ marginTop: 8 }}>
-                <ProductivityChart data={zeroState ? [0, 0, 0, 0, 0, 0, 0, 0] : trendScores} />
+              <div style={{ marginTop: 4 }}>
+                <ProductivityChart
+                  data={trend?.scores.slice(-trendDays) ?? []}
+                  labels={trend?.labels.slice(-trendDays) ?? []}
+                />
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginTop: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginTop: 6 }}>
                 {[
                   {
                     label: "Avg Focus Score",
@@ -839,9 +842,9 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                   },
                 ].map((stat, i) => (
                   <div key={i} style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 9.5, letterSpacing: "0.02em", marginBottom: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{stat.label}</div>
+                    <div style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 9.5, letterSpacing: "0.02em", marginBottom: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{stat.label}</div>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                      <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 18, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1 }}>{stat.value}</div>
+                      <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 16, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1 }}>{stat.value}</div>
                     </div>
                   </div>
                 ))}
@@ -852,7 +855,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
                 const goalMin = s?.dailyGoalMinutes ?? 480;
                 const pct = Math.min(100, Math.round((doneMin / Math.max(goalMin, 1)) * 100));
                 return (
-                  <div style={{ marginTop: 10 }}>
+                  <div style={{ marginTop: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
                       <span style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 9.5, letterSpacing: "0.04em", fontWeight: 700 }}>DAILY GOAL</span>
                       <span style={{ color: "#22d3ee", fontSize: 9.5, fontWeight: 800 }}>
@@ -874,8 +877,8 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
           </motion.div>
 
         {/* CARD 6b: ENFORCEMENT LOG */}
-        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-            <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%" }}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card sdes-dash-bottom-card" style={{ ...glassCard, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", height: "100%" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                 <div style={{ ...sectionHeader, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>ENFORCEMENT LOG</div>
                 <button
@@ -923,8 +926,8 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
         </motion.div>
 
         {/* CARD 6c: RECOMMENDED RESOURCES */}
-        <motion.div data-tour="dashboard-resources-card" variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-            <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
+        <motion.div data-tour="dashboard-resources-card" variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card sdes-dash-bottom-card" style={{ ...glassCard, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
               <div>
                 <div style={{ ...sectionHeader, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>RECOMMENDED RESOURCES</div>
                 <div style={{ display: "flex", gap: 4, marginTop: 8, marginBottom: 8 }}>
@@ -997,14 +1000,14 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
           </motion.div>
 
         {/* CARD 6d: TODAY'S MISSION */}
-        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card" style={{ ...glassCard, gridColumn: "span 1", overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
-            <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
+        <motion.div variants={bottomItemVariants} initial="hidden" animate="show" className="dashboard-card sdes-dash-bottom-card" style={{ ...glassCard, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }} onMouseEnter={e => hoverCard(e, true)} onMouseLeave={e => hoverCard(e, false)}>
+            <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", height: "100%", justifyContent: "space-between" }}>
               <div>
                 <div style={sectionHeader}>TODAY'S MISSION</div>
-                <div style={{ display: "flex", justifyContent: "center", marginTop: 8, marginBottom: 8 }}>
+                <div style={{ display: "flex", justifyContent: "center", marginTop: 6, marginBottom: 4 }}>
                   <Ring
                     pct={zeroState ? 0 : (s?.todayMission?.percentComplete ?? 0)}
-                    size={76} stroke={7} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)"
+                    size={64} stroke={6} color="#06b6d4" glow="#06b6d4" bg="rgba(6,182,212,0.08)"
                   >
                     <div style={{ textAlign: "center" }}>
                       <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 18, fontWeight: 900, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1 }}>

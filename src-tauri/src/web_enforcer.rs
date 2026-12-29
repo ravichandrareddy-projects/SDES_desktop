@@ -224,6 +224,7 @@ pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
     let router = Router::new()
         .route("/health", get(health))
         .route("/api/check-url", post(check_url))
+        .route("/api/focus-clock", post(focus_clock))
         .route("/api/extension-heartbeat", post(extension_heartbeat))
         .route("/api/mobile-sync", get(mobile_sync))
         .route("/api/mobile-heartbeat", post(mobile_heartbeat))
@@ -677,6 +678,21 @@ async fn handle_socket(mut socket: WebSocket, _state: Arc<WebEnforcerState>) {
     eprintln!("[SDES Web Enforcer] Browser extension WebSocket disconnected.");
 }
 
+// Read-only clock for the block page. Polling here never logs a second violation.
+async fn focus_clock(State(state): State<Arc<WebEnforcerState>>) -> Result<Json<serde_json::Value>, StatusCode> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = state.pool.get().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let session = guardian::read_session_public(&conn).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let until = session.schedule_id.filter(|_| session.is_active)
+            .and_then(|id| block_end_epoch_ms(&conn, id));
+        Ok(Json(serde_json::json!({
+            "active": session.is_active, "focusUntilMs": until,
+            "task": if session.is_active { session.task_name } else { None },
+            "nextMs": guardian::next_focus_ms(&conn)
+        })))
+    }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
 async fn check_url(
     State(state): State<Arc<WebEnforcerState>>,
     Json(body): Json<CheckUrlRequest>,
@@ -798,7 +814,7 @@ fn evaluate_url(pool: &DbPool, url: &str, title: Option<&str>) -> Result<CheckUr
 }
 
 /// End of the given schedule block today, as Unix epoch milliseconds.
-fn block_end_epoch_ms(conn: &rusqlite::Connection, schedule_id: i64) -> Option<i64> {
+pub(crate) fn block_end_epoch_ms(conn: &rusqlite::Connection, schedule_id: i64) -> Option<i64> {
     use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
     let (date, end): (String, String) = conn
         .query_row(

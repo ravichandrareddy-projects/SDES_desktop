@@ -9,15 +9,23 @@ import { getSystemSettings, updateSystemSetting, inTauriShell } from "../lib/tau
 export interface ThemeOption {
   id: string;
   label: string;
+  preview: string;
+  accent: string;
 }
 
 export const THEME_OPTIONS: ThemeOption[] = [
-  { id: "aurora_night",  label: "Aurora Night" },
-  { id: "skinPlain",     label: "Carbon Matte" },
-  { id: "galaxy",        label: "Galaxy" },
-  { id: "seabath",       label: "Sea Bath" },
-  { id: "greenForest",   label: "Green Forest" },
-  { id: "light",         label: "Nordic Frost" },
+  { id: "greenForest",     label: "Green Forest",     preview: "linear-gradient(135deg, #071f14, #14532d, #22c55e)", accent: "#4ade80" },
+  { id: "aurora_night",    label: "Aurora Night",     preview: "linear-gradient(135deg, #04091a, #0e3a5c, #06b6d4)", accent: "#22d3ee" },
+  { id: "galaxy",          label: "Galaxy",           preview: "linear-gradient(135deg, #09061f, #3b0764, #a855f7)", accent: "#c084fc" },
+  { id: "seabath",         label: "Sea Bath",         preview: "linear-gradient(135deg, #041524, #0c4a6e, #0ea5e9)", accent: "#38bdf8" },
+  { id: "skinPlain",       label: "Carbon Matte",     preview: "linear-gradient(135deg, #161413, #292524, #78716c)", accent: "#e89b6e" },
+  { id: "light",           label: "Nordic Frost",     preview: "linear-gradient(135deg, #0f172a, #1e3a5f, #7dd3fc)", accent: "#38bdf8" },
+  { id: "crimsonNight",    label: "Crimson Ember",    preview: "linear-gradient(135deg, #140507, #4c0519, #e11d48)", accent: "#fb7185" },
+  { id: "midnightGold",    label: "Midnight Gold",    preview: "linear-gradient(135deg, #080b18, #271f09, #d97706)", accent: "#fbbf24" },
+  { id: "cyberpunkNeon",   label: "Cyberpunk Neon",   preview: "linear-gradient(135deg, #0d0221, #4a044e, #ec4899)", accent: "#f472b6" },
+  { id: "synthwaveSunset", label: "Synthwave Sunset", preview: "linear-gradient(135deg, #1a0b2e, #6d28d9, #fb923c)", accent: "#fdba74" },
+  { id: "royalEmerald",    label: "Obsidian Emerald", preview: "linear-gradient(135deg, #020806, #064e3b, #10b981)", accent: "#34d399" },
+  { id: "arcticSlate",     label: "Arctic Slate",     preview: "linear-gradient(135deg, #0c1220, #1e293b, #60a5fa)", accent: "#93c5fd" },
 ];
 
 export const DEFAULT_APPEARANCE = {
@@ -44,12 +52,18 @@ export const AURORA_DEFAULTS = {
 };
 
 export const THEME_DEFAULTS: Record<string, { titlebarBg: string; sidebarText: string; tabActiveColor: string; tabTextColor: string; glassTint: string }> = {
-  aurora_night: { titlebarBg: "transparent", sidebarText: "#94a3b8", tabActiveColor: "#22d3ee", tabTextColor: "#cbd5e1", glassTint: "#0d1626" },
-  skinPlain:    { titlebarBg: "transparent", sidebarText: "#b8a89f", tabActiveColor: "#e89b6e", tabTextColor: "#c7b9b0", glassTint: "#201c1a" },
-  galaxy:       { titlebarBg: "transparent", sidebarText: "#d8b4fe", tabActiveColor: "#c084fc", tabTextColor: "#cbd5e1", glassTint: "#0b0d24" },
-  seabath:      { titlebarBg: "transparent", sidebarText: "#a5f3fc", tabActiveColor: "#22d3ee", tabTextColor: "#cbd5e1", glassTint: "#051929" },
-  greenForest:  { titlebarBg: "transparent", sidebarText: "#bbf7d0", tabActiveColor: "#4ade80", tabTextColor: "#e2e8f0", glassTint: "#0a1f12" },
-  light:        { titlebarBg: "transparent", sidebarText: "#e2e8f0", tabActiveColor: "#38bdf8", tabTextColor: "#e2e8f0", glassTint: "#0f172a" },
+  aurora_night:    { titlebarBg: "transparent", sidebarText: "#94a3b8", tabActiveColor: "#22d3ee", tabTextColor: "#cbd5e1", glassTint: "#0d1626" },
+  skinPlain:       { titlebarBg: "transparent", sidebarText: "#b8a89f", tabActiveColor: "#e89b6e", tabTextColor: "#c7b9b0", glassTint: "#201c1a" },
+  galaxy:          { titlebarBg: "transparent", sidebarText: "#d8b4fe", tabActiveColor: "#c084fc", tabTextColor: "#cbd5e1", glassTint: "#120c2d" },
+  seabath:         { titlebarBg: "transparent", sidebarText: "#a5f3fc", tabActiveColor: "#22d3ee", tabTextColor: "#cbd5e1", glassTint: "#051d30" },
+  greenForest:     { titlebarBg: "transparent", sidebarText: "#bbf7d0", tabActiveColor: "#4ade80", tabTextColor: "#e2e8f0", glassTint: "#0a1f12" },
+  light:           { titlebarBg: "transparent", sidebarText: "#e2e8f0", tabActiveColor: "#38bdf8", tabTextColor: "#e2e8f0", glassTint: "#0f1e35" },
+  crimsonNight:    { titlebarBg: "transparent", sidebarText: "#fecdd3", tabActiveColor: "#fb7185", tabTextColor: "#ffe4e6", glassTint: "#22070d" },
+  midnightGold:    { titlebarBg: "transparent", sidebarText: "#fde68a", tabActiveColor: "#fbbf24", tabTextColor: "#fef3c7", glassTint: "#1b1508" },
+  cyberpunkNeon:   { titlebarBg: "transparent", sidebarText: "#f5d0fe", tabActiveColor: "#f472b6", tabTextColor: "#fae8ff", glassTint: "#1b0629" },
+  synthwaveSunset: { titlebarBg: "transparent", sidebarText: "#fed7aa", tabActiveColor: "#fb923c", tabTextColor: "#ffedd5", glassTint: "#23102d" },
+  royalEmerald:    { titlebarBg: "transparent", sidebarText: "#a7f3d0", tabActiveColor: "#34d399", tabTextColor: "#d1fae5", glassTint: "#041610" },
+  arcticSlate:     { titlebarBg: "transparent", sidebarText: "#bfdbfe", tabActiveColor: "#60a5fa", tabTextColor: "#dbeafe", glassTint: "#111c2f" },
 };
 
 /* ─────────────────────────────────────────────
@@ -317,15 +331,16 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     applyCssVars(currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor);
   }, [currentFont.family, borderRadius, subtextColor, glassBlur, glassOpacity, glassTint, titleColor, headingColor, titlebarBgColor, sidebarTextColor, tabActiveColor, tabTextColor]);
 
-  /* ── Apply theme body class whenever theme changes ── */
+  /* ── Apply theme body class whenever theme changes (never clobber unrelated classes) ── */
   useEffect(() => {
-    // Remove any old theme-* classes
-    document.body.className = document.body.className
-      .replace(/\btheme-\S+/g, '')
-      .trim();
-    // Add new theme class (aurora_night is the default, no class needed)
-    if (themeId && themeId !== 'aurora_night') {
+    const toRemove = Array.from(document.body.classList).filter(c => c.startsWith("theme-"));
+    for (const c of toRemove) document.body.classList.remove(c);
+    if (themeId && themeId !== "aurora_night") {
       document.body.classList.add(`theme-${themeId}`);
+    }
+    const defaults = THEME_DEFAULTS[themeId];
+    if (defaults) {
+      document.documentElement.style.setProperty("--accent-color", defaults.tabActiveColor);
     }
   }, [themeId]);
 
@@ -363,7 +378,14 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const customGlassTint = allSettingsRef.current[`theme_${idLower}_glass_tint`];
     const nextTint = customGlassTint || defaults.glassTint;
     setGlassTintVal(nextTint);
+    document.documentElement.style.setProperty("--accent-color", defaults.tabActiveColor);
     persist("glass_tint", nextTint);
+    // Also immediately sync body class so visual transition is instant even before next tick.
+    const toRemove = Array.from(document.body.classList).filter(c => c.startsWith("theme-"));
+    for (const c of toRemove) document.body.classList.remove(c);
+    if (id && id !== "aurora_night") {
+      document.body.classList.add(`theme-${id}`);
+    }
   }, [persist]);
 
   const setFont = useCallback((id: string) => {

@@ -1,0 +1,74 @@
+SDES V3 ? PRIVACY POLICY, DATA DISCLOSURE & END-USER LICENSE AGREEMENT
+Version 0.2.0 (Pre-Release Build)
+========================================================================
+
+Please read these terms carefully before installing or using SDES V3
+("the Software"). By clicking "I Agree" and installing the Software,
+you acknowledge and accept this Privacy Policy, Local Monitoring
+Disclosure, and End-User License Agreement.
+
+1. PRIVACY POLICY & LOCAL-FIRST DATA
+------------------------------------------------------------------------
+SDES V3 is designed as a local-first desktop focus engine.
+- Your schedules, focus history, app rules, preferences, productivity
+  metrics, and workspace snapshots are stored locally on your computer
+  in a local SQLite database.
+- Sensitive values such as passwords and API keys are protected locally
+  using Argon2 hashing and your operating system's secure credential
+  store (Windows Credential Manager).
+- SDES V3 does NOT sell your personal data, run advertising trackers,
+  capture keystrokes, or record screenshots of your screen.
+
+2. LOCAL FOCUS MONITORING & ENFORCEMENT DISCLOSURE
+------------------------------------------------------------------------
+To enforce focus sessions you configure:
+- SDES V3 reads the list of running applications and the active
+  foreground window on your computer to check whether an app is on
+  your allowed or blocked list.
+- Depending on your Settings > Focus Engine choice:
+  * "Close app" closes distracting apps you blocked during active focus.
+  * "Block app" displays a foreground overlay without terminating apps.
+- If you install the optional SDES Focus Guardian browser extension, it
+  communicates strictly with the local SDES desktop service on
+  127.0.0.1:4721 to block or allow browser sites according to your
+  active schedule.
+- You can pause, adjust rules, or disable focus enforcement in Settings
+  (protected by your emergency password if configured).
+
+3. OPTIONAL INTEGRATIONS & THIRD-PARTY SERVICES
+------------------------------------------------------------------------
+- AI Coach / Scheduler (Bring Your Own Key): Only when you enter your
+  own API key and explicitly request AI generation does SDES V3 send
+  your prompt to the provider you selected (Groq, OpenAI, Google Gemini,
+  Anthropic, or OpenRouter). Those requests are governed by the
+  respective provider's privacy policy and terms.
+- Optional Mobile Companion Pairing: Pairing an Android companion runs
+  over your local network only when you initiate pairing.
+- Optional Auto-Updates: Checking for updates contacts the configured
+  update source only to verify version availability and download signed
+  releases.
+
+4. DATA RETENTION, UNINSTALL & CONTROL
+------------------------------------------------------------------------
+- You may clear local data, change settings, or uninstall SDES V3 at
+  any time through Windows Settings > Installed Apps.
+- Removing the Software removes the application and disables any
+  startup registration it created.
+
+5. END-USER LICENSE & PRE-RELEASE TERMS
+------------------------------------------------------------------------
+- SDES V3 is provided for personal productivity and authorized tester
+  evaluation. Pre-release tester builds require a valid tester access
+  code to unlock.
+- You agree not to reverse engineer, redistribute without permission,
+  or use the Software to unlawfully monitor any device without the
+  device owner's knowledge and consent.
+- The Software is provided "AS IS", without warranties of any kind,
+  express or implied. In no event shall the authors or contributors be
+  liable for any claim, data loss, interrupted work, or damages arising
+  from the use of the Software.
+
+6. SUPPORT & UPDATES
+------------------------------------------------------------------------
+By continuing installation, you agree to be bound by this Privacy Policy
+and License Agreement. Click "I Agree" to install SDES V3.

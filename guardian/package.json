@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild scene.ts --bundle --minify --format=esm --target=es2021 --outfile=../sdes-browser-extension/guardian.js"
+  },
+  "devDependencies": { "esbuild": "0.27.7", "three": "0.179.1" }
+}

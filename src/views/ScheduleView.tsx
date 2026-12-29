@@ -131,7 +131,8 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
     setBlocks(sorted);
     toast.success(moved ? `Arranged — moved ${moved} overlapping block${moved === 1 ? "" : "s"}. Save to keep it.` : "Blocks are in order — no overlaps.");
   };
-  const [dayView, setDayView] = useState("Day");
+  const [dayView, setDayView] = useState("Today");
+  const [tomorrowCount, setTomorrowCount] = useState(0);
   const [scanStats, setScanStats] = useState<SystemScanStats | null>(null);
   const [assessmentOpen, setAssessmentOpen] = useState(false);
   const [assessmentScheduleId, setAssessmentScheduleId] = useState<number | null>(null);
@@ -157,9 +158,45 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
     return () => window.removeEventListener("click", handleGlobalClick);
   }, []);
 
+  const localDateStamp = (offsetDays: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  const formatShortDate = (stamp: string) => {
+    const [y, m, day] = stamp.split("-").map(Number);
+    if (!y || !m || !day) return stamp;
+    return new Date(y, m - 1, day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  };
+
   const loadBlocks = useCallback(async () => {
-    try { setBlocks(await fetchDaySchedule()); } catch { /* empty */ }
-  }, []);
+    try {
+      const todayStr = localDateStamp(0);
+      const tmrwStr = localDateStamp(1);
+      if (dayView === "Tomorrow") {
+        const list = await fetchDaySchedule(tmrwStr);
+        setBlocks(list);
+        setTomorrowCount(list.length);
+      } else if (dayView === "Next 7 Days") {
+        const results = await Promise.all(
+          Array.from({ length: 7 }, (_, i) => fetchDaySchedule(localDateStamp(i))),
+        );
+        const merged = results
+          .flat()
+          .sort((a, b) => (a.date_stamp || todayStr).localeCompare(b.date_stamp || todayStr) || a.start_time.localeCompare(b.start_time));
+        setBlocks(merged);
+        setTomorrowCount(results[1]?.length ?? 0);
+      } else {
+        const [todayList, tmrwList] = await Promise.all([
+          fetchDaySchedule(todayStr),
+          fetchDaySchedule(tmrwStr),
+        ]);
+        setBlocks(todayList);
+        setTomorrowCount(tmrwList.length);
+      }
+    } catch { /* empty */ }
+  }, [dayView]);
 
   const handleDeleteBlock = (block: DayScheduleBlock) => {
     setDeletingBlock(block);
@@ -455,20 +492,49 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                 </div>
                 <GlassSelect
                   value={dayView}
-                  options={["Day View", "Week View", "Month View"]}
+                  options={["Today", "Tomorrow", "Next 7 Days"]}
                   onChange={setDayView}
                   ariaLabel="Schedule view granularity"
-                  minWidth={108}
+                  minWidth={118}
                 />
               </div>
             </div>
 
             <div style={{ maxWidth: 800, margin: "0 auto" }}>
               {blocks.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted, #475569)" }}>
+                <div style={{ textAlign: "center", padding: "var(--schedule-empty-space, 40px) 0", color: "var(--text-muted, #475569)" }}>
                   <Calendar size={32} style={{ marginBottom: 12, opacity: 0.5 }} />
-                  <div style={{ fontSize: 14, fontWeight: 600 }}>No schedule generated yet</div>
-                  <div style={{ fontSize: 12, marginTop: 4 }}>Enter your goals in the AI generator and click "Generate Schedule"</div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>
+                    {dayView === "Tomorrow"
+                      ? "No schedule for tomorrow yet"
+                      : dayView === "Next 7 Days"
+                        ? "No schedule for the next 7 days yet"
+                        : "No schedule generated yet"}
+                  </div>
+                  <div style={{ fontSize: 12, marginTop: 4 }}>
+                    {dayView === "Today" && tomorrowCount > 0
+                      ? `${tomorrowCount} session${tomorrowCount === 1 ? "" : "s"} scheduled for Tomorrow.`
+                      : 'Enter your goals in the AI generator and click "Generate Schedule"'}
+                  </div>
+                  {dayView === "Today" && tomorrowCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDayView("Tomorrow")}
+                      style={{
+                        marginTop: 12,
+                        padding: "7px 14px",
+                        borderRadius: 9,
+                        background: "rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.16)",
+                        border: "1px solid rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.45)",
+                        color: "var(--tab-active-color, #4ade80)",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      View Tomorrow ({tomorrowCount}) →
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div style={{ position: "relative", paddingLeft: 106 }}>
@@ -485,8 +551,8 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                     const [eh, em] = block.end_time.split(":").map(Number);
                     const startMins = sh * 60 + sm;
                     const endMins = eh * 60 + em;
-                    const isCurrent = nowMins >= startMins && nowMins < endMins;
-                    const isPast = nowMins >= endMins;
+                    const isBlockToday = !block.date_stamp || block.date_stamp === localDateStamp(0);
+                    const isPast = isBlockToday && nowMins >= endMins;
                     const durationMins = endMins - startMins;
 
                     return (
@@ -505,12 +571,18 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
 
                         {/* Timestamp label */}
                         <div style={{
-                          position: "absolute", left: -106, top: 11,
-                          width: 56, textAlign: "right",
+                          position: "absolute", left: -106, top: dayView !== "Today" ? 6 : 11,
+                          width: 60, textAlign: "right",
                           color: "var(--text-primary, #e2e8f0)",
                           fontSize: 11, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                           fontWeight: 600,
+                          lineHeight: 1.15,
                         }}>
+                          {dayView !== "Today" && block.date_stamp && (
+                            <div style={{ fontSize: 9, color: "var(--tab-active-color, #4ade80)", fontWeight: 700, opacity: 0.9 }}>
+                              {formatShortDate(block.date_stamp)}
+                            </div>
+                          )}
                           {format12h(block.start_time)}
                         </div>
 
@@ -746,7 +818,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
         </div>
 
         {/* ═══ RIGHT COLUMN — col-span-4 equivalent ═══ */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="sdes-schedule-details" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 
           {/* CARD 1: AI SUMMARY */}
           <motion.div variants={slideRightBlock} initial="hidden" animate="show">
@@ -763,7 +835,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               {statsRows.map((row, i) => (
                 <div key={i} style={{
                   display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: "10px 0", borderBottom: i < statsRows.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
+                  padding: "var(--schedule-row-space, 10px) 0", borderBottom: i < statsRows.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
                 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <row.icon size={13} color={row.color} />
@@ -801,7 +873,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               ].map((row, i) => (
                 <div key={i} style={{
                   display: "flex", alignItems: "center", gap: 10,
-                  padding: "12px 14px",
+                  padding: "var(--schedule-row-space, 12px) 14px",
                   borderBottom: i < 2 ? "1px solid rgba(255,255,255,0.05)" : "none",
                   background: row.bg,
                 }}>
@@ -866,7 +938,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
             textAlign: "center",
           }}>
             <div style={{
-              width: 48, height: 48, borderRadius: 14,
+              width: "var(--schedule-icon, 48px)", height: "var(--schedule-icon, 48px)", borderRadius: 14,
               border: "1px solid rgba(6,182,212,0.25)",
               display: "flex", alignItems: "center", justifyContent: "center",
               margin: "0 auto 14px",
@@ -926,8 +998,6 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
             setEditBlockId(null);
           }}
           onSaved={() => {
-            setManualModalOpen(false);
-            setEditBlockId(null);
             void loadBlocks();
             void refresh();
           }}
