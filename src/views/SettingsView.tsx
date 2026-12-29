@@ -15,7 +15,14 @@ import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import UpdateModal from "../components/shared/UpdateModal";
 import TimePickerInput from "../components/shared/TimePickerInput";
-import { check } from "@tauri-apps/plugin-updater";
+import {
+  checkAppUpdate,
+  clearAuthSession,
+  getAuthSession,
+  startBrowserLogin,
+  type SdesAuthSession,
+  type UpdateCheckResult,
+} from "../lib/sdesClientServices";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
 import { useTutorial } from "../context/TutorialContext";
@@ -620,8 +627,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [updateObj, setUpdateObj] = useState<any>(null);
+  const [updateObj, setUpdateObj] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [authSession, setAuthSession] = useState<SdesAuthSession | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
   const [appVersion, setAppVersion] = useState("0.2.0");
   const [aiKeyInput, setAiKeyInput] = useState("");
   const [aiKeyConfigured, setAiKeyConfigured] = useState(false);
@@ -648,9 +657,30 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
     }).catch(() => {});
     const poll = () => getExtensionStatus().then(setExtStatus).catch(() => {});
     poll();
+    void getAuthSession().then(setAuthSession).catch(() => {});
     const iv = setInterval(poll, 5000);
     return () => clearInterval(iv);
   }, [isTauri]);
+
+  const handleBrowserSignIn = async () => {
+    setAuthLoading(true);
+    try {
+      toast.info("Opening browser to sign in with Google or Email…");
+      const session = await startBrowserLogin();
+      setAuthSession(session);
+      toast.success(`Signed in as ${session.email}`);
+    } catch (err: unknown) {
+      toast.error("Browser sign-in failed", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await clearAuthSession();
+    setAuthSession(null);
+    toast.success("Signed out");
+  };
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
@@ -660,18 +690,18 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         setCheckingUpdate(false);
         return;
       }
-      const update = await check();
-      if (update?.available) {
-        setUpdateObj(update);
+      const update = await checkAppUpdate();
+      setUpdateObj(update);
+      if (update.update_available) {
         setShowUpdateModal(true);
-        toast.success(`Update available: v${update.version}`);
+        toast.success(`Update available: v${update.latest_version}`);
       } else {
-        toast.success(`SDES is up to date (v${appVersion}).`);
+        toast.success(`SDES V3 is up to date (v${update.current_version}).`);
       }
-    } catch {
-      // In-app updates aren't configured for this build → send people to the download page.
-      toast.info(`You're on v${appVersion}. Opening the download page to check for a newer version…`, { duration: 6000 });
-      void openExternal(WEBSITE_URL);
+    } catch (err: unknown) {
+      toast.error("Could not reach update server", {
+        description: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setCheckingUpdate(false);
     }
@@ -829,6 +859,48 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "General":
         return (
           <>
+            <div id="sdes-account-auth" />
+            <SectionCard title="SDES Account (Supabase Browser Login)" accentColor="#22c55e" style={{ marginBottom: 16 }}>
+              <SettingRow
+                icon={ShieldCheck}
+                label={authSession ? authSession.display_name || authSession.email : "Not signed in"}
+                sub={
+                  authSession
+                    ? `${authSession.email} · via ${authSession.provider} · Free Early Access (v1)`
+                    : "Sign in via browser with Google or Email (Free Early Access — v1)"
+                }
+                accent="#22c55e"
+                right={
+                  authSession ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      style={{
+                        padding: "7px 14px", borderRadius: 8, cursor: "pointer",
+                        background: "rgba(239,68,68,0.14)", border: "1px solid rgba(239,68,68,0.4)",
+                        color: "#fca5a5", fontSize: 12, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                      }}
+                    >
+                      Sign Out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      onClick={() => void handleBrowserSignIn()}
+                      style={{
+                        padding: "7px 16px", borderRadius: 8, cursor: authLoading ? "wait" : "pointer",
+                        background: "rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.22)",
+                        border: "1px solid rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.55)",
+                        color: "#fff", fontSize: 12, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                      }}
+                    >
+                      {authLoading ? "Waiting for Browser…" : "Continue with Browser →"}
+                    </button>
+                  )
+                }
+              />
+            </SectionCard>
             <div id="sdes-user-profile" />
             <SectionCard title="User Profile" accentColor="#a855f7" style={{ marginBottom: 16 }}>
               <SettingRow icon={User} label="Name / Username" sub="How SDES should address you" accent="#06b6d4"
@@ -2100,8 +2172,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       <UpdateModal
         isOpen={showUpdateModal}
         onClose={() => setShowUpdateModal(false)}
-        updateInfo={updateObj ? { version: updateObj.version, body: updateObj.body, date: updateObj.date } : null}
-        rawUpdateObj={updateObj}
+        updateInfo={updateObj}
       />
     </div>
   );

@@ -33,7 +33,11 @@ mod web_enforcer;
 
 mod startup;
 
+mod supabase_auth;
+
 mod tray;
+
+mod updater;
 
 mod workspace;
 
@@ -283,6 +287,11 @@ pub fn run() {
             commands::verify_password,
             commands::get_extension_status,
             commands::export_analytics_report,
+            updater::check_app_update,
+            updater::download_and_install_update,
+            supabase_auth::start_browser_login,
+            supabase_auth::get_auth_session,
+            supabase_auth::clear_auth_session,
         ])
 
         .build(tauri::generate_context!())

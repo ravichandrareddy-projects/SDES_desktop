@@ -2,6 +2,7 @@ import { EgoWarning } from "./components/Ego";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Toaster } from "sonner";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Bell,
   Settings,
@@ -56,7 +57,7 @@ import StartupSplash from "./components/StartupSplash";
 import { TutorialProvider, useTutorial } from "./context/TutorialContext";
 import TutorialOverlay from "./components/TutorialOverlay";
 import TutorialHubModal from "./components/TutorialHubModal";
-import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
+import { checkAppUpdate, getAuthSession, type SdesAuthSession, type UpdateCheckResult } from "./lib/sdesClientServices";
 import { checkInitStatus } from "./lib/tauriApi";
 import { verifyPassword } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings, getExtensionStatus, type ExtensionStatus } from "./lib/tauriApi";
@@ -125,12 +126,12 @@ function isInteractiveTitlebarTarget(target: HTMLElement): boolean {
   );
 }
 
-async function handleWindowDrag(e: React.MouseEvent) {
+function handleWindowDrag(e: React.MouseEvent) {
   if (e.button !== 0 || e.detail >= 2) return;
   if (isInteractiveTitlebarTarget(e.target as HTMLElement)) return;
+  e.preventDefault();
   try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().startDragging();
+    void getCurrentWindow().startDragging();
   } catch {}
 }
 
@@ -224,8 +225,9 @@ function AppShell() {
   const { bgUrl } = useAppearance();
   const [warningDismissed, setWarningDismissed] = useState(false);
   const [showMobilePairing, setShowMobilePairing] = useState(false);
-  const [autoUpdateObj, setAutoUpdateObj] = useState<any>(null);
+  const [autoUpdateObj, setAutoUpdateObj] = useState<UpdateCheckResult | null>(null);
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
+  const [authSession, setAuthSession] = useState<SdesAuthSession | null>(null);
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const music = useFocusMusic();
   const tutorial = useTutorial();
@@ -400,7 +402,12 @@ function AppShell() {
         });
       });
     }).then(fn => { unlisten = fn; }).catch(() => {});
-    return () => { try { unlisten?.(); } catch {} };
+    void getAuthSession().then(setAuthSession).catch(() => {});
+    let unlistenAuth: (() => void) | undefined;
+    void listen<SdesAuthSession | null>("sdes-auth-updated", (ev) => {
+      setAuthSession(ev.payload ?? null);
+    }).then((fn) => { unlistenAuth = fn; }).catch(() => {});
+    return () => { try { unlisten?.(); } catch {}; try { unlistenAuth?.(); } catch {}; };
   }, []);
 
   useEffect(() => {
@@ -446,8 +453,8 @@ function AppShell() {
       const runAutoUpdateCheck = async () => {
         try {
           if ((window as any).__sdesAutoUpdatesOff === true) return;
-          const update = await checkTauriUpdate();
-          if (update?.available) {
+          const update = await checkAppUpdate();
+          if (update?.update_available) {
             setAutoUpdateObj(update);
             setShowAutoUpdateModal(true);
           }
@@ -611,7 +618,7 @@ function AppShell() {
                     <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
                   </div>
                   <div style={{ lineHeight: 1.05, minWidth: 0, overflow: "hidden" }} data-tauri-drag-region>
-                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SDES V3</div>
+                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SD<span className="sdes-logo-letter-e" data-tauri-drag-region>E</span>S V3</div>
                     <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }} data-tauri-drag-region>Focus Engine</div>
                   </div>
                 </div>
@@ -1035,7 +1042,7 @@ function AppShell() {
               <div className="sdes-topbar-profile-text" style={{ minWidth: 0 }}>
                 <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, letterSpacing: "0.06em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", fontWeight: 600, whiteSpace: "nowrap" }}>Welcome back,</div>
                 <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 12.5, fontWeight: 800, letterSpacing: "0.05em", fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", lineHeight: 1.1, maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {username ? username.toUpperCase() : "NO NAME"}
+                  {username ? username.toUpperCase() : authSession?.display_name ? authSession.display_name.toUpperCase() : authSession?.email ? authSession.email.split("@")[0].toUpperCase() : "SIGN IN"}
                 </div>
               </div>
               <ChevronDown size={14} color="var(--custom-text-muted, #94a3b8)" />
@@ -1168,8 +1175,7 @@ function AppShell() {
         <UpdateModal
           isOpen={showAutoUpdateModal}
           onClose={() => setShowAutoUpdateModal(false)}
-          updateInfo={autoUpdateObj ? { version: autoUpdateObj.version, body: autoUpdateObj.body, date: autoUpdateObj.date } : null}
-          rawUpdateObj={autoUpdateObj}
+          updateInfo={autoUpdateObj}
         />
         <WhatsNewModal
           currentVersion="3.0.0"
@@ -1314,6 +1320,7 @@ function DesktopTitleBar({
     <div
       className="sdes-titlebar"
       style={{
+        position: "relative",
         height: "28px",
         width: "100%",
         background: "#000000",
@@ -1324,8 +1331,10 @@ function DesktopTitleBar({
         justifyContent: "flex-end",
         flexShrink: 0,
         userSelect: "none",
+        WebkitUserSelect: "none",
         zIndex: 10001,
       }}
+      data-tauri-drag-region
       onMouseDown={handleWindowDrag}
       onDoubleClick={async (e) => {
         await handleWindowDoubleClick(e);
@@ -1333,7 +1342,10 @@ function DesktopTitleBar({
       }}
     >
       {/* Drag Area */}
-      <div data-tauri-drag-region style={{ flex: 1, height: "100%" }} />
+      <div
+        data-tauri-drag-region
+        style={{ flex: 1, height: "100%" }}
+      />
 
       {/* Right: Desktop Caption Buttons (Minimize, Maximize/Restore, Full Screen, Close) */}
       <div style={{ display: "flex", height: "100%", alignItems: "stretch" }}>
