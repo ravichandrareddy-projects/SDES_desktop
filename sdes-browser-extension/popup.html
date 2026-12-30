@@ -172,6 +172,14 @@
       padding-top: 8px;
       width: 100%;
     }
+
+    @keyframes sdoes-oe-blink {
+      0%, 100% { color: #ff1e38; opacity: 1; text-shadow: 0 0 8px rgba(255,30,56,0.95), 0 0 16px rgba(255,30,56,0.7); }
+      45% { color: #ff5568; opacity: 1; text-shadow: 0 0 12px rgba(255,65,88,1), 0 0 22px rgba(255,30,56,0.85); }
+      58% { color: #c81028; opacity: 0.48; text-shadow: 0 0 3px rgba(255,30,56,0.25); }
+      70% { color: #ff2640; opacity: 1; text-shadow: 0 0 10px rgba(255,38,64,0.95); }
+    }
+    .sdoes-blink-oe { color: #ff1e38; display: inline-block; animation: sdoes-oe-blink 1.4s ease-in-out infinite; }
   </style>
 </head>
 <body>
@@ -179,8 +187,8 @@
     <div class="brand-row">
       <img class="brand-icon" src="icons/icon48.png" alt="SDOES">
       <div>
-        <h1>SDOES Guardian</h1>
-        <div class="subtitle">Focus Extension v1.2</div>
+        <h1>SD<span class="sdoes-blink-oe">OE</span>S Guardian</h1>
+        <div class="subtitle">Focus Extension v1.5.0</div>
       </div>
     </div>
 
