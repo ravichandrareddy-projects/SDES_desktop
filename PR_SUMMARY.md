@@ -7,7 +7,7 @@
 
 ## Summary of Changes
 1. **In-App Auto-Updater & Silent Restart (`updater.rs`, `UpdateModal.tsx`, `public/version.json`)**
-   - Replaces broken unconfigured `@tauri-apps/plugin-updater` calls with a live HTTPS updater reading `https://sdes-website.vercel.app/version.json` (`no-cache`).
+   - Replaces broken unconfigured `@tauri-apps/plugin-updater` calls with a live HTTPS updater reading `https://sdoes.indevs.in/version.json` (`no-cache`).
    - Streams download progress (`sdes-update-progress`) with live MB and `%`.
    - On Windows, runs NSIS `/S` silently via a detached helper script and automatically relaunches the updated binary.
    - Runs quietly 4s after startup and on demand from **Settings -> Advanced -> Check for updates**.
@@ -27,14 +27,14 @@
    - Added Notepad Block Overlay Demo, EGO Guardian waist rig & directional slash, logo+name splitting card, and YouTube Shorts hiding.
 
 ## Testing Auto-Update (`0.2.0` -> `0.2.1`)
-1. Install `0.2.0` from `https://sdes-website.vercel.app/` (or `SDES_builds/windows/SDES_V3_Setup.exe`).
+1. Install `0.2.0` from `https://sdoes.indevs.in/` (or `SDES_builds/windows/SDES_V3_Setup.exe`).
 2. Bump `"version"` in `src-tauri/tauri.conf.json` to `"0.2.1"`, rebuild Windows NSIS installer.
 3. Copy new `.exe` to `SDES_website/public/SDES_V3_Setup.exe` and update `SDES_website/public/version.json` `"version": "0.2.1"`.
 4. Push `SDES_website` -> Vercel deploys -> open installed `0.2.0` -> auto-update modal appears, downloads with progress bar, installs silently, and restarts into `0.2.1`.
 
 ## Required Vercel & Supabase Config
 - **Vercel Env Vars:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable/anon key only — never `service_role` / `sb_secret_*`).
-- **Supabase Redirect URL:** `https://sdes-website.vercel.app/login`
+- **Supabase Redirect URL:** `https://sdoes.indevs.in/login`
 - **Supabase Providers:** Enable **Google** and **Email**.
 
 ## Security Notes

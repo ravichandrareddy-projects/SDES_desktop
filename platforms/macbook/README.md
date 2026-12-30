@@ -11,5 +11,5 @@ pnpm tauri build --bundles dmg,app
 
 ## Notes
 - macOS objective-c bindings (`objc`) are guarded with `#[cfg(target_os = "macos")]`.
-- Auto-updater reads `macos.url` from `https://sdes-website.vercel.app/version.json`.
+- Auto-updater reads `macos.url` from `https://sdoes.indevs.in/version.json`.
 - Supabase browser login uses loopback callback (`127.0.0.1:<port>/auth/callback`) via the system browser.

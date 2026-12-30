@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-const DEFAULT_MANIFEST_URL: &str = "https://sdes-website.vercel.app/version.json";
+const DEFAULT_MANIFEST_URL: &str = "https://sdoes.indevs.in/version.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
@@ -85,7 +85,7 @@ fn pick_download_url(manifest: &RemoteVersionManifest) -> String {
         .windows
         .as_ref()
         .map(|w| w.url.clone())
-        .unwrap_or_else(|| "https://sdes-website.vercel.app/".to_string())
+        .unwrap_or_else(|| "https://sdoes.indevs.in/".to_string())
 }
 
 #[tauri::command]

@@ -38,7 +38,7 @@ Read this file first before searching the repo. All code lives in standard Tauri
 
 ## Rust Backend (`src-tauri/src/`)
 - `lib.rs` — App builder, plugin init (`opener`, `notification`), all Tauri command registrations.
-- `updater.rs` — Fetches `https://sdes-website.vercel.app/version.json`, streams download (`sdes-update-progress`), Windows silent NSIS `/S` install + detached auto-relaunch script.
+- `updater.rs` — Fetches `https://sdoes.indevs.in/version.json`, streams download (`sdes-update-progress`), Windows silent NSIS `/S` install + detached auto-relaunch script.
 - `supabase_auth.rs` — Daz Studio-style loopback OAuth/email login (`axum` ephemeral `127.0.0.1:0/auth/callback`, CSRF `state`), persists session in SQLite `system_settings`, emits `sdes-auth-updated`.
 - `ego_overlay.rs` — Windows-only foreground block overlay + Notepad Demo + live `RECT` resize tracking.
 - `guardian.rs` / `guardian_watchdog.rs` / `process_policy.rs` — Focus enforcement engine.
@@ -48,7 +48,7 @@ Read this file first before searching the repo. All code lives in standard Tauri
 - `scheduler.rs` / `analytics.rs` / `reports.rs` / `telemetry.rs` / `scanner.rs` / `file_scanner.rs` / `launcher.rs` / `notifications.rs` / `startup.rs` / `tray.rs` / `workspace.rs` / `templates.rs` / `ai_client.rs` — Core subsystems.
 
 ## Config & Packaging (`src-tauri/`)
-- `tauri.conf.json` — App version (`0.2.0`), CSP (allows `sdes-website.vercel.app` & `*.supabase.co`), `licenseFile`, NSIS icon/header/sidebar BMPs.
+- `tauri.conf.json` — App version (`0.2.0`), CSP (allows `sdoes.indevs.in` & `*.supabase.co`), `licenseFile`, NSIS icon/header/sidebar BMPs.
 - `capabilities/default.json` — Window & plugin permissions.
 - `EULA-AND-PRIVACY.txt` — Shown inside Windows installer during installation.
 

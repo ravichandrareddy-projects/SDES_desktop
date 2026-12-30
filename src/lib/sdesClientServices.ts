@@ -27,7 +27,7 @@ export interface SdesAuthSession {
   signed_in_at: string;
 }
 
-export const SDES_WEBSITE_ORIGIN = "https://sdes-website.vercel.app";
+export const SDES_WEBSITE_ORIGIN = "https://sdoes.indevs.in";
 
 export async function checkAppUpdate(): Promise<UpdateCheckResult> {
   if (!inTauriShell()) {

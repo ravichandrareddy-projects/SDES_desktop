@@ -11,5 +11,5 @@ pnpm tauri build --bundles rpm
 
 ## Notes
 - Windows-only modules (`ego_overlay.rs`, `winreg`, `windows` crate) are guarded with `#[cfg(windows)]`.
-- Auto-updater checks `https://sdes-website.vercel.app/version.json`, downloads the `.rpm`, and opens it via `tauri-plugin-opener`.
+- Auto-updater checks `https://sdoes.indevs.in/version.json`, downloads the `.rpm`, and opens it via `tauri-plugin-opener`.
 - Supabase browser login uses the same loopback callback (`127.0.0.1:<port>/auth/callback`) with zero OS-specific registry setup.

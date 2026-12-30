@@ -14,7 +14,7 @@ use crate::commands::AppState;
 use crate::db;
 
 const SESSION_DB_KEY: &str = "sdes_supabase_session";
-const DEFAULT_LOGIN_SITE: &str = "https://sdes-website.vercel.app";
+const DEFAULT_LOGIN_SITE: &str = "https://sdoes.indevs.in";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthSession {
