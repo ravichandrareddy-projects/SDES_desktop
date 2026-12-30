@@ -47,8 +47,8 @@ import {
   type ExtensionStatus,
 } from "../lib/tauriApi";
 
-const WEBSITE_URL = "https://sdes-eight.vercel.app/";
-const REPO_URL = "https://github.com/ravichandrareddy-projects/SDES_desktop";
+const WEBSITE_URL = "https://sdoes.indevs.in/";
+const SUPPORT_EMAIL = "sdoes141225@gmail.com";
 const GROQ_KEYS_URL = "https://console.groq.com/keys";
 
 function detectPlatform(): string {
@@ -2280,8 +2280,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },
                 ...(IS_TESTING_BUILD ? [{ Icon: Sparkles, title: "Open Guided Tutorials", run: () => tutorial.openHub() }] : []),
                 { Icon: Globe2, title: "SDOES website", run: () => void openExternal(WEBSITE_URL) },
-                { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`${REPO_URL}/issues/new`) },
-                { Icon: ExternalLink, title: "Source code on GitHub", run: () => void openExternal(REPO_URL) },
+                { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`mailto:${SUPPORT_EMAIL}?subject=SDOES%20Feedback`) },
               ]).map(({ Icon, title, run }, i) => (
                 <button key={i} title={title} aria-label={title} onClick={run} style={{
                   width: 26, height: 26, borderRadius: 8,
