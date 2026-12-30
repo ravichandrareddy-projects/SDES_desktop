@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import ReportTabs from "./reports/ReportTabs";
 import { getFocusHistoryTrends, type FocusHistoryTrends } from "../lib/tauriApi";
+import { computeFocusStreak } from "../lib/streak";
 import { Clock, Target, CheckCircle, Trophy, Shield, Flame, Play, Calendar, BarChart3, TrendingUp, Brain, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { Ring, MiniSparkline } from "../components/shared";
@@ -139,8 +140,9 @@ export default function FocusHistoryView({ onNavigate }: FocusHistoryViewProps) 
 
   const focusStreak = useMemo(() => {
     if (isZeroState) return "0 Days";
-    return "—";
-  }, [isZeroState]);
+    const s = computeFocusStreak(analytics?.sessions);
+    return `${s.current} ${s.current === 1 ? "Day" : "Days"}`;
+  }, [analytics, isZeroState]);
 
 
   const calendarDays = useMemo(() => {

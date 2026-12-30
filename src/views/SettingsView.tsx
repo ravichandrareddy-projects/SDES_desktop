@@ -696,7 +696,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         setShowUpdateModal(true);
         toast.success(`Update available: v${update.latest_version}`);
       } else {
-        toast.success(`SDOES V3 is up to date (v${update.current_version}).`);
+        toast.success(`SDOES is up to date (v${update.current_version}).`);
       }
     } catch (err: unknown) {
       toast.error("Could not reach update server", {
@@ -2136,7 +2136,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 <img src="/sdes-logo.png" alt="SDOES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
               </div>
               <div>
-                <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDOES V3</div>
+                <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDOES</div>
                 <div style={{ color: "#06b6d4", fontSize: 10, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Engine</div>
               </div>
             </div>

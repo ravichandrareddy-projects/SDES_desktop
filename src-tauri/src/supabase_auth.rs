@@ -45,7 +45,7 @@ fn success_html(email: &str) -> String {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SDOES V3 — Connected</title>
+  <title>SDOES — Connected</title>
   <style>
     body {{
       margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
@@ -71,9 +71,9 @@ fn success_html(email: &str) -> String {
 <body>
   <div class="card">
     <div class="badge">&#10003;</div>
-    <h1>SDOES V3 Connected</h1>
+    <h1>SDOES Connected</h1>
     <p>You are signed in as<span class="email">{safe_email}</span></p>
-    <p style="margin-top:14px;">You can close this browser tab and return to the SDOES V3 app.</p>
+    <p style="margin-top:14px;">You can close this browser tab and return to the SDOES app.</p>
   </div>
   <script>setTimeout(() => {{ try {{ window.close(); }} catch (e) {{}} }}, 1800);</script>
 </body>
@@ -89,12 +89,12 @@ fn error_html(msg: &str) -> String {
     format!(
         r#"<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>SDOES V3 — Sign-In Error</title></head>
+<head><meta charset="utf-8" /><title>SDOES — Sign-In Error</title></head>
 <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#080c12;color:#f8fafc;font-family:sans-serif;">
   <div style="max-width:420px;padding:30px;border-radius:16px;border:1px solid rgba(239,68,68,0.45);background:#120d10;text-align:center;">
     <h1 style="margin:0 0 10px;color:#f87171;">Sign-In Failed</h1>
     <p style="color:#cbd5e1;">{safe_msg}</p>
-    <p style="color:#94a3b8;font-size:13px;">Return to SDOES V3 and try again.</p>
+    <p style="color:#94a3b8;font-size:13px;">Return to SDOES and try again.</p>
   </div>
 </body>
 </html>"#

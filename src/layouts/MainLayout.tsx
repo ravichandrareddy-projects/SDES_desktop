@@ -324,7 +324,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
             </div>
             <div>
               <span className="text-[11px] font-extrabold tracking-widest font-mono text-slate-300">
-                SDOES V3
+                SDOES
               </span>
               <span className="text-[9px] font-semibold text-slate-500 tracking-wider ml-1.5 hidden sm:inline">
                 FOCUS WINDOW SHELL
@@ -445,7 +445,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
                 </div>
                 <div>
                   <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider leading-none">
-                    SDOES V3
+                    SDOES
                   </h3>
                   <span className="text-[9px] text-cyan-400/80 tracking-widest font-semibold uppercase leading-none font-sans">
                     FOCUS SHELL

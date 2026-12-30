@@ -1608,7 +1608,7 @@ pub async fn send_test_os_notification(
     let t = title
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "SDOES V3 Notification Active".to_string());
+        .unwrap_or_else(|| "SDOES Notification Active".to_string());
     let b = body
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())

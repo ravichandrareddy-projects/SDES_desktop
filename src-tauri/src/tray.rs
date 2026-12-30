@@ -22,7 +22,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), String> {
         .map_err(|e| format!("tray menu: {e}"))?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("SDOES V3 Focus Engine")
+        .tooltip("SDOES Focus Engine")
         .menu(&menu)
         .show_menu_on_left_click(true);
 
@@ -101,7 +101,7 @@ fn setup_tray_from_handle(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| format!("tray menu: {e}"))?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("SDOES V3 Focus Engine")
+        .tooltip("SDOES Focus Engine")
         .menu(&menu)
         .show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {

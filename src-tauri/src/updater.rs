@@ -233,7 +233,7 @@ pub async fn download_and_install_update(
             downloaded,
             total: total.max(downloaded),
             percent: 100,
-            status: "Installing update and restarting SDOES V3...".into(),
+            status: "Installing update and restarting SDOES...".into(),
         },
     );
 

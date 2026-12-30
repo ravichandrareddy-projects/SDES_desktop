@@ -6,7 +6,7 @@ use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
 const APP_AUMID: &str = "com.sdes.focus";
-const APP_DISPLAY_NAME: &str = "SDOES V3 Focus Engine";
+const APP_DISPLAY_NAME: &str = "SDOES Focus Engine";
 const NOTIFY_DEDUP_WINDOW: Duration = Duration::from_secs(8);
 
 static RECENT_NOTICES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();

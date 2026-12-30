@@ -174,7 +174,7 @@ fn csv_escape(value: &str) -> String {
 
 fn write_pdf_report(path: &Path, report: &ProductivityReport) -> Result<(), String> {
     let mut body_lines = vec![
-        "SDOES V3 — Productivity Report".to_string(),
+        "SDOES — Productivity Report".to_string(),
         format!("Generated: {}", report.generated_at),
         String::new(),
         "Summary".to_string(),

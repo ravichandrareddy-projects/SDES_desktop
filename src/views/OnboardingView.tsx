@@ -178,7 +178,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
     }
     try {
       await sendTestOsNotification(
-        "SDOES V3 Notification Panel Verified",
+        "SDOES Notification Panel Verified",
         "External laptop alerts are enabled for sessions, completions, and blocks.",
       );
       setTestAlertStatus(`Sent! Check ${notifPanelLabel}.`);
@@ -341,7 +341,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                 <Shield size={32} color="#06b6d4" />
                 <div>
                   <div style={{ color: "#fff", fontSize: 23, fontWeight: 900, letterSpacing: "0.06em" }}>
-                    WELCOME TO SDOES V3
+                    WELCOME TO SDOES
                   </div>
                   <div style={{ color: "#94a3b8", fontSize: 12.5 }}>
                     Strict Discipline Obsessed EGO System — Guided Setup

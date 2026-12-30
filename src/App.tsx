@@ -29,6 +29,7 @@ import {
   Play,
   Pause,
   HelpCircle,
+  Flame,
 } from "lucide-react";
 import FocusMusicView from "./views/FocusMusicView";
 import { useFocusMusic, musicAutoplayEnabled } from "./hooks/useFocusMusic";
@@ -58,6 +59,8 @@ import { TutorialProvider, useTutorial } from "./context/TutorialContext";
 import TutorialOverlay from "./components/TutorialOverlay";
 import TutorialHubModal from "./components/TutorialHubModal";
 import { checkAppUpdate, getAuthSession, type SdesAuthSession, type UpdateCheckResult } from "./lib/sdesClientServices";
+import { computeFocusStreak, type StreakStats } from "./lib/streak";
+import { fetchAnalyticsSummary } from "./lib/tauriApi";
 import { checkInitStatus } from "./lib/tauriApi";
 import { verifyPassword } from "./lib/tauriApi";
 import { inTauriShell, getSystemSettings, getExtensionStatus, type ExtensionStatus } from "./lib/tauriApi";
@@ -228,6 +231,8 @@ function AppShell() {
   const [autoUpdateObj, setAutoUpdateObj] = useState<UpdateCheckResult | null>(null);
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
   const [authSession, setAuthSession] = useState<SdesAuthSession | null>(null);
+  const [streak, setStreak] = useState<StreakStats>({ current: 0, best: 0, activeToday: false, totalDays: 0 });
+  const isTestingBuild = import.meta.env.VITE_APP_CHANNEL === "testing";
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const music = useFocusMusic();
   const tutorial = useTutorial();
@@ -389,6 +394,28 @@ function AppShell() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("sdes-sidebar-state", { detail: sidebarOpen }));
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!inTauriShell()) return;
+    let cancelled = false;
+    const loadStreak = () => {
+      void fetchAnalyticsSummary()
+        .then((a) => {
+          if (!cancelled) setStreak(computeFocusStreak(a?.sessions));
+        })
+        .catch(() => {});
+    };
+    loadStreak();
+    const iv = setInterval(loadStreak, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [current?.isActive]);
 
   useEffect(() => {
     if (!inTauriShell()) return;
@@ -618,7 +645,12 @@ function AppShell() {
                     <img src="/sdes-logo.png" alt="SDOES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
                   </div>
                   <div style={{ lineHeight: 1.05, minWidth: 0, overflow: "hidden" }} data-tauri-drag-region>
-                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SD<span className="sdes-logo-letter-e" data-tauri-drag-region>OE</span>S V3</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 5, color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>
+                      <span data-tauri-drag-region>SD<span className="sdes-logo-letter-e" data-tauri-drag-region>OE</span>S{isTestingBuild ? " V3" : ""}</span>
+                      {isTestingBuild && (
+                        <span style={{ fontSize: 8.5, fontWeight: 800, padding: "1px 4px", borderRadius: 4, background: "rgba(234,179,8,0.2)", border: "1px solid rgba(234,179,8,0.5)", color: "#facc15", letterSpacing: "0.06em" }} data-tauri-drag-region>TEST</span>
+                      )}
+                    </div>
                     <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }} data-tauri-drag-region>Focus Engine</div>
                   </div>
                 </div>
@@ -874,7 +906,39 @@ function AppShell() {
             onMouseDown={handleWindowDrag}
             onDoubleClick={handleWindowDoubleClick}
             >
-              <div style={{ justifySelf: "start" }} data-tauri-drag-region />
+              {/* Left: Tours Button */}
+              <div style={{ justifySelf: "start", display: "flex", alignItems: "center", gap: 8 }} data-tauri-drag-region>
+                <button
+                  type="button"
+                  data-tour="topbar-help-btn"
+                  onClick={() => tutorial.openHub()}
+                  title="Guided Product Tours & Tutorials"
+                  aria-label="Guided Product Tours & Tutorials"
+                  className="sdes-topbar-chip"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    height: 36,
+                    background: "rgba(6,182,212,0.08)",
+                    border: "1px solid rgba(6,182,212,0.28)",
+                    borderRadius: 11,
+                    padding: "0 12px",
+                    color: "#22d3ee",
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    letterSpacing: "0.08em",
+                    fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                    cursor: "pointer",
+                    backdropFilter: "blur(var(--glass-blur, 16px))",
+                    transition: "all 0.2s",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <HelpCircle size={13} color="#22d3ee" />
+                  <span className="sdes-topbar-tours-label">TOURS</span>
+                </button>
+              </div>
               {/* Center: Status Glass Card */}
               <div className="sdes-topbar-chip sdes-topbar-status-card" data-tour="topbar-status" style={{
                 justifySelf: "center",
@@ -974,35 +1038,61 @@ function AppShell() {
               </span>
             </div>
 
-            {/* Guided Tutorials & Help Entry */}
+            {/* Fire Streak Pill (left of Profile) */}
             <button
               type="button"
-              data-tour="topbar-help-btn"
-              onClick={() => tutorial.openHub()}
-              title="Guided Product Tours & Tutorials"
-              aria-label="Guided Product Tours & Tutorials"
+              data-tour="topbar-streak"
+              title={`Current Streak: ${streak.current} day(s) · Best: ${streak.best} day(s) · Active Days: ${streak.totalDays}`}
+              onClick={() => {
+                import("sonner").then(({ toast }) => {
+                  toast.info(`🔥 ${streak.current} Day Streak`, {
+                    description: streak.current > 0
+                      ? `Best streak: ${streak.best} day(s) · ${streak.activeToday ? "Today locked in!" : "Complete a session today to keep it burning!"}`
+                      : "Start a focus session today to ignite your streak!",
+                  });
+                });
+              }}
               className="sdes-topbar-chip"
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                background: "rgba(6,182,212,0.08)",
-                border: "1px solid rgba(6,182,212,0.28)",
+                height: 38,
+                padding: "0 12px",
                 borderRadius: 12,
-                padding: "7px 11px",
-                color: "#22d3ee",
-                fontSize: 10.5,
-                fontWeight: 800,
-                letterSpacing: "0.08em",
-                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
                 cursor: "pointer",
+                background: streak.current > 0
+                  ? "linear-gradient(135deg, rgba(249,115,22,0.22), rgba(239,68,68,0.16))"
+                  : "rgba(255,255,255,0.04)",
+                border: streak.current > 0
+                  ? "1px solid rgba(251,146,60,0.55)"
+                  : "1px solid rgba(255,255,255,0.08)",
+                boxShadow: streak.current > 0 ? "0 0 18px rgba(249,115,22,0.22)" : "none",
                 backdropFilter: "blur(var(--glass-blur, 16px))",
-                transition: "all 0.2s",
+                color: streak.current > 0 ? "#fed7aa" : "var(--custom-text-muted, #94a3b8)",
+                fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                fontWeight: 800,
+                fontSize: 13.5,
                 whiteSpace: "nowrap",
+                flexShrink: 0,
               }}
             >
-              <HelpCircle size={13} color="#22d3ee" />
-              <span className="sdes-topbar-tours-label">TOURS</span>
+              <span className="sdes-fire-wrap">
+                <Flame
+                  size={16}
+                  color={streak.current > 0 ? "#fb923c" : "#64748b"}
+                  fill={streak.current > 0 ? "#f97316" : "none"}
+                  className={streak.current > 0 ? "sdes-fire-active" : ""}
+                />
+                {streak.current > 0 && (
+                  <>
+                    <span className="sdes-fire-ember" />
+                    <span className="sdes-fire-ember e2" />
+                    <span className="sdes-fire-ember e3" />
+                  </>
+                )}
+              </span>
+              <span>{streak.current}</span>
             </button>
 
             {/* Profile Pill */}
@@ -1315,6 +1405,17 @@ function DesktopTitleBar({
 }) {
   const { summary } = useTelemetry();
   const current = summary?.currentTask;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const isTestingBuild = import.meta.env.VITE_APP_CHANNEL === "testing";
+
+  useEffect(() => {
+    const onSidebar = (ev: Event) => {
+      const custom = ev as CustomEvent<boolean>;
+      setSidebarOpen(Boolean(custom.detail));
+    };
+    window.addEventListener("sdes-sidebar-state", onSidebar);
+    return () => window.removeEventListener("sdes-sidebar-state", onSidebar);
+  }, []);
 
   return (
     <div
@@ -1341,6 +1442,29 @@ function DesktopTitleBar({
         onSyncWindowState();
       }}
     >
+      {/* Collapsed-Sidebar Brand Label */}
+      {!sidebarOpen && (
+        <div
+          data-tauri-drag-region
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 12,
+            fontSize: 12,
+            fontWeight: 800,
+            letterSpacing: "0.08em",
+            fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+            color: "#e2e8f0",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span data-tauri-drag-region>
+            SD<span className="sdes-logo-letter-e" data-tauri-drag-region>OE</span>S{isTestingBuild ? " V3" : ""}
+          </span>
+        </div>
+      )}
+
       {/* Drag Area */}
       <div
         data-tauri-drag-region

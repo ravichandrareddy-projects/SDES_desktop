@@ -93,7 +93,7 @@ export default function WhatsNewModal({ currentVersion = "3.0.0", onClose, suppr
               </div>
               <div>
                 <div style={{ color: "#fff", fontSize: 17, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em", lineHeight: 1.1 }}>
-                  What's New in SDOES V3
+                  What's New in SDOES
                 </div>
                 <div style={{ color: "#06b6d4", fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", marginTop: 2 }}>
                   RELEASE NOTES — V{currentVersion}

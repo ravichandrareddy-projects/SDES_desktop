@@ -91,7 +91,7 @@ pub fn register_windows_startup() -> Result<(), String> {
 
     let desktop_file = autostart_dir.join("sdes-v3.desktop");
     let desktop_content = format!(
-        "[Desktop Entry]\nType=Application\nExec=\"{exe_escaped}\"\nName=SDOES V3\nComment=Strict Discipline Obsessed EGO System\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nExec=\"{exe_escaped}\"\nName=SDOES\nComment=Strict Discipline Obsessed EGO System\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
     );
 
     std::fs::write(&desktop_file, desktop_content).map_err(|e| format!("write desktop file: {e}"))?;

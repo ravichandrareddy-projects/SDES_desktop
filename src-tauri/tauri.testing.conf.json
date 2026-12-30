@@ -1,0 +1,21 @@
+{
+  "productName": "SDOES V3",
+  "identifier": "com.sdes.focus",
+  "app": {
+    "windows": [
+      {
+        "title": "SDOES V3 Focus Engine (Testing)",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 540,
+        "preventOverflow": true,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": false,
+        "titleBarStyle": "Overlay"
+      }
+    ]
+  }
+}
