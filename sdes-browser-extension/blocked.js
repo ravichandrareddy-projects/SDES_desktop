@@ -1,4 +1,4 @@
-// SDES Focus Guardian - Blocked Page Script
+// SDOES Focus Guardian - Blocked Page Script
 // Complies with strict Manifest V3 CSP (no inline scripts).
 
 (function () {
@@ -14,7 +14,7 @@
   try { host = new URL(blockedUrl).hostname.replace(/^www\./, "") || host; } catch {}
   if (targetEl) targetEl.textContent = host;
   document.querySelector("sdes-ego").setAttribute("target-name", host);
-  reasonEl.textContent = reason.startsWith("SDES desktop app is not")
+  reasonEl.textContent = reason.startsWith("SDOES desktop app is not")
     ? reason : "This site isn't part of your current focus block.";
   const ego = document.querySelector("sdes-ego");
   const title = document.querySelector("h1");
@@ -44,7 +44,7 @@
     clearTimeout(exitTimer);
     deadline = Number(data.focusUntilMs) || 0;
     if (done) {
-      document.getElementById("mode").textContent = "SDES / FOCUS TIME";
+      document.getElementById("mode").textContent = "SDOES / FOCUS TIME";
       title.textContent = host + " can wait.";
       reasonEl.textContent = "Switch to a site for your current task.";
       ego.removeAttribute("rest");
@@ -59,7 +59,7 @@
   function finish(data) {
     if (!done) {
       done = true;
-      document.getElementById("mode").textContent = "SDES / FOCUS COMPLETE";
+      document.getElementById("mode").textContent = "SDOES / FOCUS COMPLETE";
       title.textContent = "Good job!";
       reasonEl.textContent = "Your focus block is complete. You can use " + host + " again.";
       ego.setAttribute("rest", "");
@@ -91,7 +91,7 @@
       }
     } catch {
       if (deadline && Date.now() >= deadline) {
-        detail.textContent = "Check your next session in SDES.";
+        detail.textContent = "Check your next session in SDOES.";
         clock(0, false);
       }
     } finally { waiting = false; }

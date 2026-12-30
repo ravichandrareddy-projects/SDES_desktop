@@ -1,4 +1,4 @@
-# SDES Desktop — Token-Safe Agent Map
+# SDOES Desktop — Token-Safe Agent Map
 
 Read this file first before searching the repo. All code lives in standard Tauri v2 paths so builds stay cross-platform.
 
@@ -33,7 +33,7 @@ Read this file first before searching the repo. All code lives in standard Tauri
 - `src/components/ui/*` — Standard Radix/shadcn primitives (rarely need editing).
 - `src/views/DashboardView.tsx` — Main focus dashboard (rings, score, resume, trend chart).
 - `src/views/ScheduleView.tsx` — Schedule creator + **Today / Tomorrow / Next 7 Days** views (`fetchDaySchedule(date)`); `ManualScheduleModal.onSaved` refreshes in place without closing wizard.
-- `src/views/SettingsView.tsx` — **SDES Account** (Supabase browser login), **Focus Engine** (Close/Block app + Notepad Demo), **Appearance** (12-theme swatch grid), **Advanced** (Check for updates).
+- `src/views/SettingsView.tsx` — **SDOES Account** (Supabase browser login), **Focus Engine** (Close/Block app + Notepad Demo), **Appearance** (12-theme swatch grid), **Advanced** (Check for updates).
 - `src/views/ApplicationsView.tsx`, `EnforcementView.tsx`, `FilesView.tsx`, `FocusHistoryView.tsx`, `FocusMusicView.tsx`, `ReportsView.tsx`, `RulesView.tsx`, `OnboardingView.tsx`, `MobilePairingModal.tsx` — Feature views.
 
 ## Rust Backend (`src-tauri/src/`)

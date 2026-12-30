@@ -76,7 +76,7 @@ pub fn completed(
         "ego-complete",
         WebviewUrl::App("index.html?ego-complete".into()),
     )
-    .title("SDES · Focus complete")
+    .title("SDOES · Focus complete")
     .decorations(false)
     .resizable(false)
     .inner_size(820., 444.)
@@ -123,7 +123,7 @@ pub fn ego_return(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), St
     if window.label() != LABEL {
         return Err("Not a guardian window".into());
     }
-    let main = app.get_webview_window("main").ok_or("SDES is closed")?;
+    let main = app.get_webview_window("main").ok_or("SDOES is closed")?;
     main.show().map_err(|e| e.to_string())?;
     main.unminimize().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())
@@ -389,7 +389,7 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
     *CURRENT.lock().unwrap() = Some((handle, notice, rect));
     let win =
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?ego-overlay".into()))
-            .title("SDES · EGO")
+            .title("SDOES · EGO")
             .decorations(false)
             .resizable(false)
             .skip_taskbar(true)

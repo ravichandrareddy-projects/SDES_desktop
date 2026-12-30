@@ -145,7 +145,7 @@ pub fn launch_url_safe(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens an existing directory, auto-creating SDES's managed subfolder under Documents when appropriate.
+/// Opens an existing directory, auto-creating SDOES's managed subfolder under Documents when appropriate.
 pub fn launch_folder_safe(raw: &str) -> Result<(), String> {
     let trimmed = raw.trim().trim_matches('"');
     reject_unsafe_path_tokens(trimmed)?;
@@ -189,7 +189,7 @@ fn is_sdes_managed_docs_dir(path: &Path) -> bool {
     let Some(docs) = dirs::document_dir() else {
         return false;
     };
-    path.starts_with(docs.join("SDES"))
+    path.starts_with(docs.join("SDOES"))
 }
 
 fn lookup_installed_app_path(pool: Option<&DbPool>, query: &str) -> Option<String> {

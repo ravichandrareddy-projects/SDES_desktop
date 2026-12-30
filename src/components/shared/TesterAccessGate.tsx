@@ -110,7 +110,7 @@ export default function TesterAccessGate({ onUnlocked }: { onUnlocked: () => voi
           </div>
           <div>
             <div style={{ color: "#ffffff", fontSize: 18, fontWeight: 800, letterSpacing: "0.05em" }}>
-              SDES V3 — Tester Access
+              SDOES V3 — Tester Access
             </div>
             <div style={{ color: "#22d3ee", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em" }}>
               PRIVATE PRE-RELEASE BUILD
@@ -119,7 +119,7 @@ export default function TesterAccessGate({ onUnlocked }: { onUnlocked: () => voi
         </div>
 
         <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.5, margin: "0 0 18px" }}>
-          Enter your 12-character tester access code (<code style={{ color: "#e2e8f0" }}>XXXX-XXXX-XXXX</code>) to unlock SDES V3.
+          Enter your 12-character tester access code (<code style={{ color: "#e2e8f0" }}>XXXX-XXXX-XXXX</code>) to unlock SDOES V3.
         </p>
 
         <div style={{ position: "relative", marginBottom: 10 }}>

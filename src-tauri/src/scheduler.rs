@@ -121,12 +121,12 @@ fn default_book_folder(task_name: &str) -> String {
 
     // Cross-platform Documents dir (Windows / macOS / Linux)
     if let Some(docs) = dirs::document_dir() {
-        return docs.join("SDES").join("Books").join(subfolder).to_string_lossy().to_string();
+        return docs.join("SDOES").join("Books").join(subfolder).to_string_lossy().to_string();
     }
     if let Some(home) = dirs::home_dir() {
         return home
             .join("Documents")
-            .join("SDES")
+            .join("SDOES")
             .join("Books")
             .join(subfolder)
             .to_string_lossy()

@@ -6,7 +6,7 @@ use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
 const APP_AUMID: &str = "com.sdes.focus";
-const APP_DISPLAY_NAME: &str = "SDES V3 Focus Engine";
+const APP_DISPLAY_NAME: &str = "SDOES V3 Focus Engine";
 const NOTIFY_DEDUP_WINDOW: Duration = Duration::from_secs(8);
 
 static RECENT_NOTICES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
@@ -98,14 +98,14 @@ fn linux_notify_send_fallback(title: &str, body: &str) -> Result<(), String> {
 fn dispatch_os_notification(app: &AppHandle, title: &str, body: &str) {
     let plugin_result = app.notification().builder().title(title).body(body).show();
     if let Err(err) = plugin_result {
-        eprintln!("[SDES Notify] plugin notification returned error ({err}); trying native OS fallback");
+        eprintln!("[SDOES Notify] plugin notification returned error ({err}); trying native OS fallback");
         #[cfg(windows)]
         if let Err(ps_err) = windows_powershell_toast(title, body) {
-            eprintln!("[SDES Notify] Windows PowerShell toast fallback failed: {ps_err}");
+            eprintln!("[SDOES Notify] Windows PowerShell toast fallback failed: {ps_err}");
         }
         #[cfg(target_os = "linux")]
         if let Err(lnx_err) = linux_notify_send_fallback(title, body) {
-            eprintln!("[SDES Notify] Linux notify-send fallback failed: {lnx_err}");
+            eprintln!("[SDOES Notify] Linux notify-send fallback failed: {lnx_err}");
         }
     }
 }

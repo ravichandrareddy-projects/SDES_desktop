@@ -126,7 +126,7 @@ class EgoScene extends HTMLElement {
 
   syncContent() {
     if (!this.querySelector("svg")) return;
-    const targetName = this.getAttribute("target-name") || "SDES";
+    const targetName = this.getAttribute("target-name") || "SDOES";
     const icon = this.getAttribute("icon") || "";
     const showIcon = /^data:image\//i.test(icon);
     const initial = Array.from(targetName)[0]?.toUpperCase() || "S";

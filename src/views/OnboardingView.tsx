@@ -178,7 +178,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
     }
     try {
       await sendTestOsNotification(
-        "SDES V3 Notification Panel Verified",
+        "SDOES V3 Notification Panel Verified",
         "External laptop alerts are enabled for sessions, completions, and blocks.",
       );
       setTestAlertStatus(`Sent! Check ${notifPanelLabel}.`);
@@ -341,10 +341,10 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                 <Shield size={32} color="#06b6d4" />
                 <div>
                   <div style={{ color: "#fff", fontSize: 23, fontWeight: 900, letterSpacing: "0.06em" }}>
-                    WELCOME TO SDES V3
+                    WELCOME TO SDOES V3
                   </div>
                   <div style={{ color: "#94a3b8", fontSize: 12.5 }}>
-                    Strict Discipline Enforcement System — Guided Setup
+                    Strict Discipline Obsessed EGO System — Guided Setup
                   </div>
                 </div>
               </div>
@@ -616,8 +616,8 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
 
                 {[
                   { label: "Auto-Launch Scheduled Apps & Websites", sub: "Automatically opens required tools when a scheduled block starts", val: autoLaunch, set: setAutoLaunch },
-                  { label: `Start SDES Automatically on ${osLabel} Sign-In`, sub: "Keeps your focus schedule & workspace resume active after reboot", val: startupEnabled, set: setStartupEnabled },
-                  { label: `External ${notifPanelLabel} Alerts`, sub: "Pops up native laptop alerts outside SDES", val: osNotifications, set: setOsNotifications },
+                  { label: `Start SDOES Automatically on ${osLabel} Sign-In`, sub: "Keeps your focus schedule & workspace resume active after reboot", val: startupEnabled, set: setStartupEnabled },
+                  { label: `External ${notifPanelLabel} Alerts`, sub: "Pops up native laptop alerts outside SDOES", val: osNotifications, set: setOsNotifications },
                 ].map(row => (
                   <div key={row.label} style={{
                     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
@@ -718,7 +718,7 @@ export default function OnboardingView({ onComplete }: OnboardingViewProps) {
                   <Sparkles size={20} color="#a855f7" style={{ flexShrink: 0, marginTop: 2 }} />
                   <div style={{ flex: 1 }}>
                     <h4 style={{ color: "#fff", fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>
-                      Load Bundled SDES Browser Extension
+                      Load Bundled SDOES Browser Extension
                     </h4>
                     <p style={{ color: "#94a3b8", fontSize: 11.5, lineHeight: 1.5, marginBottom: 10 }}>
                       In <strong style={{ color: "#e2e8f0" }}>Chrome / Edge / Brave</strong>, open <strong style={{ color: "#e2e8f0" }}>chrome://extensions</strong> (or <strong style={{ color: "#e2e8f0" }}>edge://extensions</strong>), enable <strong style={{ color: "#e2e8f0" }}>Developer mode</strong>, click <strong style={{ color: "#e2e8f0" }}>Load unpacked</strong>, select <strong style={{ color: "#e2e8f0" }}>sdes-browser-extension</strong>, and turn on <strong style={{ color: "#e2e8f0" }}>Allow in Incognito</strong>. For Firefox, swap <code style={{ color: "#e2e8f0" }}>manifest.firefox.json</code> to <code style={{ color: "#e2e8f0" }}>manifest.json</code> via <strong style={{ color: "#e2e8f0" }}>about:debugging</strong>.

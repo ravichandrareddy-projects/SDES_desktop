@@ -1,12 +1,12 @@
-# SDES Focus Guardian Extension Deployment & Testing Guide
+# SDOES Focus Guardian Extension Deployment & Testing Guide
 
-This guide details how to load, configure, test, and distribute the **SDES Focus Guardian (Manifest V3)** companion browser extension.
+This guide details how to load, configure, test, and distribute the **SDOES Focus Guardian (Manifest V3)** companion browser extension.
 
 ---
 
 ## 1. Prerequisites
 - **Google Chrome** (or any Chromium-based browser like Microsoft Edge, Brave, or Opera).
-- The **SDES V3 Desktop App** running locally. The app hosts a local enforcement server at `http://127.0.0.1:4721`.
+- The **SDOES V3 Desktop App** running locally. The app hosts a local enforcement server at `http://127.0.0.1:4721`.
 
 ---
 
@@ -21,7 +21,7 @@ To load the extension locally for testing and development:
    ```
 3. Toggle the **Developer mode** switch in the top-right corner to **ON**.
 4. Click the **Load unpacked** button in the top-left menu.
-5. In the **SDES V3 Desktop App**, click **Open Extension Folder** (in Onboarding Step 4) or select your extracted `sdes-browser-extension` folder directly:
+5. In the **SDOES V3 Desktop App**, click **Open Extension Folder** (in Onboarding Step 4) or select your extracted `sdes-browser-extension` folder directly:
    ```text
    <repo-or-install-dir>/sdes-browser-extension
    ```
@@ -29,14 +29,14 @@ To load the extension locally for testing and development:
 
 ---
 
-## 3. Testing Integration with the SDES V3 Desktop App
+## 3. Testing Integration with the SDOES V3 Desktop App
 
 ### Test 1: Empty and Internal Pages (Pass-Through)
 - **Action**: Open a new blank tab, go to `about:blank`, or open `chrome://settings`.
 - **Expected Outcome**: The extension does nothing. No background network requests are fired, and the page loads instantly.
 
 ### Test 2: Unrestricted Browsing (No Focus Session Active)
-- **Action**: Keep the SDES Desktop App open, but ensure no focus session is active. Visit any website (e.g., `youtube.com`).
+- **Action**: Keep the SDOES Desktop App open, but ensure no focus session is active. Visit any website (e.g., `youtube.com`).
 - **Expected Outcome**: The local server evaluates the request, allows it, and you can browse freely.
 
 ### Test 3: Enforcement Block (Active Focus Session)
@@ -44,7 +44,7 @@ To load the extension locally for testing and development:
 - **Expected Outcome**: The extension intercepts the navigation, queries the local server, receives `allowed: false`, and redirects the tab to the high-end Cyberpunk warning page (`blocked.html`).
 
 ### Test 4: Offline Resilience (Graceful Degradation)
-- **Action**: Close the SDES Desktop App completely (terminating the local port `4721` server). Attempt to browse any site.
+- **Action**: Close the SDOES Desktop App completely (terminating the local port `4721` server). Attempt to browse any site.
 - **Expected Outcome**: The extension background fetch times out in 1 second, defaults to allowing traffic, and the site loads normally.
 
 ---
@@ -107,7 +107,7 @@ You can configure Chrome to auto-update the extension by hosting a release manif
    ```json
    {
      "manifest_version": 3,
-     "name": "SDES Focus Guardian",
+     "name": "SDOES Focus Guardian",
      "version": "1.0.0",
      "update_url": "https://your-username.github.io/your-repo-name/update.xml",
      ...
@@ -132,17 +132,17 @@ You can configure Chrome to auto-update the extension by hosting a release manif
 
 ## Required setting: Allow in Incognito (v1.1.0+)
 
-SDES only trusts a browser when the extension can also see incognito windows.
+SDOES only trusts a browser when the extension can also see incognito windows.
 
-- **Chrome / Edge / Brave:** Extensions → SDES Focus Guardian → Details → turn on **Allow in Incognito** (Edge: "Allow in InPrivate").
-- If it's off, SDES closes the browser during focus blocks (the popup shows a yellow warning).
+- **Chrome / Edge / Brave:** Extensions → SDOES Focus Guardian → Details → turn on **Allow in Incognito** (Edge: "Allow in InPrivate").
+- If it's off, SDOES closes the browser during focus blocks (the popup shows a yellow warning).
 
 ## Firefox build
 
 Firefox uses a different background setup. To load it:
 1. Copy this folder, rename `manifest.firefox.json` to `manifest.json` (replacing the Chrome one).
 2. Firefox → `about:debugging` → This Firefox → Load Temporary Add-on → pick `manifest.json`.
-3. Extensions → SDES → **Run in Private Windows: Allow**.
+3. Extensions → SDOES → **Run in Private Windows: Allow**.
 
 ## If the desktop app is closed during a focus block
 

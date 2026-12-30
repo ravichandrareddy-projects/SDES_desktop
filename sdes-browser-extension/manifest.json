@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "SDES Focus Guardian",
+  "name": "SDOES Focus Guardian",
   "version": "1.5.0",
-  "description": "Companion browser extension for the SDES V3 Focus Engine.",
+  "description": "Companion browser extension for the SDOES V3 Focus Engine.",
   "permissions": [
     "webNavigation",
     "tabs",
@@ -29,7 +29,7 @@
     }
   ],
   "action": {
-    "default_title": "SDES Focus Guardian",
+    "default_title": "SDOES Focus Guardian",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

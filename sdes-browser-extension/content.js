@@ -1,7 +1,7 @@
-// SDES Focus Guardian Content Script
+// SDOES Focus Guardian Content Script
 // 1. Detects initial page load and client-side SPA route transitions for enforcement.
 // 2. On the 5 supported External AI Planner sites (ChatGPT, Gemini, Grok, Claude, Kimi),
-//    detects SDES_SCHEDULE_V1 JSON blocks and injects a 1-click "Copy SDES Plan" button.
+//    detects SDES_SCHEDULE_V1 JSON blocks and injects a 1-click "Copy SDOES Plan" button.
 
 (function () {
   let lastUrl = "";
@@ -74,12 +74,12 @@
       ].join(";");
 
       const label = document.createElement("span");
-      label.textContent = "SDES Schedule Plan detected";
+      label.textContent = "SDOES Schedule Plan detected";
       label.style.fontWeight = "700";
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = "Copy Plan for SDES";
+      btn.textContent = "Copy Plan for SDOES";
       btn.style.cssText = [
         "padding:6px 12px",
         "border-radius:999px",
@@ -101,9 +101,9 @@
             : latest;
         try {
           await navigator.clipboard.writeText(payload);
-          btn.textContent = "Copied! Paste into SDES";
+          btn.textContent = "Copied! Paste into SDOES";
           setTimeout(() => {
-            btn.textContent = "Copy Plan for SDES";
+            btn.textContent = "Copy Plan for SDOES";
           }, 2500);
         } catch (_) {
           btn.textContent = "Select & Copy Manually";

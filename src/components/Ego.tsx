@@ -8,7 +8,7 @@ import "../../sdes-browser-extension/ego.js";
 import "../../sdes-browser-extension/ego.css";
 import "./Ego.css";
 
-export function Ego({ name = "SDES", icon, rest, action }: { name?: string; icon?: string; rest?: boolean; action?: string }) {
+export function Ego({ name = "SDOES", icon, rest, action }: { name?: string; icon?: string; rest?: boolean; action?: string }) {
   const { prefs } = useAnimations();
   return createElement("sdes-ego", {
     "target-name": name,
@@ -84,8 +84,8 @@ export function EgoWindow() {
       </div>
     )}
     <div className="ego-content">
-      <strong>SDES &nbsp; / &nbsp; {isDone ? "FOCUS COMPLETE" : "FOCUS TIME"}</strong>
-      {notice && <Ego name={notice.name || "SDES"} icon={notice.icon} rest={isDone} action="block" />}
+      <strong>SDOES &nbsp; / &nbsp; {isDone ? "FOCUS COMPLETE" : "FOCUS TIME"}</strong>
+      {notice && <Ego name={notice.name || "SDOES"} icon={notice.icon} rest={isDone} action="block" />}
       {isDone ? <>
         <h2>Good job!</h2>
         <p>{demoTask} is complete. {notice?.nextTask
@@ -99,8 +99,8 @@ export function EgoWindow() {
         <p>Your app is still open. Switch to a scheduled app to continue.</p>
         <FocusDetails task={notice.task} until={notice.until} />
       </>}
-      {error && <p>Switch to SDES with Alt+Tab.</p>}
-      <button type="button" className="ego-dismiss" onClick={back}>{isDone ? "Got it" : "Return to SDES"}</button>
+      {error && <p>Switch to SDOES with Alt+Tab.</p>}
+      <button type="button" className="ego-dismiss" onClick={back}>{isDone ? "Got it" : "Return to SDOES"}</button>
     </div>
   </main>;
 }
@@ -162,12 +162,12 @@ export function EgoWarning({ warning, dismiss }: {
       onCancel={event => { event.preventDefault(); dismiss(); }}
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
       <div className="ego-content">
-        <strong>SDES &nbsp; / &nbsp; FOCUS TIME</strong>
+        <strong>SDOES &nbsp; / &nbsp; FOCUS TIME</strong>
         <Ego name={first.name} icon={first.icon_base64} action={warning.warnOnly ? "warn" : "close"} />
         <h2 id="ego-title">{first.name} can wait.</h2>
         <p>{warning.warnOnly
           ? "This is a reminder. Switch back to your scheduled app."
-          : "Save your work before SDES closes these apps."}</p>
+          : "Save your work before SDOES closes these apps."}</p>
         <FocusDetails task={warning.focusTask} until={warning.focusUntilMs} />
         <ul>
           {warning.violatingApps.map(app => (

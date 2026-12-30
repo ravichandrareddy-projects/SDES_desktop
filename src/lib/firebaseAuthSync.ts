@@ -1,5 +1,5 @@
 /**
- * SDES (Strict Discipline Enforcement System)
+ * SDOES (Strict Discipline Obsessed EGO System)
  * Firebase Auth + Firebase Analytics + Firestore Cloud Device Pairing + Genuine Mobile Verifier
  *
  * Uses official Firebase REST APIs (Identity Toolkit v1, Firestore v1, GA4 Measurement Protocol)
@@ -368,7 +368,7 @@ class FirebaseCloudSyncController {
       const session: SdesAuthSession = {
         uid: data.localId,
         email: data.email || email.trim(),
-        displayName: displayName?.trim() || email.split("@")[0] || "SDES User",
+        displayName: displayName?.trim() || email.split("@")[0] || "SDOES User",
         idToken: data.idToken,
         refreshToken: data.refreshToken,
         expiresAtMs: Date.now() + Number(data.expiresIn || 3600) * 1000 - 60_000,
@@ -410,7 +410,7 @@ class FirebaseCloudSyncController {
       const session: SdesAuthSession = {
         uid: data.localId,
         email: data.email || email.trim(),
-        displayName: data.displayName || email.split("@")[0] || "SDES User",
+        displayName: data.displayName || email.split("@")[0] || "SDOES User",
         idToken: data.idToken,
         refreshToken: data.refreshToken,
         expiresAtMs: Date.now() + Number(data.expiresIn || 3600) * 1000 - 60_000,
@@ -512,7 +512,7 @@ class FirebaseCloudSyncController {
             {
               name: eventName,
               params: {
-                app_name: "SDES",
+                app_name: "SDOES",
                 device_role: "desktop",
                 ...params,
               },
@@ -553,7 +553,7 @@ class FirebaseCloudSyncController {
       let lanIp = "";
       let lanPort = 4721;
       let lanToken = "";
-      let desktopName = `SDES Desktop (${getHostOsLabel()})`;
+      let desktopName = `SDOES Desktop (${getHostOsLabel()})`;
       let installedAppNames: string[] = [];
 
       if (inTauriShell()) {
@@ -605,7 +605,7 @@ class FirebaseCloudSyncController {
         }),
       });
 
-      // 3. Upsert active-user analytics heartbeat doc (for tracking active SDES users)
+      // 3. Upsert active-user analytics heartbeat doc (for tracking active SDOES users)
       const analyticsDocUrl = `${base}/sdes_active_sessions/${encodeURIComponent(session.uid)}`;
       await fetch(analyticsDocUrl, {
         method: "PATCH",

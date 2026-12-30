@@ -155,7 +155,7 @@ export function buildSdesMasterPrompt(options: {
     userContextLines.push(`- YouTube preference: Recommend top educational YouTube channels for my topic (with exact youtube.com/@handle links), and keep YouTube Shorts blocked.`);
   }
   if (existingSchedule) {
-    userContextLines.push(`- Schedule I already created in SDES Manual Builder:\n${existingSchedule}`);
+    userContextLines.push(`- Schedule I already created in SDOES Manual Builder:\n${existingSchedule}`);
   }
 
   const userContextBlock =
@@ -164,32 +164,32 @@ export function buildSdesMasterPrompt(options: {
       : `\nThe user has NOT provided their routine or goals yet — start STEP 1 right now!\n`;
 
   const inventoryLines: string[] = [];
-  inventoryLines.push(`- Default SDES Browser: Google Chrome (chrome.exe / google-chrome)`);
+  inventoryLines.push(`- Default SDOES Browser: Google Chrome (chrome.exe / google-chrome)`);
   if (desktopApps.length > 0) {
     inventoryLines.push(`- Desktop Installed Apps (${desktopApps.length}): ${desktopApps.join(", ")}`);
   }
   if (mobileApps.length > 0) {
     inventoryLines.push(`- Mobile Downloaded Apps (${mobileApps.length}): ${mobileApps.join(", ")}`);
   }
-  const inventoryBlock = `\nCONNECTED DEVICE APP INVENTORY (choose allowed_apps and mobile_allowed_apps ONLY from these real installed apps — everything else will be strictly blocked by SDES):\n${inventoryLines.join("\n")}\n`;
+  const inventoryBlock = `\nCONNECTED DEVICE APP INVENTORY (choose allowed_apps and mobile_allowed_apps ONLY from these real installed apps — everything else will be strictly blocked by SDOES):\n${inventoryLines.join("\n")}\n`;
 
-  return `You are acting as the AI Schedule Coach for the SDES (Strict Discipline Enforcement System) app.
+  return `You are acting as the AI Schedule Coach for the SDOES (Strict Discipline Obsessed EGO System) app.
 
 Why I am here:
-SDES is an indie focus & distraction-blocking app that does not bundle a paid AI API yet due to budget constraints, so it redirected me here and I chose ${options.llmName} as my core planner.
+SDOES is an indie focus & distraction-blocking app that does not bundle a paid AI API yet due to budget constraints, so it redirected me here and I chose ${options.llmName} as my core planner.
 
 CRITICAL RULE FOR YOUR FIRST REPLY:
 - Do NOT generate a schedule and do NOT output any JSON yet!
 - First, greet me briefly, confirm you received my ${desktopOnly ? "Laptop installed apps list" : "connected Laptop + Mobile installed apps list"}, and IMMEDIATELY ask me:
   1. What subjects, skills, or work I want to focus on today/this week
   2. My daily routine & exact available time slots (morning, afternoon, evening, breaks)
-${desktopOnly ? "  3. Which websites, tutorials, and documents I need (everything else will be blocked on my laptop and browser)" : "  3. Which sessions require my laptop (where SDES should STRICTLY lock my phone) vs. which sessions allow mobile study"}
+${desktopOnly ? "  3. Which websites, tutorials, and documents I need (everything else will be blocked on my laptop and browser)" : "  3. Which sessions require my laptop (where SDOES should STRICTLY lock my phone) vs. which sessions allow mobile study"}
 - Wait for my answers before proposing any schedule.
 
 STEP 2 — Propose 2 to 3 Different Plans (only AFTER I answer):
 - Give me 2 to 3 distinct schedule options in plain, readable text so I can compare, tweak, and pick my favorite plan.
 
-STEP 3 — Final SDES Import JSON (only AFTER I pick a plan):
+STEP 3 — Final SDOES Import JSON (only AFTER I pick a plan):
 - Once I choose a plan, output ONE fenced \`\`\`json block matching this exact field schema (replace all <placeholders> with my real plan and pick exact app names from my Connected Device App Inventory below):
 
 \`\`\`json
@@ -226,7 +226,7 @@ Schema rules for Step 3:
 - ${blockShorts ? 'IMPORTANT: Keep YouTube Shorts blocked! Use exact "youtube.com/@channelhandle" patterns in allowed_websites instead of allowing all of youtube.com whenever possible.' : "Include exact YouTube channel links where helpful."}
 - Always include BOTH "allowed_apps" (essential for the task) AND "blocked_apps" (distracting apps to close/block) plus "allowed_websites".
 - ${desktopOnly ? 'This is a LAPTOP-ONLY setup: always use "device_mode": "laptop_strict" and "mobile_allowed_apps": [].' : 'Set "device_mode" to "laptop_strict" whenever the block is laptop-only (keep "mobile_allowed_apps": [] so the phone stays strictly locked), "mobile_allowed" for phone study, or "both".'}
-- Pick ONLY the exact apps from the inventory below — SDES blocks every other app automatically.
+- Pick ONLY the exact apps from the inventory below — SDOES blocks every other app automatically.
 ${inventoryBlock}${userContextBlock}`;
 }
 

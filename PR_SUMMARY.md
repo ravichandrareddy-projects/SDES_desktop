@@ -1,4 +1,4 @@
-# SDES V3 — Release & PR Summary (`v0.2.0`)
+# SDOES V3 — Release & PR Summary (`v0.2.0`)
 
 ## Repositories
 - **Desktop (`SDES_desktop`):** `https://github.com/ravichandrareddy-projects/SDES_desktop.git`
@@ -13,12 +13,12 @@
    - Runs quietly 4s after startup and on demand from **Settings -> Advanced -> Check for updates**.
 2. **Supabase Auth — Google & Email/Password (Free Early Access v1)**
    - **Website:** Env-driven `/login` page (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) + Navbar **Sign In** button. Zero secrets committed.
-   - **Desktop:** Daz Studio-style browser redirect (`supabase_auth.rs`) via ephemeral loopback `127.0.0.1:<port>/auth/callback` with random CSRF `state` token. Accessible under **Settings -> General -> SDES Account**.
-   - **Mobile (Flutter):** `supabase_config.dart`, `supabase_login_screen.dart`, and **SDES Account** row in `settings_screen.dart`.
+   - **Desktop:** Daz Studio-style browser redirect (`supabase_auth.rs`) via ephemeral loopback `127.0.0.1:<port>/auth/callback` with random CSRF `state` token. Accessible under **Settings -> General -> SDOES Account**.
+   - **Mobile (Flutter):** `supabase_config.dart`, `supabase_login_screen.dart`, and **SDOES Account** row in `settings_screen.dart`.
 3. **UI, Layout & Branding**
-   - Full-height left sidebar with integrated logo header (`SDES V3`), blinking red `E`, and collapsed Mobile/Extension Shield icons.
+   - Full-height left sidebar with integrated logo header (`SDOES V3`), blinking red `E`, and collapsed Mobile/Extension Shield icons.
    - Centered 3-column topbar status card; removed fullscreen caption button; synchronous `getCurrentWindow().startDragging()` fix.
-   - Logo-colored **S / D / S** wordmark with blinking red **E** across Navbar, Hero, Footer, and desktop header; SDES `S` logo favicon.
+   - Logo-colored **S / D / S** wordmark with blinking red **E** across Navbar, Hero, Footer, and desktop header; SDOES `S` logo favicon.
    - 12 themes + fixed theme-matched native `<input type="time">` and Schedule Builder Wizard.
 4. **Schedule & Enforcement Fixes**
    - Fixed `ScheduleView.tsx` so `ManualScheduleModal.onSaved()` no longer closes the wizard before the AI Picker step.

@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, EnumChildWindows,
 };
 
-// Linux / macOS: SDES only acts on apps it discovered in the app scan (.desktop files,
+// Linux / macOS: SDOES only acts on apps it discovered in the app scan (.desktop files,
 // /Applications bundles) plus browsers and tamper tools. It never guesses from
 // "has a window", which previously closed the desktop shell and display server.
 
@@ -223,18 +223,18 @@ pub fn spawn_guardian_loop(app: AppHandle, _db_path: PathBuf, pool: DbPool) {
 
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 if let Err(err) = schedule_tick_maintenance(&app_handle, &pool_clone) {
-                    eprintln!("[SDES Guardian] schedule tick maintenance error: {err}");
+                    eprintln!("[SDOES Guardian] schedule tick maintenance error: {err}");
                 }
                 if let Err(err) = break_reminder_tick(&app_handle, &pool_clone) {
-                    eprintln!("[SDES Guardian] break reminder error: {err}");
+                    eprintln!("[SDOES Guardian] break reminder error: {err}");
                 }
                 if run_schedule_sync {
                     if let Err(err) = schedule_sync_tick(&app_handle, &pool_clone) {
-                        eprintln!("[SDES Guardian] schedule sync error: {err}");
+                        eprintln!("[SDOES Guardian] schedule sync error: {err}");
                     }
                 }
                 if let Err(err) = enforcement_tick(&app_handle, &pool_clone) {
-                    eprintln!("[SDES Guardian] tick error: {err}");
+                    eprintln!("[SDOES Guardian] tick error: {err}");
                 }
             })
             .await;
@@ -268,7 +268,7 @@ pub fn restart_guardian_if_stale(app: AppHandle, _db_path: PathBuf, pool: DbPool
     if guardian_heartbeat_age_secs() <= GUARDIAN_STALE_SECS {
         return false;
     }
-    println!("[SDES Guardian] Stale heartbeat detected. Restarting guardian loop...");
+    println!("[SDOES Guardian] Stale heartbeat detected. Restarting guardian loop...");
     // We do NOT set GUARDIAN_LOOP_ACTIVE to false here, because it would create a race
     // with the immediate call to spawn_guardian_loop which sets it to true.
     // The generation counter alone will kill the old thread.
@@ -441,7 +441,7 @@ pub fn maybe_auto_launch_schedule_resources(
     {
         Ok(list) => list,
         Err(err) => {
-            eprintln!("[SDES Guardian] collect auto-launch targets failed: {err}");
+            eprintln!("[SDOES Guardian] collect auto-launch targets failed: {err}");
             return 0;
         }
     };
@@ -565,7 +565,7 @@ fn schedule_sync_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
             clear_pending_grace();
             let _ = app.emit(
                 "focus-session-stopped",
-                json!({ "message": "No active schedule — SDES sleeping, enforcement paused." }),
+                json!({ "message": "No active schedule — SDOES sleeping, enforcement paused." }),
             );
             crate::notifications::send_os_notification(
                 app,
@@ -590,7 +590,7 @@ fn award_block_completion_if_clean(conn: &Connection, session: &FocusSessionStat
             [schedule_id],
         );
         eprintln!(
-            "[SDES Guardian] Block '{task_name}' completed cleanly — +{BLOCK_COMPLETION_BONUS} (score: {new_score})"
+            "[SDOES Guardian] Block '{task_name}' completed cleanly — +{BLOCK_COMPLETION_BONUS} (score: {new_score})"
         );
         return Ok(new_score);
     }
@@ -761,7 +761,7 @@ fn known_app_keys(conn: &Connection) -> HashSet<String> {
     keys
 }
 
-/// SDES's own helper processes (WebView2 / WebKit renderers) must never be closed.
+/// SDOES's own helper processes (WebView2 / WebKit renderers) must never be closed.
 fn own_descendants(system: &System, own_pid: u32) -> HashSet<u32> {
     let mut out = HashSet::new();
     for (pid, proc_) in system.processes() {
@@ -925,7 +925,7 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
             continue;
         }
 
-        // Task Manager & friends: closed at once (they could end SDES during the grace period).
+        // Task Manager & friends: closed at once (they could end SDOES during the grace period).
         if process_policy::is_tamper_tool(&key) {
             if settings.block_level != BlockLevel::Light && process.kill() {
                 let _ = db::log_enforcement_violation(&conn, &process_name, VIOLATION_SCORE_DELTA);
@@ -1043,7 +1043,7 @@ fn enforcement_tick(app: &AppHandle, pool: &DbPool) -> Result<(), String> {
         if settings.distraction_alerts {
             let message = match settings.block_level {
                 BlockLevel::Light => format!(
-                    "Distraction detected — SDES is watching. Close these to stay focused: {}.",
+                    "Distraction detected — SDOES is watching. Close these to stay focused: {}.",
                     violating_apps.iter().filter_map(|v| v["name"].as_str()).collect::<Vec<_>>().join(", ")
                 ),
                 _ => format!(

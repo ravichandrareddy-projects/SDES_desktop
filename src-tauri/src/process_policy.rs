@@ -1,4 +1,4 @@
-//! Which processes SDES may touch, on every OS.
+//! Which processes SDOES may touch, on every OS.
 //!
 //! All comparisons use a *process key*: the lower-case file name without
 //! `.exe` / `.app`, so `Code.exe`, `code` and `/usr/share/code/code` all
@@ -17,7 +17,7 @@ pub fn process_key(raw: &str) -> String {
         .to_string()
 }
 
-/// ⚠️ TESTING SWITCH — Task Manager stays usable so the developer can close SDES
+/// ⚠️ TESTING SWITCH — Task Manager stays usable so the developer can close SDOES
 /// if something goes wrong while testing.
 /// Set to `false` before the production release: Task Manager then closes
 /// instantly during focus blocks (like the other process tools below).
@@ -35,9 +35,9 @@ fn testing_task_manager(key: &str) -> bool {
 }
 
 /// OS pieces that must never be closed (desktop shell, display server, audio,
-/// input methods, terminals, file managers) plus SDES itself.
+/// input methods, terminals, file managers) plus SDOES itself.
 const OS_PROTECTED: &[&str] = &[
-    // SDES itself
+    // SDOES itself
     "sdes", "sdes_v3", "sdes v3", "sdes-desktop", "tauri-app",
     // ── Windows ──
     "explorer", "systemsettings", "applicationframehost", "startmenuexperiencehost",
@@ -69,7 +69,7 @@ const OS_PROTECTED: &[&str] = &[
 ];
 
 /// Process viewers / killers. During a focus block these close immediately
-/// (no grace period), so SDES can't simply be ended from them.
+/// (no grace period), so SDOES can't simply be ended from them.
 const TAMPER_TOOLS: &[&str] = &[
     // Windows
     "taskmgr", "resmon", "procexp", "procexp64", "procexp64a", "processhacker",

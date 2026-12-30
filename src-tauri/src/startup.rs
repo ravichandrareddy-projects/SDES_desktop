@@ -1,8 +1,8 @@
-/// Register SDES to launch when Windows starts (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+/// Register SDOES to launch when Windows starts (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 #[cfg(windows)]
 pub fn register_windows_startup() -> Result<(), String> {
     if cfg!(debug_assertions) {
-        println!("[SDES Startup] Debug build detected. Skipping Windows startup registry registration.");
+        println!("[SDOES Startup] Debug build detected. Skipping Windows startup registry registration.");
         return Ok(());
     }
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
@@ -73,7 +73,7 @@ pub fn register_windows_startup() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 pub fn register_windows_startup() -> Result<(), String> {
     if cfg!(debug_assertions) {
-        println!("[SDES Startup] Debug build detected. Skipping Linux autostart registration.");
+        println!("[SDOES Startup] Debug build detected. Skipping Linux autostart registration.");
         return Ok(());
     }
     // On Linux, add to XDG autostart directory
@@ -91,7 +91,7 @@ pub fn register_windows_startup() -> Result<(), String> {
 
     let desktop_file = autostart_dir.join("sdes-v3.desktop");
     let desktop_content = format!(
-        "[Desktop Entry]\nType=Application\nExec=\"{exe_escaped}\"\nName=SDES V3\nComment=Strict Discipline Enforcement System\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nExec=\"{exe_escaped}\"\nName=SDOES V3\nComment=Strict Discipline Obsessed EGO System\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n"
     );
 
     std::fs::write(&desktop_file, desktop_content).map_err(|e| format!("write desktop file: {e}"))?;
@@ -99,11 +99,11 @@ pub fn register_windows_startup() -> Result<(), String> {
     Ok(())
 }
 
-/// Unregister SDES from launching when Windows starts (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+/// Unregister SDOES from launching when Windows starts (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 #[cfg(windows)]
 pub fn unregister_windows_startup() -> Result<(), String> {
     if cfg!(debug_assertions) {
-        println!("[SDES Startup] Debug build detected. Skipping Windows startup registry removal.");
+        println!("[SDOES Startup] Debug build detected. Skipping Windows startup registry removal.");
         return Ok(());
     }
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};

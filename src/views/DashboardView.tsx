@@ -231,7 +231,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
     } catch (e) {
       const code = errorCode(e);
       if (code === "STRICT_MOBILE_REQUIRED") {
-        flash("⚠️ Mobile app not connected — open the SDES app on your phone and pair it first.");
+        flash("⚠️ Mobile app not connected — open the SDOES app on your phone and pair it first.");
       } else if (code === "PASSWORD_REQUIRED" || code === "WRONG_PASSWORD") {
         setPausePrompt({ error: code === "WRONG_PASSWORD" ? "That password is not correct." : "" });
       } else if (code === "NO_EMERGENCY_PASSWORD") {
@@ -1075,7 +1075,7 @@ export default function DashboardView({ onNavigate }: DashboardViewProps) {
             ) : (
               <form onSubmit={e => { e.preventDefault(); void handlePlayPause(pauseInput); setPauseInput(""); }}>
                 <p style={{ color: "var(--text-muted, #94a3b8)", fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
-                  Enter the emergency password to pause. SDES resumes automatically within a minute while the block is still scheduled.
+                  Enter the emergency password to pause. SDOES resumes automatically within a minute while the block is still scheduled.
                 </p>
                 <input autoFocus type="password" value={pauseInput} onChange={e => setPauseInput(e.target.value)} placeholder="Emergency password"
                   style={{ width: "100%", padding: "10px 12px", borderRadius: 9, background: "rgba(8,12,24,0.35)", border: "1px solid rgba(255,255,255,0.12)", color: "var(--text-primary, #e2e8f0)", fontSize: 13, outline: "none", marginBottom: 8 }} />

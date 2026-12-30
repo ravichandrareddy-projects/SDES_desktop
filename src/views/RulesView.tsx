@@ -95,10 +95,10 @@ export default function RulesView({ onNavigate }: RulesViewProps) {
             <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: "var(--text-white, #fff)" }}>Guardian Enforcement</h2>
           </div>
           <p style={{ color: "#cbd5e1", fontSize: 13, lineHeight: 1.6, marginBottom: 16 }}>
-            When a Focus Session is active, SDES Guardian takes control of your machine to enforce strict discipline.
+            When a Focus Session is active, SDOES Guardian takes control of your machine to enforce strict discipline.
           </p>
           <ul style={{ color: "var(--text-secondary, #94a3b8)", fontSize: 13, lineHeight: 1.7, margin: 0, paddingLeft: 20 }}>
-            <li style={{ marginBottom: 6 }}><strong style={{ color: "var(--text-primary, #e2e8f0)" }}>No Exits:</strong> You cannot minimize or close the SDES window during an active session.</li>
+            <li style={{ marginBottom: 6 }}><strong style={{ color: "var(--text-primary, #e2e8f0)" }}>No Exits:</strong> You cannot minimize or close the SDOES window during an active session.</li>
             <li style={{ marginBottom: 6 }}><strong style={{ color: "var(--text-primary, #e2e8f0)" }}>Process Monitoring:</strong> Guardian constantly scans running applications against your blocklist.</li>
             <li style={{ marginBottom: 6 }}><strong style={{ color: "var(--text-primary, #e2e8f0)" }}>Auto-Termination:</strong> Any blocked application detected is forcefully terminated without warning.</li>
           </ul>

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SDES V3",
+  "productName": "SDOES V3",
   "version": "0.2.0",
   "identifier": "com.sdes.focus",
   "build": {
@@ -15,7 +15,7 @@
     },
     "windows": [
       {
-        "title": "SDES V3 Focus Engine",
+        "title": "SDOES V3 Focus Engine",
         "width": 1280,
         "height": 800,
         "minWidth": 960,

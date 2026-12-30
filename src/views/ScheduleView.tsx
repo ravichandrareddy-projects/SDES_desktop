@@ -863,7 +863,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
               <span className="section-header">SYSTEM & APPLICATION SAFETY</span>
             </div>
             <div style={{ color: "var(--text-muted, #64748b)", fontSize: 11, lineHeight: 1.5, marginBottom: 16 }}>
-              Your system is actively monitored. SDES Guardian secures your focus environment.
+              Your system is actively monitored. SDOES Guardian secures your focus environment.
             </div>
             <div style={{ display: "flex", flexDirection: "column", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.05)" }}>
               {[

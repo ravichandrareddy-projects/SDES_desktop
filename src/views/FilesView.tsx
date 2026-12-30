@@ -122,7 +122,7 @@ export default function FilesView() {
     setError(null);
     setNotice(null);
     if (!inTauriShell()) {
-      setNotice(`Disk scanning requires the SDES ${getHostOsLabel()} desktop runtime.`);
+      setNotice(`Disk scanning requires the SDOES ${getHostOsLabel()} desktop runtime.`);
       return;
     }
     const mode = scopeOverride ?? scanScope;
@@ -142,7 +142,7 @@ export default function FilesView() {
 
   const openFile = (path: string) => {
     if (!inTauriShell()) {
-      setNotice(`File preview path: ${path} (opening folders is available inside the SDES ${getHostOsLabel()} desktop app).`);
+      setNotice(`File preview path: ${path} (opening folders is available inside the SDOES ${getHostOsLabel()} desktop app).`);
       return;
     }
     void openResourcePath(path).catch(() => {});
@@ -276,8 +276,8 @@ export default function FilesView() {
           <h2 className="text-lg font-bold tracking-wide text-white">No File Scan Report</h2>
           <p className="max-w-md text-xs leading-relaxed text-slate-400">
             {scanScope === "all_drives"
-              ? "SDES indexes all fixed drives on your laptop — categorizing every file and surfacing space hogs, searchable paths, and stale junk."
-              : "SDES indexes Downloads, Documents, Desktop, Pictures, Videos and Music folders — categorizing every file and surfacing space hogs and stale junk."}
+              ? "SDOES indexes all fixed drives on your laptop — categorizing every file and surfacing space hogs, searchable paths, and stale junk."
+              : "SDOES indexes Downloads, Documents, Desktop, Pictures, Videos and Music folders — categorizing every file and surfacing space hogs and stale junk."}
           </p>
           <button onClick={() => void runScan()} disabled={scanning}
             className="mt-3 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition-all hover:brightness-110 active:scale-95 disabled:opacity-60">

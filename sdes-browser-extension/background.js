@@ -1,4 +1,4 @@
-// SDES Focus Guardian Background Enforcer (MV3 Chrome / Edge / Brave + Firefox)
+// SDOES Focus Guardian Background Enforcer (MV3 Chrome / Edge / Brave + Firefox)
 
 const ENFORCER_HTTP = "http://127.0.0.1:4721";
 const ENFORCER_WS = "ws://127.0.0.1:4721/api/ws";
@@ -219,11 +219,11 @@ async function checkAndEnforceUrl(url, tabId, tabTitle) {
       redirectToBlockedPage(
         tabId,
         trimmedUrl,
-        `SDES desktop app is not running. Your focus block continues until ${until}. Reopen SDES to continue.`,
+        `SDOES desktop app is not running. Your focus block continues until ${until}. Reopen SDOES to continue.`,
       );
       return;
     }
-    console.warn("SDES V3 engine unreachable outside active focus block:", err);
+    console.warn("SDOES V3 engine unreachable outside active focus block:", err);
   }
 }
 

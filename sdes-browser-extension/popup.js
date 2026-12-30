@@ -40,7 +40,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const setStatus = (allowed) => {
       incogEl.textContent = allowed
         ? "Incognito / Private windows: protected"
-        : 'Turn on "Allow in Incognito" (Extensions → SDES → Details) so private windows are guarded.';
+        : 'Turn on "Allow in Incognito" (Extensions → SDOES → Details) so private windows are guarded.';
       incogEl.className = allowed ? "note ok" : "note warn";
     };
     try {
@@ -67,7 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
       linkEl.textContent = r.ok ? "Desktop app: connected (port 4721)" : "Desktop app: unexpected response";
       linkEl.className = r.ok ? "note ok" : "note warn";
     } catch (_) {
-      linkEl.textContent = "Desktop app: offline (open SDES V3 to sync focus rules)";
+      linkEl.textContent = "Desktop app: offline (open SDOES V3 to sync focus rules)";
       linkEl.className = "note warn";
     }
   }

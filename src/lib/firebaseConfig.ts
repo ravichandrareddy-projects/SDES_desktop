@@ -1,9 +1,9 @@
 /**
- * SDES (Strict Discipline Enforcement System) — Centralized Firebase Configuration
+ * SDOES (Strict Discipline Obsessed EGO System) — Centralized Firebase Configuration
  *
- * Edit `c:\Users\Admin\Desktop\SDES\sdes_firebase_config.json` and run
+ * Edit `c:\Users\Admin\Desktop\SDOES\sdes_firebase_config.json` and run
  * `.\apply_firebase_config.ps1` (or edit `src/lib/firebaseConfig.json` directly),
- * OR paste your Firebase config JSON directly inside the SDES Account / Pairing UI.
+ * OR paste your Firebase config JSON directly inside the SDOES Account / Pairing UI.
  */
 import bundledConfig from "./firebaseConfig.json";
 
@@ -24,10 +24,10 @@ export interface SdesFirebaseConfig {
 const RUNTIME_STORAGE_KEY = "sdes_firebase_runtime_config_v1";
 
 export const MASTER_CONFIG_HINT_PATH =
-  "C:\\Users\\Admin\\Desktop\\SDES\\sdes_firebase_config.json";
+  "C:\\Users\\Admin\\Desktop\\SDOES\\sdes_firebase_config.json";
 
 export const DESKTOP_CONFIG_HINT_PATH =
-  "C:\\Users\\Admin\\Desktop\\SDES\\sdes_tm_yes\\src\\lib\\firebaseConfig.json";
+  "C:\\Users\\Admin\\Desktop\\SDOES\\sdes_tm_yes\\src\\lib\\firebaseConfig.json";
 
 function normalizeConfig(raw: Partial<SdesFirebaseConfig> | null | undefined): SdesFirebaseConfig {
   return {

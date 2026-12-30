@@ -349,7 +349,7 @@ export default function AiBridgeModal({
                   Generate Schedule with Your Favorite AI
                 </div>
                 <div style={{ color: "#94a3b8", fontSize: 12 }}>
-                  Zero API key required — pick any LLM, chat your routine, and paste the chosen plan back into SDES
+                  Zero API key required — pick any LLM, chat your routine, and paste the chosen plan back into SDOES
                 </div>
               </div>
             </div>
@@ -394,7 +394,7 @@ export default function AiBridgeModal({
                   ? `Desktop-only mode — sending ${desktopApps.length} Laptop apps to ${selectedLlm.name} (no phone needed)`
                   : isMobileLinked
                   ? `Paired with ${linkedDeviceName} — sending ${desktopApps.length} Desktop apps + ${mobileAppStrings.length} Mobile apps to ${selectedLlm.name}`
-                  : "Connect SDES Mobile first (Wi-Fi LAN or Same-Gmail Cloud Login) so both Laptop & Phone installed apps are shared with the LLM"}
+                  : "Connect SDOES Mobile first (Wi-Fi LAN or Same-Gmail Cloud Login) so both Laptop & Phone installed apps are shared with the LLM"}
               </span>
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -837,7 +837,7 @@ export default function AiBridgeModal({
                   }}
                 >
                   {showPromptPreview ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  {showPromptPreview ? "Hide SDES Prompt Preview" : "Preview SDES Master Prompt"}
+                  {showPromptPreview ? "Hide SDOES Prompt Preview" : "Preview SDOES Master Prompt"}
                 </button>
                 {showPromptPreview && (
                   <pre

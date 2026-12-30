@@ -42,7 +42,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
   const [candidateIps, setCandidateIps] = useState<string[]>([]);
   const [token, setToken] = useState<string>("");
   const [port, setPort] = useState<number>(4721);
-  const [desktopName, setDesktopName] = useState<string>("SDES Desktop");
+  const [desktopName, setDesktopName] = useState<string>("SDOES Desktop");
   const [copiedKey, setCopiedKey] = useState<"ip" | "token" | "uri" | "cfgpath" | null>(null);
   const [status, setStatus] = useState<MobileConnectionStatus>({
     connected: false,
@@ -202,7 +202,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
               </div>
               <div>
                 <h3 style={{ margin: 0, color: "#fff", fontSize: 15, fontWeight: 800 }}>
-                  SDES Mobile Companion
+                  SDOES Mobile Companion
                 </h3>
                 <div
                   style={{
@@ -337,7 +337,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
             <div style={{ padding: 22, display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
               <div style={{ textAlign: "center" }}>
                 <h4 style={{ color: "#e2e8f0", margin: "0 0 6px 0", fontSize: 14 }}>
-                  Scan with SDES Android → Desktop Sync
+                  Scan with SDOES Android → Desktop Sync
                 </h4>
                 <p style={{ color: "#94a3b8", margin: 0, fontSize: 12, lineHeight: 1.5 }}>
                   Connect both PC and phone to the same Wi-Fi. Scanning pairs instantly with your secure LAN token.
@@ -493,7 +493,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
                 <Shield size={15} color="#eab308" style={{ flexShrink: 0, marginTop: 1 }} />
                 <div style={{ color: "#fef08a", fontSize: 11, lineHeight: 1.45 }}>
                   Local Wi-Fi sync on TCP port <strong>{port}</strong>. If your phone can't reach this PC, allow{" "}
-                  <strong>SDES (port {port})</strong> on your Private network in Windows Defender / Linux UFW firewall.
+                  <strong>SDOES (port {port})</strong> on your Private network in Windows Defender / Linux UFW firewall.
                 </div>
               </div>
             </div>
@@ -744,7 +744,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
                     {cloud.authLoading
                       ? "Connecting to Firebase…"
                       : authTab === "signup"
-                        ? "Create SDES Cloud Account"
+                        ? "Create SDOES Cloud Account"
                         : "Sign In & Auto-Pair Devices"}
                   </button>
                 </form>
@@ -807,7 +807,7 @@ export default function MobilePairingModal({ onClose }: MobilePairingModalProps)
                       }}
                     >
                       Sign in with <strong style={{ color: "#e2e8f0" }}>{cloud.user.email}</strong> inside{" "}
-                      <strong>SDES Android → Desktop Sync → Cloud Login</strong>. Your phone will automatically verify its Android hardware and appear here.
+                      <strong>SDOES Android → Desktop Sync → Cloud Login</strong>. Your phone will automatically verify its Android hardware and appear here.
                     </div>
                   ) : (
                     cloud.allMobilePeers.map((peer) => {

@@ -257,7 +257,7 @@ pub async fn complete_json(
             if provider == AiProvider::OpenRouter {
                 req = req
                     .header("HTTP-Referer", "https://sdes.focus")
-                    .header("X-Title", "SDES V3 Focus Engine");
+                    .header("X-Title", "SDOES V3 Focus Engine");
             }
 
             let mut payload = serde_json::json!({

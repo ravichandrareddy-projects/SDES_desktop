@@ -56,7 +56,7 @@ export default function TutorialHubModal() {
           className="sdes-tour-hub"
           role="dialog"
           aria-modal="true"
-          aria-label="SDES Guided Tutorials"
+          aria-label="SDOES Guided Tutorials"
           style={{
             width: "min(760px, 94vw)",
             maxHeight: "86vh",
@@ -100,7 +100,7 @@ export default function TutorialHubModal() {
                   Guided Tutorials & Feature Tours
                 </div>
                 <div className="sdes-tour-hub-muted" style={{ color: "#cbd5e1", fontSize: 11.5 }}>
-                  Interactive spotlights inside your live SDES workspace · {completedCount}/{totalCount} completed
+                  Interactive spotlights inside your live SDOES workspace · {completedCount}/{totalCount} completed
                 </div>
               </div>
             </div>

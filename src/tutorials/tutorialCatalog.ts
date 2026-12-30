@@ -40,7 +40,7 @@ export interface TutorialFlow {
 export const DESKTOP_TUTORIAL_FLOWS: TutorialFlow[] = [
   {
     id: "welcome-tour",
-    title: "Complete SDES Walkthrough",
+    title: "Complete SDOES Walkthrough",
     subtitle: "Focus circle, scheduler, AI Coach, disk & PC performance, profile, app shield, and sync.",
     category: "Getting Started",
     estimatedMinutes: "1 min",
@@ -220,7 +220,7 @@ export const DESKTOP_TUTORIAL_FLOWS: TutorialFlow[] = [
       {
         id: "enf-timer",
         title: "Focus Timer Ring",
-        description: "Start your scheduled focus session here; SDES warns before terminating unapproved apps.",
+        description: "Start your scheduled focus session here; SDOES warns before terminating unapproved apps.",
         target: "dashboard-timer",
         view: "Dashboard",
         preferredPlacement: "right",
@@ -287,7 +287,7 @@ export const DESKTOP_TUTORIAL_FLOWS: TutorialFlow[] = [
   {
     id: "reports-settings-flow",
     title: "Reports, Profile & Themes",
-    subtitle: "Review focus charts, export CSV logs, and personalize SDES themes and security.",
+    subtitle: "Review focus charts, export CSV logs, and personalize SDOES themes and security.",
     category: "Insights & Setup",
     estimatedMinutes: "1 min",
     accentColor: "#d97706",

@@ -129,7 +129,7 @@ pub fn desktop_device_name() -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "SDES Desktop".to_string())
+        .unwrap_or_else(|| "SDOES Desktop".to_string())
 }
 
 /// Returns true if the Android companion app pinged within the last 15 seconds.
@@ -248,19 +248,19 @@ pub fn spawn_web_enforcer(app: AppHandle, pool: DbPool) {
         let listener = match tokio::net::TcpListener::bind(&addr).await {
             Ok(l) => l,
             Err(err) => {
-                eprintln!("[SDES Web Enforcer] failed to bind {addr}: {err}");
+                eprintln!("[SDOES Web Enforcer] failed to bind {addr}: {err}");
                 return;
             }
         };
 
-        eprintln!("[SDES Web Enforcer] listening on http://{addr}");
+        eprintln!("[SDOES Web Enforcer] listening on http://{addr}");
         if let Err(err) = axum::serve(
             listener,
             router.into_make_service_with_connect_info::<SocketAddr>(),
         )
         .await
         {
-            eprintln!("[SDES Web Enforcer] server error: {err}");
+            eprintln!("[SDOES Web Enforcer] server error: {err}");
         }
     });
 }
@@ -624,7 +624,7 @@ impl Drop for WebSocketGuard {
 
 async fn handle_socket(mut socket: WebSocket, _state: Arc<WebEnforcerState>) {
     let _guard = WebSocketGuard::new();
-    eprintln!("[SDES Web Enforcer] Browser extension WebSocket connected.");
+    eprintln!("[SDOES Web Enforcer] Browser extension WebSocket connected.");
     
     // Initial ping
     let ping_msg = serde_json::json!({ "type": "ping" }).to_string();
@@ -675,7 +675,7 @@ async fn handle_socket(mut socket: WebSocket, _state: Arc<WebEnforcerState>) {
         }
     }
     
-    eprintln!("[SDES Web Enforcer] Browser extension WebSocket disconnected.");
+    eprintln!("[SDOES Web Enforcer] Browser extension WebSocket disconnected.");
 }
 
 // Read-only clock for the block page. Polling here never logs a second violation.

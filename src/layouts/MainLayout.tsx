@@ -324,7 +324,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
             </div>
             <div>
               <span className="text-[11px] font-extrabold tracking-widest font-mono text-slate-300">
-                SDES V3
+                SDOES V3
               </span>
               <span className="text-[9px] font-semibold text-slate-500 tracking-wider ml-1.5 hidden sm:inline">
                 FOCUS WINDOW SHELL
@@ -445,7 +445,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
                 </div>
                 <div>
                   <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider leading-none">
-                    SDES V3
+                    SDOES V3
                   </h3>
                   <span className="text-[9px] text-cyan-400/80 tracking-widest font-semibold uppercase leading-none font-sans">
                     FOCUS SHELL
@@ -549,7 +549,7 @@ export default function MainLayout({ children, activeNav, onViewChange }: MainLa
 
               <button
                 onClick={() => {
-                  alert("SDES System diagnostic analysis triggered: Secure channels optimized, threat matrices nominal.");
+                  alert("SDOES System diagnostic analysis triggered: Secure channels optimized, threat matrices nominal.");
                 }}
                 className="w-full mt-2.5 py-2 px-3 rounded-lg bg-gradient-to-r from-cyan-500/10 to-purple-500/10 border border-cyan-500/20 hover:border-cyan-500/40 text-cyan-400 hover:text-white font-bold text-[10px] tracking-widest uppercase transition-all duration-300 flex items-center justify-between group"
               >

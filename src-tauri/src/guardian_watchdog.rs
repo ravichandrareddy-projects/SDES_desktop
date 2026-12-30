@@ -14,7 +14,7 @@ const HEALTH_MONITOR_STALE_SECS: u64 = 7200; // up to 90 min user interval + buf
 static WATCHDOG_STARTED: OnceLock<()> = OnceLock::new();
 static WATCHDOG_TICK_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Phase 19 — persistent watchdog that self-heals core SDES security monitors.
+/// Phase 19 — persistent watchdog that self-heals core SDOES security monitors.
 pub fn initialize_guardian_watchdog(app: AppHandle, pool: DbPool, db_path: PathBuf) {
     if WATCHDOG_STARTED.set(()).is_err() {
         return;
@@ -31,7 +31,7 @@ pub fn initialize_guardian_watchdog(app: AppHandle, pool: DbPool, db_path: PathB
 
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 if let Err(err) = watchdog_tick(&app_handle, &pool_clone, &path) {
-                    eprintln!("[SDES Watchdog] tick error: {err}");
+                    eprintln!("[SDOES Watchdog] tick error: {err}");
                 }
             })
             .await;
@@ -111,7 +111,7 @@ fn watchdog_tick(app: &AppHandle, pool: &DbPool, db_path: &PathBuf) -> Result<()
     if sound_on {
         push_critical_notice(
             app,
-            "SDES Guardian Alert",
+            "SDOES Guardian Alert",
             &format!("Security monitor self-healed: {summary}"),
         );
     }
@@ -135,6 +135,6 @@ fn push_critical_notice(app: &AppHandle, title: &str, body: &str) {
         .body(body)
         .show()
     {
-        eprintln!("[SDES Watchdog] notification failed: {err}");
+        eprintln!("[SDOES Watchdog] notification failed: {err}");
     }
 }

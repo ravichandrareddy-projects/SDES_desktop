@@ -51,18 +51,18 @@ pub fn run() {
     notifications::ensure_windows_aumid();
 
     let db_path = db::database_path().unwrap_or_else(|err| {
-        eprintln!("[SDES Startup] Failed to resolve database path: {err}");
+        eprintln!("[SDOES Startup] Failed to resolve database path: {err}");
         std::path::PathBuf::from("sdes_v3.db")
     });
 
     let pool = match db::init_pool() {
         Ok(p) => p,
         Err(err) => {
-            eprintln!("[SDES Startup] Database initialization failed: {err}. Attempting lazy fallback pool for self-healing.");
+            eprintln!("[SDOES Startup] Database initialization failed: {err}. Attempting lazy fallback pool for self-healing.");
             match db::init_pool_lazy() {
                 Ok(p) => p,
                 Err(lazy_err) => {
-                    eprintln!("[SDES Startup] Critical: Lazy pool creation also failed: {lazy_err}. Panicking as a last resort.");
+                    eprintln!("[SDOES Startup] Critical: Lazy pool creation also failed: {lazy_err}. Panicking as a last resort.");
                     std::process::exit(1);
                 }
             }
@@ -115,25 +115,25 @@ pub fn run() {
                         .unwrap_or(false);
 
                     if tray_on {
-                        println!("[SDES Close Hook] Tray enabled — hiding to system tray.");
+                        println!("[SDOES Close Hook] Tray enabled — hiding to system tray.");
                         let _ = window_clone.hide();
                         return;
                     }
 
-                    println!("[SDES Close Hook] Intercepted close requested. Saving workspace snapshot...");
+                    println!("[SDOES Close Hook] Intercepted close requested. Saving workspace snapshot...");
                     if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
                         let pool = state.db.clone();
                         match tauri::async_runtime::spawn_blocking(move || {
                             crate::workspace::capture_workspace_if_meaningful(&pool)
                         }).await {
-                            Ok(Ok(Some(id))) => println!("[SDES Close Hook] Saved snapshot: {}", id),
-                            Ok(Ok(None)) => println!("[SDES Close Hook] Snapshot unchanged/empty; preserved latest snapshot."),
-                            Ok(Err(err)) => eprintln!("[SDES Close Hook] Failed to save snapshot: {}", err),
-                            Err(err) => eprintln!("[SDES Close Hook] Thread error: {:?}", err),
+                            Ok(Ok(Some(id))) => println!("[SDOES Close Hook] Saved snapshot: {}", id),
+                            Ok(Ok(None)) => println!("[SDOES Close Hook] Snapshot unchanged/empty; preserved latest snapshot."),
+                            Ok(Err(err)) => eprintln!("[SDOES Close Hook] Failed to save snapshot: {}", err),
+                            Err(err) => eprintln!("[SDOES Close Hook] Thread error: {:?}", err),
                         }
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-                    println!("[SDES Close Hook] Closing window now.");
+                    println!("[SDOES Close Hook] Closing window now.");
                     let _ = window_clone.destroy();
                 });
             }
@@ -148,7 +148,7 @@ pub fn run() {
                 let tray_on = crate::db::read_setting_flag(&pool_ref, "tray_enabled", false);
                 if tray_on {
                     if let Err(err) = tray::setup_tray(app) {
-                        eprintln!("[SDES Tray] setup failed: {err}");
+                        eprintln!("[SDOES Tray] setup failed: {err}");
                     }
                 }
             }
@@ -156,7 +156,7 @@ pub fn run() {
             let startup_pool_clone = startup_pool.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = startup::ensure_windows_startup_on_launch(&startup_pool_clone) {
-                    eprintln!("[SDES] startup registration: {err}");
+                    eprintln!("[SDOES] startup registration: {err}");
                 }
             });
 

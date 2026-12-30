@@ -155,10 +155,10 @@ export default function ReportTabs({ tab, data, range, onNavigate }: {
             </>
           )}
         </Card>
-        <Card heading="SDES engine">
+        <Card heading="SDOES engine">
           {[
             { I: Activity, label: "Focus session", value: focusSessionActive ? "Active — enforcement on" : "Idle", ok: true },
-            { I: AppWindow, label: "Apps known to SDES", value: String(analytics?.totalApplications ?? 0), ok: true },
+            { I: AppWindow, label: "Apps known to SDOES", value: String(analytics?.totalApplications ?? 0), ok: true },
             { I: CheckCircle, label: "Always-allowed apps", value: String(analytics?.whitelistedApplications ?? 0), ok: true },
             { I: AlertTriangle, label: "Blocks today", value: String(analytics?.violationsToday ?? 0), ok: (analytics?.violationsToday ?? 0) === 0 },
           ].map(({ I, label, value, ok }) => (

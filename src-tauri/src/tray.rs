@@ -12,17 +12,17 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), String> {
         return Ok(()); // already existed
     }
 
-    let show = MenuItem::with_id(app, "show", "Show SDES", true, None::<&str>)
+    let show = MenuItem::with_id(app, "show", "Show SDOES", true, None::<&str>)
         .map_err(|e| format!("tray menu item: {e}"))?;
     let hide = MenuItem::with_id(app, "hide", "Hide to Tray", true, None::<&str>)
         .map_err(|e| format!("tray menu item: {e}"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit SDES", true, None::<&str>)
+    let quit = MenuItem::with_id(app, "quit", "Quit SDOES", true, None::<&str>)
         .map_err(|e| format!("tray menu item: {e}"))?;
     let menu = Menu::with_items(app, &[&show, &hide, &quit])
         .map_err(|e| format!("tray menu: {e}"))?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("SDES V3 Focus Engine")
+        .tooltip("SDOES V3 Focus Engine")
         .menu(&menu)
         .show_menu_on_left_click(true);
 
@@ -81,7 +81,7 @@ pub fn apply_tray_setting(app: &AppHandle, enabled: bool) {
     let _ = app.run_on_main_thread(move || {
         if enabled {
             if let Err(err) = setup_tray_from_handle(&handle) {
-                eprintln!("[SDES Tray] enable failed: {err}");
+                eprintln!("[SDOES Tray] enable failed: {err}");
             }
         } else {
             remove_tray(&handle);
@@ -93,15 +93,15 @@ fn setup_tray_from_handle(app: &AppHandle) -> Result<(), String> {
     if app.remove_tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
-    let show = MenuItem::with_id(app, "show", "Show SDES", true, None::<&str>)
+    let show = MenuItem::with_id(app, "show", "Show SDOES", true, None::<&str>)
         .map_err(|e| format!("tray menu item: {e}"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit SDES", true, None::<&str>)
+    let quit = MenuItem::with_id(app, "quit", "Quit SDOES", true, None::<&str>)
         .map_err(|e| format!("tray menu item: {e}"))?;
     let menu = Menu::with_items(app, &[&show, &quit])
         .map_err(|e| format!("tray menu: {e}"))?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("SDES V3 Focus Engine")
+        .tooltip("SDOES V3 Focus Engine")
         .menu(&menu)
         .show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {

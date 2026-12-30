@@ -40,7 +40,7 @@ export default function StartupSplash({
         userSelect: "none",
       }}
     >
-      {/* Ambient violet -> cyan aura pulse behind the SDES logo */}
+      {/* Ambient violet -> cyan aura pulse behind the SDOES logo */}
       <motion.div
         animate={{
           scale: [0.88, 1.16, 0.96],
@@ -59,7 +59,7 @@ export default function StartupSplash({
         }}
       />
 
-      {/* Animated SDES Mobile Logo Emblem */}
+      {/* Animated SDOES Mobile Logo Emblem */}
       <div
         style={{
           position: "relative",
@@ -110,7 +110,7 @@ export default function StartupSplash({
           />
         </motion.svg>
 
-        {/* Official SDES 3D S-emblem */}
+        {/* Official SDOES 3D S-emblem */}
         <motion.div
           initial={{ scale: 0.58, opacity: 0, y: 10 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -129,7 +129,7 @@ export default function StartupSplash({
         >
           <motion.img
             src="/sdes-logo.png"
-            alt="SDES Logo"
+            alt="SDOES Logo"
             animate={{ scale: [1, 1.04, 1] }}
             transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
             style={{
@@ -174,7 +174,7 @@ export default function StartupSplash({
           lineHeight: 1.05,
         }}
       >
-        SDES
+        SDOES
       </motion.div>
 
       <motion.div
@@ -190,7 +190,7 @@ export default function StartupSplash({
           color: "#94a3b8",
         }}
       >
-        Strict Discipline Enforcement System
+        Strict Discipline Obsessed EGO System
       </motion.div>
 
       {/* Progress Shimmer */}

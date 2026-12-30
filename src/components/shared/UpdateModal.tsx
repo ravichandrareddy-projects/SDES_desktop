@@ -57,7 +57,7 @@ export default function UpdateModal({ isOpen, onClose, updateInfo }: UpdateModal
         info = await checkAppUpdate();
       }
       if (!info.update_available && !info.download_url) {
-        toast.info(`SDES V3 is already up to date (v${info.current_version}).`);
+        toast.info(`SDOES V3 is already up to date (v${info.current_version}).`);
         setDownloading(false);
         return;
       }
@@ -66,8 +66,8 @@ export default function UpdateModal({ isOpen, onClose, updateInfo }: UpdateModal
       setProgress(100);
       setInstalled(true);
       if (result === "installing") {
-        setStatusText("Installing silently & restarting SDES V3...");
-        toast.success("Update ready! SDES V3 will restart automatically.");
+        setStatusText("Installing silently & restarting SDOES V3...");
+        toast.success("Update ready! SDOES V3 will restart automatically.");
       } else {
         setStatusText("Installer downloaded and opened.");
         toast.success("Update package downloaded!", { description: result });
@@ -135,7 +135,7 @@ export default function UpdateModal({ isOpen, onClose, updateInfo }: UpdateModal
               </div>
               <div>
                 <div style={{ color: "#fff", fontSize: 16, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em" }}>
-                  SDES V3 Auto Update
+                  SDOES V3 Auto Update
                 </div>
                 <div style={{ color: "var(--tab-active-color, #4ade80)", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em" }}>
                   {updateInfo
@@ -182,7 +182,7 @@ export default function UpdateModal({ isOpen, onClose, updateInfo }: UpdateModal
               )}
             </div>
             <p style={{ color: "#cbd5e1", fontSize: 12, lineHeight: 1.5, margin: 0, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-              {updateInfo?.notes || "A new build of SDES V3 is ready. It will download, install cleanly in place, and restart automatically."}
+              {updateInfo?.notes || "A new build of SDOES V3 is ready. It will download, install cleanly in place, and restart automatically."}
             </p>
           </div>
 

@@ -37,7 +37,7 @@ pub fn compile_user_activity_summary(pool: &DbPool) -> Result<ProductivityReport
     let focus_score = crate::db::read_focus_score(pool)?;
 
     let payload = serde_json::json!({
-        "reportType": "SDES Productivity Report",
+        "reportType": "SDOES Productivity Report",
         "generatedAt": generated_at,
         "focusScore": focus_score,
         "productivity": {
@@ -95,7 +95,7 @@ fn write_csv_report(path: &Path, report: &ProductivityReport) -> Result<(), Stri
     ));
     lines.push(format!(
         "meta,report_type,\"{}\"",
-        csv_escape("SDES Productivity Report")
+        csv_escape("SDOES Productivity Report")
     ));
 
     flatten_json_for_csv(&report.payload, "summary", &mut lines);
@@ -174,7 +174,7 @@ fn csv_escape(value: &str) -> String {
 
 fn write_pdf_report(path: &Path, report: &ProductivityReport) -> Result<(), String> {
     let mut body_lines = vec![
-        "SDES V3 — Productivity Report".to_string(),
+        "SDOES V3 — Productivity Report".to_string(),
         format!("Generated: {}", report.generated_at),
         String::new(),
         "Summary".to_string(),

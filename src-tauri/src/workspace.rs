@@ -88,7 +88,7 @@ pub fn spawn_workspace_autosave(pool: DbPool) {
             let p = pool.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 if let Err(err) = capture_workspace_if_meaningful(&p) {
-                    eprintln!("[SDES Workspace] autosave failed: {err}");
+                    eprintln!("[SDOES Workspace] autosave failed: {err}");
                 }
             })
             .await;
@@ -389,7 +389,7 @@ fn restore_snapshot(pool: &DbPool, snapshot: WorkspaceSnapshot) -> WorkspaceResu
 
     for handle in handles {
         if let Err(err) = handle.join() {
-            eprintln!("[SDES Workspace] restore thread panicked: {err:?}");
+            eprintln!("[SDOES Workspace] restore thread panicked: {err:?}");
         }
     }
 
@@ -399,7 +399,7 @@ fn restore_snapshot(pool: &DbPool, snapshot: WorkspaceSnapshot) -> WorkspaceResu
         .unwrap_or_default();
     if !failures.is_empty() {
         eprintln!(
-            "[SDES Workspace] restore completed with {} failure(s):",
+            "[SDOES Workspace] restore completed with {} failure(s):",
             failures.len()
         );
         for failure in &failures {
@@ -422,7 +422,7 @@ fn restore_snapshot(pool: &DbPool, snapshot: WorkspaceSnapshot) -> WorkspaceResu
 }
 
 fn log_restore_error(errors: &Arc<Mutex<Vec<String>>>, message: String) {
-    eprintln!("[SDES Workspace] {message}");
+    eprintln!("[SDOES Workspace] {message}");
     if let Ok(mut list) = errors.lock() {
         list.push(message);
     }
@@ -1017,8 +1017,8 @@ mod tests {
 
     #[test]
     fn extracts_drive_paths() {
-        let paths = extract_absolute_paths(r"Editing C:\Projects\SDES\src\main.rs - App");
-        assert!(paths.iter().any(|p| p.contains(r"C:\Projects\SDES")));
+        let paths = extract_absolute_paths(r"Editing C:\Projects\SDOES\src\main.rs - App");
+        assert!(paths.iter().any(|p| p.contains(r"C:\Projects\SDOES")));
     }
 
     #[test]

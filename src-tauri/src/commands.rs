@@ -234,7 +234,7 @@ pub async fn start_focus_session(
     if mobile_required && !crate::web_enforcer::is_mobile_connected() {
         return Err(
             "STRICT_MOBILE_REQUIRED: Mobile companion app is not connected. \
-             Please open the SDES app on your phone and pair it to your PC \
+             Please open the SDOES app on your phone and pair it to your PC \
              before starting a focus session."
                 .to_string(),
         );
@@ -476,7 +476,7 @@ pub async fn generate_ai_schedule(
 
     let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
 
-    let system_prompt = format!("You are an AI assistant for the Strict Discipline Enforcement System (SDES). Your task is to generate a highly efficient, disciplined study/work schedule for the user for a single day.
+    let system_prompt = format!("You are an AI assistant for the Strict Discipline Obsessed EGO System (SDOES). Your task is to generate a highly efficient, disciplined study/work schedule for the user for a single day.
 You MUST return a JSON object with a single key \"schedule\", containing an array of schedule blocks.
 CRITICAL: You MUST include a \"date_stamp\" string field (Format: YYYY-MM-DD, value: \"{today_str}\") for EVERY block in the JSON array. Blocks without date_stamp will cause a system error.
 Example format:
@@ -957,7 +957,7 @@ pub async fn assess_workspace_with_ai(
         });
     }
 
-    let system_prompt = "You are an AI workspace auditor for the Strict Discipline Enforcement System (SDES).
+    let system_prompt = "You are an AI workspace auditor for the Strict Discipline Obsessed EGO System (SDOES).
 Your task is to analyze the active applications/websites against the user's current focus task and classify them.
 You MUST return a JSON object with this exact structure:
 {
@@ -1608,7 +1608,7 @@ pub async fn send_test_os_notification(
     let t = title
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "SDES V3 Notification Active".to_string());
+        .unwrap_or_else(|| "SDOES V3 Notification Active".to_string());
     let b = body
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())

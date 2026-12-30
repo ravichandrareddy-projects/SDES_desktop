@@ -110,7 +110,7 @@ const LINUX_SYSTEM_WHITELIST: &[&str] = &[
     // GTK/accessibility infrastructure
     "at-spi-bus-launcher", "at-spi2-registryd", "gcm-import", "gcm-picker",
     "gcr-prompter", "gcr-viewer", "geoclue", "geoclue-demo-agent",
-    // SDES itself — never block
+    // SDOES itself — never block
     "sdes", "sdes_v3", "sdes v3", "sdes-desktop", "tauri-app",
     // Freedesktop infra
     "xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
@@ -137,12 +137,12 @@ pub(crate) fn is_linux_system_process(exe_name: &str) -> bool {
         .any(|s| lower == *s || lower.starts_with(&format!("{s}-")) || lower.starts_with(&format!("{s}_")))
 }
 
-/// macOS OS shell, CoreServices, system utilities, and SDES itself that must
+/// macOS OS shell, CoreServices, system utilities, and SDOES itself that must
 /// stay whitelisted by default (without whitelisting distracting Apple apps
 /// like Safari, Music, TV, News, Chess, or Podcasts).
 #[cfg(any(target_os = "macos", test))]
 const MACOS_SYSTEM_WHITELIST: &[&str] = &[
-    // SDES itself
+    // SDOES itself
     "sdes", "sdes_v3", "sdes v3", "sdes-desktop", "tauri-app",
     // Core macOS shell & services
     "finder", "dock", "windowserver", "loginwindow", "systemuiserver",

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * SDES Desktop ecosystem mode.
+ * SDOES Desktop ecosystem mode.
  * - "desktop_only": laptop + browser extension. No phone needed anywhere (AI bridge, schedules, blocking).
  * - "desktop_and_mobile": laptop + browser extension + Android companion. Phone must be connected
  *   (Wi-Fi LAN or same-account Cloud) before the AI bridge unlocks so BOTH app inventories reach the LLM.

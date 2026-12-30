@@ -615,10 +615,10 @@ function AppShell() {
                     }}
                     data-tauri-drag-region
                   >
-                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
+                    <img src="/sdes-logo.png" alt="SDOES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} data-tauri-drag-region />
                   </div>
                   <div style={{ lineHeight: 1.05, minWidth: 0, overflow: "hidden" }} data-tauri-drag-region>
-                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SD<span className="sdes-logo-letter-e" data-tauri-drag-region>E</span>S V3</div>
+                    <div style={{ color: "var(--custom-heading-color, var(--text-white, #fff))", fontSize: 13.5, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", whiteSpace: "nowrap" }} data-tauri-drag-region>SD<span className="sdes-logo-letter-e" data-tauri-drag-region>OE</span>S V3</div>
                     <div className="sdes-topbar-sub" style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 9, fontWeight: 600, letterSpacing: "0.05em", whiteSpace: "nowrap" }} data-tauri-drag-region>Focus Engine</div>
                   </div>
                 </div>
@@ -686,7 +686,7 @@ function AppShell() {
             {/* Bottom Section */}
             {sidebarOpen && (
               <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
-                {/* SDES Guardian */}
+                {/* SDOES Guardian */}
                 <div style={{
                   display: "flex", alignItems: "center", gap: 9,
                   padding: "8px 10px",
@@ -700,10 +700,10 @@ function AppShell() {
                     border: "1px solid rgba(6,182,212,0.3)",
                     background: "#03050c",
                   }}>
-                    <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                    <img src="/sdes-logo.png" alt="SDOES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDES Guardian</div>
+                    <div style={{ color: "var(--custom-text-primary, var(--text-primary, #f1f5f9))", fontSize: 11.5, fontWeight: 700, letterSpacing: "0.03em", whiteSpace: "nowrap" }}>SDOES Guardian</div>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                       <span style={{ flexShrink: 0, display: "inline-flex" }}>
                         <PulseDot color={focusSessionActive ? "#22c55e" : "var(--sidebar-text, #94a3b8)"} />
@@ -774,7 +774,7 @@ function AppShell() {
                     color: extColor,
                     background: `${extColor}1f`,
                     border: `1px solid ${extColor}40`
-                  }} title={extNeedsIncognito ? "Turn on 'Allow in Incognito' for the SDES extension" : undefined}>
+                  }} title={extNeedsIncognito ? "Turn on 'Allow in Incognito' for the SDOES extension" : undefined}>
                     {extLabel}
                   </span>
                 </div>
@@ -1242,7 +1242,7 @@ function LockOverlay({ onUnlock }: { onUnlock: () => void }) {
         <LockIcon size={24} color="#06b6d4" />
       </div>
       <div style={{ color: "#fff", fontSize: 17, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.06em", marginBottom: 6 }}>
-        SDES LOCKED
+        SDOES LOCKED
       </div>
       <div style={{ color: "#94a3b8", fontSize: 11.5, lineHeight: 1.5, marginBottom: 20 }}>
         Enter your enforcement password to continue your focus session.
@@ -1389,7 +1389,7 @@ function DesktopTitleBar({
               await windowMinimize();
               import("sonner").then(({ toast }) => {
                 toast.info("Minimized — session still running", {
-                  description: `SDES keeps guarding "${current.title}" in the background.`,
+                  description: `SDOES keeps guarding "${current.title}" in the background.`,
                   duration: 5000,
                 });
               });

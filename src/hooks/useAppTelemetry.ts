@@ -230,7 +230,7 @@ export function useAppTelemetry(): AppTelemetryState {
     if (!inTauriShell()) {
       setLoading(false);
       setSummary(emptySummary());
-      setError("SDES requires the Tauri desktop app. Run: npm run tauri dev");
+      setError("SDOES requires the Tauri desktop app. Run: npm run tauri dev");
       return;
     }
 
@@ -263,7 +263,7 @@ export function useAppTelemetry(): AppTelemetryState {
 
   const runDiscovery = useCallback(async () => {
     if (!isTauri) {
-      return `Desktop app discovery requires the SDES ${getHostOsLabel()} desktop runtime.`;
+      return `Desktop app discovery requires the SDOES ${getHostOsLabel()} desktop runtime.`;
     }
     const { runSystemDiscovery } = await import("../lib/tauriApi");
     const result = await runSystemDiscovery();

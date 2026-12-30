@@ -545,7 +545,7 @@ function DeleteModal({ onClose }: { onClose: () => void }) {
         return;
       }
       await factoryReset();
-      toast.success("All data deleted. SDES will restart.");
+      toast.success("All data deleted. SDOES will restart.");
       onClose();
     } catch (e) {
       toast.error(errorText(e) || "Failed to delete data");
@@ -696,7 +696,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         setShowUpdateModal(true);
         toast.success(`Update available: v${update.latest_version}`);
       } else {
-        toast.success(`SDES V3 is up to date (v${update.current_version}).`);
+        toast.success(`SDOES V3 is up to date (v${update.current_version}).`);
       }
     } catch (err: unknown) {
       toast.error("Could not reach update server", {
@@ -860,7 +860,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
         return (
           <>
             <div id="sdes-account-auth" />
-            <SectionCard title="SDES Account (Supabase Browser Login)" accentColor="#22c55e" style={{ marginBottom: 16 }}>
+            <SectionCard title="SDOES Account (Supabase Browser Login)" accentColor="#22c55e" style={{ marginBottom: 16 }}>
               <SettingRow
                 icon={ShieldCheck}
                 label={authSession ? authSession.display_name || authSession.email : "Not signed in"}
@@ -903,7 +903,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             </SectionCard>
             <div id="sdes-user-profile" />
             <SectionCard title="User Profile" accentColor="#a855f7" style={{ marginBottom: 16 }}>
-              <SettingRow icon={User} label="Name / Username" sub="How SDES should address you" accent="#06b6d4"
+              <SettingRow icon={User} label="Name / Username" sub="How SDOES should address you" accent="#06b6d4"
                 right={
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <SettingInput value={username} placeholder="No name set" onChange={setUsername} />
@@ -985,7 +985,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 right={<SelectDropdown value={language} options={LANGUAGES} label="Language"
                   onChange={v => {
                     if (v !== "English") {
-                      toast.info(`${v} translation isn't available yet — SDES stays in English for now.`, { duration: 5000 });
+                      toast.info(`${v} translation isn't available yet — SDOES stays in English for now.`, { duration: 5000 });
                       return;
                     }
                     handleSelectChange<string>(setLanguage, "language", v as string, "Language");
@@ -994,13 +994,13 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
               <SettingRow icon={Power} label="Health Restart Limit (Hours)" sub="Notify for a restart after uptime exceeds this limit" accent="#ef4444"
                 right={<SettingInput value={healthRestartLimit} onChange={setHealthRestartLimit} onBlur={() => saveSetting("health_restart_limit_hours", healthRestartLimit, "Health restart limit saved")} />}
               />
-            <SettingRow icon={Power} label="Start on System Startup" sub="Launch SDES automatically when your computer starts" accent="#22c55e"
-              right={<ToggleSwitch enabled={toggles.startup} onChange={v => setToggle("startup", v, "startup_enabled", v ? "SDES will start on boot ✓" : "Startup disabled")} />}
+            <SettingRow icon={Power} label="Start on System Startup" sub="Launch SDOES automatically when your computer starts" accent="#22c55e"
+              right={<ToggleSwitch enabled={toggles.startup} onChange={v => setToggle("startup", v, "startup_enabled", v ? "SDOES will start on boot ✓" : "Startup disabled")} />}
             />
-            <SettingRow icon={Minimize} label="Minimize to System Tray" sub="Keep SDES running in the background" accent="#06b6d4"
+            <SettingRow icon={Minimize} label="Minimize to System Tray" sub="Keep SDOES running in the background" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.tray} onChange={v => setToggle("tray", v, "tray_enabled", v ? "Tray icon enabled" : "Tray icon disabled")} />}
             />
-            <SettingRow icon={RefreshCw} label="Auto Check for Updates" sub="Keep SDES up to date automatically" accent="#a855f7"
+            <SettingRow icon={RefreshCw} label="Auto Check for Updates" sub="Keep SDOES up to date automatically" accent="#a855f7"
               right={
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                   <button
@@ -1072,7 +1072,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </button>
               }
             />
-            <SettingRow icon={Database} label="Anonymous Data Collection" sub="Help improve SDES by sharing usage data" accent="#ef4444"
+            <SettingRow icon={Database} label="Anonymous Data Collection" sub="Help improve SDOES by sharing usage data" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.data} onChange={v => setToggle("data", v, "stealth_mode", v ? "Data collection enabled" : "Data collection disabled")} />}
             />
               <div style={{ height: 6 }} />
@@ -1091,7 +1091,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   onChange={v => handleSelectChange(setFocusMode, "default_focus_mode", v, "Focus Mode")} />}
               />
               {detectPlatform() === "Windows" && <SettingRow icon={ShieldCheck} label="When a restricted app opens"
-                sub={blockAction === "overlay" ? "EGO covers the active app. Your work stays open." : "EGO warns you, then SDES closes the app. Save your work first."}
+                sub={blockAction === "overlay" ? "EGO covers the active app. Your work stays open." : "EGO warns you, then SDOES closes the app. Save your work first."}
                 accent="#34d399" right={<div role="group" aria-label="Desktop app action" className="ego-action">
                   {(["close", "overlay"] as const).map(action => {
                     const title = action === "close" ? "Close app" : "Block app";
@@ -1715,7 +1715,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Notifications":
         return (
           <SectionCard title="Notification Settings" accentColor="#f59e0b">
-            <SettingRow icon={Bell} label={getHostNotificationCenterName()} sub="Pop up native laptop notifications outside SDES when tasks start, finish, or block" accent="#06b6d4"
+            <SettingRow icon={Bell} label={getHostNotificationCenterName()} sub="Pop up native laptop notifications outside SDOES when tasks start, finish, or block" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.osNotifications} onChange={v => setToggle("osNotifications", v, "os_notifications_enabled", v ? "External OS notifications on" : "External OS notifications off")} />}
             />
             <SettingRow icon={ExternalLink} label="Test OS Notification" sub="Send a sample alert to your laptop Notification Panel right now" accent="#22c55e"
@@ -1783,10 +1783,10 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Security":
         return (
           <SectionCard title="Security & Privacy" accentColor="#ef4444">
-            <SettingRow icon={Lock} label="Password Protection" sub="Require a password to change SDES settings" accent="#ef4444"
+            <SettingRow icon={Lock} label="Password Protection" sub="Require a password to change SDOES settings" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.password} onChange={v => setToggle("password", v, "enforcement_password", v ? "Password protection enabled" : "Password protection disabled")} />}
             />
-            <SettingRow icon={Key} label="Emergency Password" sub="Needed to pause a scheduled focus block or unlock SDES. Let a parent or friend set it." accent="#f59e0b"
+            <SettingRow icon={Key} label="Emergency Password" sub="Needed to pause a scheduled focus block or unlock SDOES. Let a parent or friend set it." accent="#f59e0b"
               right={
                 <button
                   onClick={() => setShowPasswordModal(true)}
@@ -1798,7 +1798,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </button>
               }
             />
-            <SettingRow icon={Timer} label="Auto Lock" sub="Lock SDES after a period of inactivity (requires a password)" accent="#a855f7"
+            <SettingRow icon={Timer} label="Auto Lock" sub="Lock SDOES after a period of inactivity (requires a password)" accent="#a855f7"
               right={<SelectDropdown value={autoLock} options={AUTO_LOCK_TIMES} label="Auto Lock"
                 onChange={v => handleSelectChange(setAutoLock, "auto_lock_time", v, "Auto Lock")} />}
             />
@@ -1817,7 +1817,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </button>
               }
             />
-            <SettingRow icon={Trash2} label="Delete All Data" sub="Permanently erase all SDES data and reset to factory" accent="#ef4444"
+            <SettingRow icon={Trash2} label="Delete All Data" sub="Permanently erase all SDOES data and reset to factory" accent="#ef4444"
               right={
                 <button
                   onClick={() => setShowDeleteModal(true)}
@@ -1921,14 +1921,14 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
 
             <SectionCard title="Browser Extension" accentColor="#22c55e" style={{ marginBottom: 16 }}>
               <SettingRow icon={Globe2} label="Status"
-                sub={!extStatus?.connected ? "Not connected. Install the SDES extension and keep this app open."
+                sub={!extStatus?.connected ? "Not connected. Install the SDOES extension and keep this app open."
                   : !extStatus.incognitoAllowed ? "Connected, but 'Allow in Incognito' is OFF. Browsers are closed during focus blocks until you turn it on."
                   : "Connected and protecting incognito windows."}
                 accent={!extStatus?.connected ? "#ef4444" : !extStatus.incognitoAllowed ? "#f59e0b" : "#22c55e"}
                 right={<span style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", color: !extStatus?.connected ? "#ef4444" : !extStatus.incognitoAllowed ? "#f59e0b" : "#22c55e" }}>
                   {!extStatus?.connected ? "OFFLINE" : !extStatus.incognitoAllowed ? "NEEDS INCOGNITO" : "PROTECTED"}</span>}
               />
-              <SettingRow icon={Download} label="Get the extension" sub="Open the bundled extension folder or download from the SDES website, then enable Allow in Incognito." accent="#06b6d4"
+              <SettingRow icon={Download} label="Get the extension" sub="Open the bundled extension folder or download from the SDOES website, then enable Allow in Incognito." accent="#06b6d4"
                 right={
                   <div style={{ display: "flex", gap: 8 }}>
                     {inTauriShell() && (
@@ -1947,7 +1947,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             </SectionCard>
 
             <SectionCard title="Phone Companion" accentColor="#a855f7">
-              <SettingRow icon={Smartphone} label="Pair your phone" sub="Scan a QR code with the SDES mobile app (same Wi-Fi)." accent="#a855f7"
+              <SettingRow icon={Smartphone} label="Pair your phone" sub="Scan a QR code with the SDOES mobile app (same Wi-Fi)." accent="#a855f7"
                 right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => window.dispatchEvent(new CustomEvent("open_mobile_pairing"))}>Pair phone</button>}
               />
               <SettingRow icon={Lock} label="Require phone to start" sub="Only allow manually starting a focus session while the phone app is connected." accent="#f59e0b"
@@ -1965,7 +1965,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Advanced":
         return (
           <SectionCard title="Advanced" accentColor="#a855f7">
-            <SettingRow icon={Database} label="Data folder" sub={dbPath || "Where SDES keeps its local database"} accent="#06b6d4"
+            <SettingRow icon={Database} label="Data folder" sub={dbPath || "Where SDOES keeps its local database"} accent="#06b6d4"
               right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} disabled={!dbPath} onClick={() => { void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")); }}>
                 <FolderOpen size={12} /> Show</button>}
             />
@@ -1978,7 +1978,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={RefreshCw} label="Rescan installed apps" sub="Find newly installed apps so they can be allowed or blocked." accent="#a855f7"
               right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => { void onRescan?.(); toast.info("Rescanning applications…"); }}><RefreshCw size={12} /> Rescan</button>}
             />
-            <SettingRow icon={Info} label="App version" sub={`SDES v${appVersion} · ${detectPlatform()}`} accent="#f59e0b"
+            <SettingRow icon={Info} label="App version" sub={`SDOES v${appVersion} · ${detectPlatform()}`} accent="#f59e0b"
               right={<button style={{ padding: "7px 14px", borderRadius: 8, cursor: "pointer", background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.3)", color: "#06b6d4", fontSize: 12, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 6 }} disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>{checkingUpdate ? "Checking…" : "Check for updates"}</button>}
             />
             <div style={{ height: 6 }} />
@@ -2120,11 +2120,11 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             </button>
           </div>
 
-          {/* About SDES Card */}
+          {/* About SDOES Card */}
           <div className="dashboard-card" style={{ ...GLASS_STYLE, padding: "14px 16px 12px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
               <div style={{ width: 10, height: 10, borderRadius: 3, background: "linear-gradient(135deg, #06b6d4, #a855f7)" }} />
-              <span style={SECTION_LABEL_STYLE}>About SDES</span>
+              <span style={SECTION_LABEL_STYLE}>About SDOES</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
               <div style={{
@@ -2133,22 +2133,22 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 border: "1px solid rgba(6,182,212,0.35)",
                 background: "#03050c",
               }}>
-                <img src="/sdes-logo.png" alt="SDES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                <img src="/sdes-logo.png" alt="SDOES" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
               </div>
               <div>
-                <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDES V3</div>
+                <div style={{ color: "var(--text-white, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.05em" }}>SDOES V3</div>
                 <div style={{ color: "#06b6d4", fontSize: 10, fontWeight: 600, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Focus Engine</div>
               </div>
             </div>
             <p style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, lineHeight: 1.7, marginBottom: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
-              Strict Discipline Enforcement System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
+              Strict Discipline Obsessed EGO System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
             </p>
-            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginBottom: 12, opacity: 0.85, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDES. All rights reserved.</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginBottom: 12, opacity: 0.85, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDOES. All rights reserved.</div>
             <div style={{ display: "flex", gap: 8 }}>
               {([
                 { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },
                 { Icon: Sparkles, title: "Open Guided Tutorials", run: () => tutorial.openHub() },
-                { Icon: Globe2, title: "SDES website", run: () => void openExternal(WEBSITE_URL) },
+                { Icon: Globe2, title: "SDOES website", run: () => void openExternal(WEBSITE_URL) },
                 { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`${REPO_URL}/issues/new`) },
                 { Icon: ExternalLink, title: "Source code on GitHub", run: () => void openExternal(REPO_URL) },
               ]).map(({ Icon, title, run }, i) => (
