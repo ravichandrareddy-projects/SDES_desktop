@@ -1,7 +1,26 @@
 import {
   createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode,
 } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getSystemSettings, updateSystemSetting, inTauriShell } from "../lib/tauriApi";
+
+const IS_TESTING_BUILD = import.meta.env.VITE_APP_CHANNEL === "testing";
+const CUSTOM_BG_STORAGE_KEY = "sdes_custom_bg_dataurl";
+const TESTER_LOG_STORAGE_KEY = "sdes_tester_changes_v1";
+
+export interface TesterChangeEntry {
+  key: string;
+  value: string;
+  updatedAt: string;
+}
+
+export interface TesterChangesSnapshot {
+  app: string;
+  exportedAt: string;
+  activeTheme: string;
+  latestValues: Record<string, string>;
+  history: TesterChangeEntry[];
+}
 
 /* ─────────────────────────────────────────────
    Theme Catalogue
@@ -133,6 +152,12 @@ export interface AppearanceState {
   fontFamily: string;
   bgId: string;
   bgUrl: string;
+  customBgUrl: string | null;
+  setCustomBg: (dataUrl: string | null) => void;
+  testerChangesCount: number;
+  testerChangesPath: string;
+  getTesterChangesJson: () => string;
+  clearTesterChanges: () => void;
   borderRadius: number;   // 0–28 px
   subtextColor: string;
   glassStyle: "liquid" | "plain";
@@ -171,6 +196,12 @@ const DEFAULT: AppearanceState = {
   fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
   bgId: AURORA_DEFAULTS.bgId,
   bgUrl: "/background.png",
+  customBgUrl: null,
+  setCustomBg: () => {},
+  testerChangesCount: 0,
+  testerChangesPath: "",
+  getTesterChangesJson: () => "{}",
+  clearTesterChanges: () => {},
   borderRadius: AURORA_DEFAULTS.borderRadius,
   subtextColor: AURORA_DEFAULTS.subtextColor,
   glassStyle: AURORA_DEFAULTS.glassStyle,
@@ -270,6 +301,35 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [themeId, setThemeIdVal]      = useState(DEFAULT_APPEARANCE.themeId);
   const [fontId, setFontId]           = useState(DEFAULT_APPEARANCE.fontId);
   const [bgId, setBgId]               = useState(DEFAULT_APPEARANCE.bgId);
+  const [customBgUrl, setCustomBgUrl] = useState<string | null>(() => {
+    try { return localStorage.getItem(CUSTOM_BG_STORAGE_KEY); } catch { return null; }
+  });
+  const [testerChangesPath, setTesterChangesPath] = useState("");
+  const [testerChangesCount, setTesterChangesCount] = useState<number>(() => {
+    if (!IS_TESTING_BUILD) return 0;
+    try {
+      const raw = localStorage.getItem(TESTER_LOG_STORAGE_KEY);
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw) as TesterChangesSnapshot;
+      return Object.keys(parsed.latestValues ?? {}).length;
+    } catch { return 0; }
+  });
+  const testerSnapshotRef = useRef<TesterChangesSnapshot>((() => {
+    if (IS_TESTING_BUILD) {
+      try {
+        const raw = localStorage.getItem(TESTER_LOG_STORAGE_KEY);
+        if (raw) return JSON.parse(raw) as TesterChangesSnapshot;
+      } catch {}
+    }
+    return {
+      app: "SDOES V3 Testing",
+      exportedAt: new Date().toISOString(),
+      activeTheme: DEFAULT_APPEARANCE.themeId,
+      latestValues: {},
+      history: [],
+    };
+  })());
+  const testerWriteTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [borderRadius, setRadiusVal]  = useState(DEFAULT_APPEARANCE.borderRadius);
   const [subtextColor, setSubtextCol] = useState(DEFAULT_APPEARANCE.subtextColor);
   const [glassStyle, setGlassStyleVal] = useState<"liquid" | "plain">(DEFAULT_APPEARANCE.glassStyle);
@@ -320,6 +380,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     }).catch(() => {});
   }, []);
 
+  /* ── Apply custom background body class ── */
+  useEffect(() => {
+    document.body.classList.toggle("has-custom-bg", Boolean(customBgUrl));
+  }, [customBgUrl]);
+
   /* ── Apply glass style body class ── */
   useEffect(() => {
     document.body.classList.remove("glass-liquid", "glass-plain");
@@ -344,10 +409,57 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     }
   }, [themeId]);
 
+  /* ── Tester change recorder (Testing build ONLY) ── */
+  const recordTesterChange = useCallback((key: string, value: string) => {
+    if (!IS_TESTING_BUILD) return;
+    const snap = testerSnapshotRef.current;
+    snap.exportedAt = new Date().toISOString();
+    if (key === "app_theme_id") snap.activeTheme = value;
+    snap.latestValues[key] = value;
+    snap.history = [
+      ...snap.history.slice(-199),
+      { key, value, updatedAt: snap.exportedAt },
+    ];
+    setTesterChangesCount(Object.keys(snap.latestValues).length);
+    const json = JSON.stringify(snap, null, 2);
+    try { localStorage.setItem(TESTER_LOG_STORAGE_KEY, json); } catch {}
+    if (inTauriShell()) {
+      if (testerWriteTimerRef.current) clearTimeout(testerWriteTimerRef.current);
+      testerWriteTimerRef.current = setTimeout(() => {
+        void invoke<string>("write_tester_changes_file", { json })
+          .then((p) => setTesterChangesPath(p))
+          .catch(() => {});
+      }, 350);
+    }
+  }, []);
+
+  const getTesterChangesJson = useCallback(() => {
+    return JSON.stringify(testerSnapshotRef.current, null, 2);
+  }, []);
+
+  const clearTesterChanges = useCallback(() => {
+    testerSnapshotRef.current = {
+      app: "SDOES V3 Testing",
+      exportedAt: new Date().toISOString(),
+      activeTheme: themeId,
+      latestValues: {},
+      history: [],
+    };
+    setTesterChangesCount(0);
+    try { localStorage.removeItem(TESTER_LOG_STORAGE_KEY); } catch {}
+    if (IS_TESTING_BUILD && inTauriShell()) {
+      void invoke<string>("write_tester_changes_file", {
+        json: JSON.stringify(testerSnapshotRef.current, null, 2),
+      }).then((p) => setTesterChangesPath(p)).catch(() => {});
+    }
+  }, [themeId]);
+
   /* ── Persist helpers with per-key debounce ── */
   const persistTimers = useRef<Record<string, NodeJS.Timeout>>({});
   
   const persist = useCallback((key: string, value: string) => {
+    allSettingsRef.current[key] = value;
+    recordTesterChange(key, value);
     if (inTauriShell()) {
       if (persistTimers.current[key]) {
         clearTimeout(persistTimers.current[key]);
@@ -357,7 +469,16 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         delete persistTimers.current[key];
       }, 300);
     }
-  }, []);
+  }, [recordTesterChange]);
+
+  const setCustomBg = useCallback((dataUrl: string | null) => {
+    setCustomBgUrl(dataUrl);
+    try {
+      if (dataUrl) localStorage.setItem(CUSTOM_BG_STORAGE_KEY, dataUrl);
+      else localStorage.removeItem(CUSTOM_BG_STORAGE_KEY);
+    } catch {}
+    recordTesterChange("app_custom_bg", dataUrl ? "[custom image uploaded]" : "cleared");
+  }, [recordTesterChange]);
 
   const setTheme = useCallback((id: string) => {
     setThemeIdVal(id);
@@ -546,7 +667,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       fontId,
       fontFamily: currentFont.family,
       bgId,
-      bgUrl: currentBg.url,
+      bgUrl: customBgUrl || currentBg.url,
+      customBgUrl,
+      setCustomBg,
+      testerChangesCount,
+      testerChangesPath,
+      getTesterChangesJson,
+      clearTesterChanges,
       borderRadius,
       subtextColor,
       glassStyle,

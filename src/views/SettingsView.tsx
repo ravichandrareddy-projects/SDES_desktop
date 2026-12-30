@@ -605,6 +605,8 @@ function GlassSlider({ value, min = 0, max = 100, unit = "%", onChange }: { valu
 /* ══════════════════════════════════════════════════
    MAIN COMPONENT
 ══════════════════════════════════════════════════ */
+const IS_TESTING_BUILD = import.meta.env.VITE_APP_CHANNEL === "testing";
+
 export default function SettingsView({ onRescan }: { onRescan?: () => void | Promise<void> }) {
   const { isTauri } = useTelemetry();
   const { prefs: animPrefs, updatePref: updateAnimPref } = useAnimations();
@@ -1029,6 +1031,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <SettingRow icon={Lightbulb} label="Show Tips & Suggestions" sub="Display helpful productivity tips" accent="#06b6d4"
               right={<ToggleSwitch enabled={toggles.tips} onChange={v => setToggle("tips", v, "notification_profile", v ? "Tips enabled" : "Tips disabled")} />}
             />
+            {IS_TESTING_BUILD && (
+              <>
             <SettingRow icon={Sparkles} label="Guided Product Tours" sub="Interactive spotlight walkthroughs for Dashboard, Schedule AI, App Shield & Sync" accent="#8b5cf6"
               right={
                 <div style={{ display: "flex", gap: 8 }}>
@@ -1072,12 +1076,14 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </button>
               }
             />
+              </>
+            )}
             <SettingRow icon={Database} label="Anonymous Data Collection" sub="Help improve SDOES by sharing usage data" accent="#ef4444"
               right={<ToggleSwitch enabled={toggles.data} onChange={v => setToggle("data", v, "stealth_mode", v ? "Data collection enabled" : "Data collection disabled")} />}
             />
               <div style={{ height: 6 }} />
             </SectionCard>
-            <TextAndInterfaceColorsCard />
+            {IS_TESTING_BUILD && <TextAndInterfaceColorsCard />}
           </>
         );
 
@@ -1104,7 +1110,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                       }}>{title}</button>;
                   })}
                 </div>} />}
-              {detectPlatform() === "Windows" && <SettingRow icon={Eye} label="Preview Block Overlay (Demo)"
+              {IS_TESTING_BUILD && detectPlatform() === "Windows" && <SettingRow icon={Eye} label="Preview Block Overlay (Demo)"
                 sub="Opens Notepad and covers it with EGO so you can test Full, Large, Med, Small, Short & Tiny sizes. Never closes apps."
                 accent="#22d3ee" right={<button type="button" onClick={async () => {
                   try {
@@ -1188,6 +1194,66 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Appearance":
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* ── Tester Change Recorder (Testing build ONLY) ── */}
+            {IS_TESTING_BUILD && (
+              <SectionCard title="Tester Change Recorder (Auto-Saves to Downloads)" accentColor="#eab308">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ color: "#fde68a", fontSize: 13, fontWeight: 800, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
+                      {appearance.testerChangesCount} setting change{appearance.testerChangesCount === 1 ? "" : "s"} recorded
+                    </div>
+                    <div style={{ color: "#94a3b8", fontSize: 11.5, marginTop: 2 }}>
+                      Auto-writes <code>{appearance.testerChangesPath || "Downloads\\SDOES_tester_changes.json"}</code> whenever you tweak colors, opacity, blur, fonts, or themes.
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(appearance.getTesterChangesJson())
+                          .then(() => toast.success("Copied tester changes JSON!"))
+                          .catch(() => toast.error("Could not copy JSON"));
+                      }}
+                      style={{
+                        padding: "7px 12px", borderRadius: 8, cursor: "pointer",
+                        background: "rgba(234,179,8,0.16)", border: "1px solid rgba(234,179,8,0.45)",
+                        color: "#fef08a", fontSize: 11.5, fontWeight: 700,
+                      }}
+                    >
+                      Copy JSON
+                    </button>
+                    {appearance.testerChangesPath && (
+                      <button
+                        type="button"
+                        onClick={() => void revealItemInDir(appearance.testerChangesPath).catch(() => toast.error("Could not open file"))}
+                        style={{
+                          padding: "7px 12px", borderRadius: 8, cursor: "pointer",
+                          background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.16)",
+                          color: "#e2e8f0", fontSize: 11.5, fontWeight: 700,
+                        }}
+                      >
+                        Show File
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        appearance.clearTesterChanges();
+                        toast.info("Tester change log cleared");
+                      }}
+                      style={{
+                        padding: "7px 12px", borderRadius: 8, cursor: "pointer",
+                        background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.35)",
+                        color: "#fca5a5", fontSize: 11.5, fontWeight: 700,
+                      }}
+                    >
+                      Clear Log
+                    </button>
+                  </div>
+                </div>
+              </SectionCard>
+            )}
+
             {/* ── Theme Settings ── */}
             <SectionCard title="App Theme (12 Presets)" accentColor="#3b82f6" style={{ zIndex: 11, position: 'relative' }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
@@ -1274,22 +1340,78 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   );
                 })}
               </div>
-              <SettingRow icon={Monitor} label="Background Image" sub={appearance.themeId === "aurora_night" ? "Choose wallpaper for Aurora Night" : "Theme uses its built-in wallpaper — pick one to switch to Aurora Night"} accent="#06b6d4"
-                right={<SelectDropdown
-                  value={appearance.themeId === "aurora_night" ? (BG_OPTIONS.find(b => b.id === appearance.bgId)?.label || "Aurora") : "Theme Built-in"}
-                  options={BG_OPTIONS.map(b => b.label)}
-                  label="Background Image"
-                  onChange={v => {
-                    const bg = BG_OPTIONS.find(b => b.label === v);
-                    if (bg) {
-                      if (appearance.themeId !== "aurora_night") {
-                        appearance.setTheme("aurora_night");
-                      }
-                      appearance.setBg(bg.id);
-                      toast.success(`Background set to: ${bg.label}`, { duration: 5000 });
-                    }
-                  }}
-                />}
+              <SettingRow icon={Monitor} label="Background Image" sub={appearance.customBgUrl ? "Custom uploaded wallpaper active across all themes" : appearance.themeId === "aurora_night" ? "Choose wallpaper for Aurora Night or upload your own" : "Theme uses its built-in wallpaper — or upload any custom image"} accent="#06b6d4"
+                right={
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <SelectDropdown
+                      value={appearance.customBgUrl ? "Custom Upload" : appearance.themeId === "aurora_night" ? (BG_OPTIONS.find(b => b.id === appearance.bgId)?.label || "Aurora") : "Theme Built-in"}
+                      options={BG_OPTIONS.map(b => b.label)}
+                      label="Background Image"
+                      onChange={v => {
+                        const bg = BG_OPTIONS.find(b => b.label === v);
+                        if (bg) {
+                          appearance.setCustomBg(null);
+                          if (appearance.themeId !== "aurora_night") {
+                            appearance.setTheme("aurora_night");
+                          }
+                          appearance.setBg(bg.id);
+                          toast.success(`Background set to: ${bg.label}`, { duration: 4000 });
+                        }
+                      }}
+                    />
+                    <label
+                      className="glass-btn"
+                      style={{
+                        padding: "6px 12px", borderRadius: 8, cursor: "pointer",
+                        background: "rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.16)",
+                        border: "1px solid rgba(var(--tab-active-color-rgb, 74, 222, 128), 0.45)",
+                        color: "var(--tab-active-color, #4ade80)",
+                        fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap",
+                        fontFamily: "var(--app-font, 'Rajdhani', sans-serif)",
+                      }}
+                    >
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: "none" }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 6 * 1024 * 1024) {
+                            toast.error("Image too large — please pick a file under 6 MB.");
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === "string") {
+                              appearance.setCustomBg(reader.result);
+                              toast.success("Custom background applied!");
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {appearance.customBgUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          appearance.setCustomBg(null);
+                          toast.info("Custom background removed");
+                        }}
+                        style={{
+                          padding: "6px 10px", borderRadius: 8, cursor: "pointer",
+                          background: "rgba(239,68,68,0.14)", border: "1px solid rgba(239,68,68,0.38)",
+                          color: "#fca5a5", fontSize: 11.5, fontWeight: 700,
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                }
               />
               <div style={{ height: 6 }} />
             </SectionCard>
@@ -1310,6 +1432,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   }}
                 />}
               />
+              {IS_TESTING_BUILD && (
               <SettingRow icon={Type} label="Subtext Color" sub="Colour for secondary descriptions and minor text globally" accent="#8b5cf6"
                 right={
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -1356,6 +1479,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                 }
               />
+              )}
               <div style={{ height: 6 }} />
             </SectionCard>
 
@@ -1403,7 +1527,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 </div>
               </div>
 
-              {/* Border Radius */}
+              {/* Border Radius (Testing only) */}
+              {IS_TESTING_BUILD && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1418,6 +1543,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   onChange={v => { appearance.setBorderRadius(v); }}
                 />
               </div>
+              )}
 
               {/* Glass Blur */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
@@ -1451,6 +1577,9 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                 />
               </div>
 
+              {/* Developer Color Palettes (Testing build ONLY — removed from clean Production app) */}
+              {IS_TESTING_BUILD && (
+              <>
               {/* Glass Tint Color */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -1663,6 +1792,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                   </div>
                 }
               />
+              </>
+              )}
               <SettingRow icon={Sparkles} label="Animations" sub="Enable smooth page and component transitions" accent="#06b6d4"
                 right={<ToggleSwitch enabled={animPrefs.globalMotion}
                   onChange={v => { updateAnimPref("globalMotion", v); toast.success(v ? "Animations enabled" : "Animations disabled", { duration: 5000 }); }} />}
@@ -2147,7 +2278,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <div style={{ display: "flex", gap: 8 }}>
               {([
                 { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },
-                { Icon: Sparkles, title: "Open Guided Tutorials", run: () => tutorial.openHub() },
+                ...(IS_TESTING_BUILD ? [{ Icon: Sparkles, title: "Open Guided Tutorials", run: () => tutorial.openHub() }] : []),
                 { Icon: Globe2, title: "SDOES website", run: () => void openExternal(WEBSITE_URL) },
                 { Icon: MessageCircle, title: "Report a bug / send feedback", run: () => void openExternal(`${REPO_URL}/issues/new`) },
                 { Icon: ExternalLink, title: "Source code on GitHub", run: () => void openExternal(REPO_URL) },

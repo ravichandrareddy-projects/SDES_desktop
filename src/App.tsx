@@ -67,6 +67,9 @@ import { inTauriShell, getSystemSettings, getExtensionStatus, type ExtensionStat
 import "./App.css";
 import "./themes/themes.css";
 
+const IS_TESTING_APP = import.meta.env.VITE_APP_CHANNEL === "testing";
+const PROD_TOURS_SEEN_KEY = "sdes_prod_tours_seen";
+
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard" },
   { icon: Calendar, label: "Schedule" },
@@ -74,7 +77,7 @@ const navItems = [
   { icon: BarChart2, label: "Reports" },
   { icon: AppWindow, label: "Applications" },
   { icon: FolderSearch, label: "Files" },
-  { icon: Shield, label: "Enforcement" },
+  ...(IS_TESTING_APP ? [{ icon: Shield, label: "Enforcement" }] : []),
   { icon: Headphones, label: "Focus Music" },
   { icon: Settings, label: "Settings" },
   { icon: BookOpen, label: "Rules" },
@@ -232,7 +235,15 @@ function AppShell() {
   const [showAutoUpdateModal, setShowAutoUpdateModal] = useState(false);
   const [authSession, setAuthSession] = useState<SdesAuthSession | null>(null);
   const [streak, setStreak] = useState<StreakStats>({ current: 0, best: 0, activeToday: false, totalDays: 0 });
-  const isTestingBuild = import.meta.env.VITE_APP_CHANNEL === "testing";
+  const isTestingBuild = IS_TESTING_APP;
+  const [toursSeenProd, setToursSeenProd] = useState<boolean>(() => {
+    try { return localStorage.getItem(PROD_TOURS_SEEN_KEY) === "1"; } catch { return false; }
+  });
+  const markProdToursSeen = () => {
+    if (isTestingBuild) return;
+    setToursSeenProd(true);
+    try { localStorage.setItem(PROD_TOURS_SEEN_KEY, "1"); } catch {}
+  };
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const music = useFocusMusic();
   const tutorial = useTutorial();
@@ -541,7 +552,7 @@ function AppShell() {
       case "Reports": return <ReportsView onNavigate={setActiveNav} />;
       case "Applications": return <ApplicationsView onNavigate={setActiveNav} />;
       case "Files": return <FilesView />;
-      case "Enforcement": return <EnforcementView onNavigate={setActiveNav} />;
+      case "Enforcement": return isTestingBuild ? <EnforcementView onNavigate={setActiveNav} /> : <DashboardView onNavigate={setActiveNav} />;
       case "Rules": return <RulesView onNavigate={setActiveNav} />;
       case "AI Assignment": return <AiAssignmentView onNavigate={setActiveNav} />;
       case "Settings": return <SettingsView onRescan={() => void runDiscovery()} />;
@@ -718,7 +729,8 @@ function AppShell() {
             {/* Bottom Section */}
             {sidebarOpen && (
               <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
-                {/* SDOES Guardian */}
+                {/* SDOES Guardian (Testing build only — removed from clean Production sidebar) */}
+                {isTestingBuild && (
                 <div style={{
                   display: "flex", alignItems: "center", gap: 9,
                   padding: "8px 10px",
@@ -746,6 +758,7 @@ function AppShell() {
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Quick Actions */}
                 <button
@@ -906,12 +919,16 @@ function AppShell() {
             onMouseDown={handleWindowDrag}
             onDoubleClick={handleWindowDoubleClick}
             >
-              {/* Left: Tours Button */}
+              {/* Left: Tours Button (always visible in Testing; shown ONLY once in Production) */}
               <div style={{ justifySelf: "start", display: "flex", alignItems: "center", gap: 8 }} data-tauri-drag-region>
+                {(isTestingBuild || !toursSeenProd) && (
                 <button
                   type="button"
                   data-tour="topbar-help-btn"
-                  onClick={() => tutorial.openHub()}
+                  onClick={() => {
+                    tutorial.openHub();
+                    markProdToursSeen();
+                  }}
                   title="Guided Product Tours & Tutorials"
                   aria-label="Guided Product Tours & Tutorials"
                   className="sdes-topbar-chip"
@@ -938,6 +955,7 @@ function AppShell() {
                   <HelpCircle size={13} color="#22d3ee" />
                   <span className="sdes-topbar-tours-label">TOURS</span>
                 </button>
+                )}
               </div>
               {/* Center: Status Glass Card */}
               <div className="sdes-topbar-chip sdes-topbar-status-card" data-tour="topbar-status" style={{
@@ -1270,7 +1288,10 @@ function AppShell() {
         <WhatsNewModal
           currentVersion="3.0.0"
           suppress={!!tutorial.activeFlow}
-          onClose={() => tutorial.maybeStartWelcomeOnFirstLaunch()}
+          onClose={() => {
+            tutorial.maybeStartWelcomeOnFirstLaunch();
+            markProdToursSeen();
+          }}
         />
         <AnimatePresence>
           {locked && (
@@ -1406,7 +1427,15 @@ function DesktopTitleBar({
   const { summary } = useTelemetry();
   const current = summary?.currentTask;
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const isTestingBuild = import.meta.env.VITE_APP_CHANNEL === "testing";
+  const isTestingBuild = IS_TESTING_APP;
+  const [toursSeenProd, setToursSeenProd] = useState<boolean>(() => {
+    try { return localStorage.getItem(PROD_TOURS_SEEN_KEY) === "1"; } catch { return false; }
+  });
+  const markProdToursSeen = () => {
+    if (isTestingBuild) return;
+    setToursSeenProd(true);
+    try { localStorage.setItem(PROD_TOURS_SEEN_KEY, "1"); } catch {}
+  };
 
   useEffect(() => {
     const onSidebar = (ev: Event) => {

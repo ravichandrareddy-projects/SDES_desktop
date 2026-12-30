@@ -1135,3 +1135,9 @@ body.theme-cyberBlue .section-card-glass {
   animation-delay: 0.8s;
   background: #ef4444;
 }
+
+/* ── Custom Uploaded Background Override (works across ALL 12 themes) ── */
+body.has-custom-bg .sdes-bg-layer {
+  opacity: 1 !important;
+  z-index: 0 !important;
+}

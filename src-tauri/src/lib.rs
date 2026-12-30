@@ -287,6 +287,7 @@ pub fn run() {
             commands::verify_password,
             commands::get_extension_status,
             commands::export_analytics_report,
+            commands::write_tester_changes_file,
             updater::check_app_update,
             updater::download_and_install_update,
             supabase_auth::start_browser_login,

@@ -1949,3 +1949,18 @@ pub async fn open_extension_folder(app: tauri::AppHandle) -> Result<String, Stri
     .await
     .map_err(|e| format!("open extension folder task failed: {e}"))?
 }
+
+#[tauri::command]
+pub async fn write_tester_changes_file(json: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = dirs::download_dir()
+            .or_else(dirs::home_dir)
+            .ok_or_else(|| "Could not resolve Downloads directory".to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create dir failed: {e}"))?;
+        let path = dir.join("SDOES_tester_changes.json");
+        std::fs::write(&path, json).map_err(|e| format!("write failed: {e}"))?;
+        Ok(path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("tester log task failed: {e}"))?
+}
