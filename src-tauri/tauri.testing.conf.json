@@ -17,5 +17,18 @@
         "titleBarStyle": "Overlay"
       }
     ]
+  },
+  "bundle": {
+    "icon": [
+      "icons/testing/32x32.png",
+      "icons/testing/128x128.png",
+      "icons/testing/icon.ico",
+      "icons/testing/icon.png"
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/testing/icon.ico"
+      }
+    }
   }
 }
