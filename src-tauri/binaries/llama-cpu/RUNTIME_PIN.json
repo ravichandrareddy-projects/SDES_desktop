@@ -1,0 +1,8 @@
+{
+  "name": "llama.cpp Windows CPU x64",
+  "version": "b13885",
+  "source_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13885/llama-b13885-bin-win-cpu-x64.zip",
+  "archive_bytes": 27843962,
+  "archive_sha256": "091f14f536c09b9280e18d5016552398a2a7c46ff41aa3722dd2ab0b29fc84ad",
+  "license": "MIT (llama.cpp), Apache-2.0 (LLVM OpenMP runtime)"
+}

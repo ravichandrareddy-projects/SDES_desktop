@@ -4,6 +4,7 @@ mod analytics;
 mod commands;
 
 mod db;
+mod ego_speech;
 
 mod file_scanner;
 
@@ -14,6 +15,7 @@ mod ego_overlay;
 mod guardian_watchdog;
 
 mod launcher;
+mod local_ego;
 
 mod notifications;
 
@@ -293,6 +295,25 @@ pub fn run() {
             supabase_auth::start_browser_login,
             supabase_auth::get_auth_session,
             supabase_auth::clear_auth_session,
+            local_ego::ego_get_status,
+            local_ego::ego_list_models,
+            local_ego::ego_pick_gguf_file,
+            local_ego::ego_import_model,
+            local_ego::ego_select_model,
+            local_ego::ego_remove_model,
+            local_ego::ego_download_muse_model,
+            local_ego::ego_cancel_download,
+            local_ego::ego_start_runtime,
+            local_ego::ego_stop_runtime,
+            local_ego::ego_cancel_request,
+            local_ego::ego_chat,
+            local_ego::ego_test_chat,
+            local_ego::ego_test_scheduling,
+            local_ego::ego_generate_schedule_draft,
+            local_ego::ego_classify_ambiguous_page,
+            ego_speech::ego_list_voices,
+            ego_speech::ego_speak,
+            ego_speech::ego_stop_speech,
         ])
 
         .build(tauri::generate_context!())
@@ -300,6 +321,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                local_ego::shutdown_sidecar();
+                ego_speech::stop_speech_internal();
                 if let Some(state) = app_handle.try_state::<crate::commands::AppState>() {
                     let _ = crate::workspace::capture_workspace_if_meaningful(&state.db);
                 }

@@ -1,0 +1,11 @@
+root ::= "{" ws "\"schema_version\"" ws ":" ws "\"1.0\"" ws "," ws "\"type\"" ws ":" ws "\"classification\"" ws "," ws "\"classification\"" ws ":" ws ("\"relevant\"" | "\"distracting\"" | "\"uncertain\"") ws "," ws "\"reason\"" ws ":" ws string ws "," ws "\"confidence\"" ws ":" ws ("\"low\"" | "\"medium\"" | "\"high\"") ws "}"
+
+ws ::= [ \t\n]*
+string ::= "\"" ([^"\\] | "\\" .)* "\""
+int ::= [0-9]+
+bool ::= "true" | "false"
+null ::= "null"
+str-or-null ::= string | null
+str-list ::= "[" ws (string (ws "," ws string)*)? ws "]"
+session ::= "{" ws "\"topic\"" ws ":" ws string ws "," ws "\"duration_minutes\"" ws ":" ws int ws "}"
+sessions ::= "[" ws (session (ws "," ws session)*)? ws "]"

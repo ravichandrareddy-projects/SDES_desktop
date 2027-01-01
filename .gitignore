@@ -76,3 +76,24 @@ src.zip
 # Strix security scan output
 strix_runs/
 agent_runs/
+
+# Code-signing certificates, private keys, and secrets (NEVER commit)
+*.pfx
+*.p12
+*.cer
+*.crt
+*.key
+*.pem
+*.snk
+*.spc
+*.pvk
+signing-secrets.*
+*.msi
+
+# Downloaded pinned llama.cpp binaries (restore from RUNTIME_PIN.json)
+src-tauri/binaries/llama-cpu/*.exe
+src-tauri/binaries/llama-cpu/*.dll
+
+# Local GGUF models & raw delivery archives (host via GitHub Releases, never git)
+*.gguf
+Ai_local integration!/

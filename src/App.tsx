@@ -58,6 +58,7 @@ import StartupSplash from "./components/StartupSplash";
 import { TutorialProvider, useTutorial } from "./context/TutorialContext";
 import TutorialOverlay from "./components/TutorialOverlay";
 import TutorialHubModal from "./components/TutorialHubModal";
+import EgoAiPanel from "./components/EgoAiPanel";
 import { checkAppUpdate, getAuthSession, type SdesAuthSession, type UpdateCheckResult } from "./lib/sdesClientServices";
 import { computeFocusStreak, type StreakStats } from "./lib/streak";
 import { fetchAnalyticsSummary } from "./lib/tauriApi";
@@ -1728,6 +1729,7 @@ function BootGate() {
         />
       )}
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>{content}</div>
+      {inTauriShell() && <EgoAiPanel />}
       <TutorialOverlay />
       <TutorialHubModal />
     </div>

@@ -14,6 +14,7 @@ import GlassSelect from "../components/shared/GlassSelect";
 import AssessmentModal from "../components/AssessmentModal";
 import ManualScheduleModal from "../components/ManualScheduleModal";
 import AiBridgeModal from "../components/AiBridgeModal";
+import EgoScheduleModal from "../components/EgoScheduleModal";
 import { listen } from "@tauri-apps/api/event";
 import { useTelemetry } from "../context/TelemetryContext";
 import { useAnimations } from "../context/AnimationContext";
@@ -141,6 +142,7 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
   // Modal & Menu states for Manual Schedule CRUD
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [aiBridgeOpen, setAiBridgeOpen] = useState(false);
+  const [egoScheduleOpen, setEgoScheduleOpen] = useState(false);
   const [editBlockId, setEditBlockId] = useState<number | null>(null);
   const [activeMenuBlockId, setActiveMenuBlockId] = useState<number | null>(null);
   const [deletingBlock, setDeletingBlock] = useState<DayScheduleBlock | null>(null);
@@ -217,6 +219,12 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
       if (unlisten) unlisten();
     };
   }, [loadBlocks, refresh]);
+
+  useEffect(() => {
+    const onOpenEgo = () => setEgoScheduleOpen(true);
+    window.addEventListener("sdes:open-ego-schedule", onOpenEgo);
+    return () => window.removeEventListener("sdes:open-ego-schedule", onOpenEgo);
+  }, []);
 
   useEffect(() => {
     void getSystemScanStats()
@@ -431,7 +439,26 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                       }}
                       placeholder="Describe your learning goals and focus areas..."
                     />
-                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                      <button
+                        data-tour="schedule-ego-local-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEgoScheduleOpen(true);
+                          notifyAction("schedule-ai-opened");
+                        }}
+                        className="sdes-btn-primary"
+                        style={{
+                          flex: 1,
+                          minWidth: 140,
+                          background: "linear-gradient(135deg, rgba(16,185,129,0.34), rgba(6,182,212,0.28))",
+                          border: "1px solid rgba(52,211,153,0.55)",
+                          boxShadow: "0 0 20px rgba(16,185,129,0.18)",
+                          borderRadius: 12,
+                        }}
+                      >
+                        <Sparkles size={14} /> EGO AI (Local)
+                      </button>
                       <button
                         data-tour="schedule-ai-btn"
                         onClick={(e) => {
@@ -439,16 +466,16 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
                           setAiBridgeOpen(true);
                           notifyAction("schedule-ai-opened");
                         }}
-                        className="sdes-btn-primary"
+                        className="sdes-btn-ghost"
                         style={{
-                          flex: 1,
-                          background: "linear-gradient(135deg, rgba(6,182,212,0.34), rgba(139,92,246,0.28))",
-                          border: "1px solid rgba(6,182,212,0.55)",
-                          boxShadow: "0 0 20px rgba(6,182,212,0.18)",
+                          padding: "0 12px",
+                          border: "1px solid rgba(6,182,212,0.4)",
                           borderRadius: 12,
+                          fontSize: 11.5,
+                          color: "#67e8f9",
                         }}
                       >
-                        <Sparkles size={14} /> Generate with AI (5 LLMs • Free)
+                        External AI
                       </button>
                       <button
                         onClick={(e) => { e.stopPropagation(); void handleGenerate(); }}
@@ -1199,6 +1226,19 @@ export default function ScheduleView({ onNavigate }: ScheduleViewProps) {
         onClose={() => setAiBridgeOpen(false)}
         initialGoal=""
         onImported={async () => {
+          await loadBlocks();
+          await refresh();
+        }}
+      />
+      <EgoScheduleModal
+        isOpen={egoScheduleOpen}
+        onClose={() => setEgoScheduleOpen(false)}
+        onOpenManual={() => {
+          setEgoScheduleOpen(false);
+          setCreationMode("manual");
+          setManualModalOpen(true);
+        }}
+        onSaved={async () => {
           await loadBlocks();
           await refresh();
         }}

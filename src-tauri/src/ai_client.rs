@@ -128,6 +128,17 @@ pub async fn complete_json(
         .await
         .map_err(|e| format!("read AI configuration task failed: {e}"))?;
 
+    if provider_setting
+        .as_deref()
+        .map(|s| s.trim().eq_ignore_ascii_case("local_device"))
+        .unwrap_or(false)
+    {
+        return Err(
+            "LOCAL_DEVICE_PROVIDER: Local on-device EGO AI is active. Use the EGO AI (Local) button in Schedule or the bottom-right EGO AI launcher (or switch AI Provider in Settings -> Integrations for cloud/Ollama API calls)."
+                .to_string(),
+        );
+    }
+
     let provider = detect_provider(
         provider_setting.as_deref(),
         &api_key,

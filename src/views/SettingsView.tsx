@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { ToggleSwitch } from "../components/shared";
 import UpdateModal from "../components/shared/UpdateModal";
 import TimePickerInput from "../components/shared/TimePickerInput";
+import EgoLocalSettingsCard from "../components/EgoLocalSettingsCard";
 import {
   checkAppUpdate,
   clearAuthSession,
@@ -640,6 +641,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
   const [aiProvider, setAiProvider] = useState("auto");
   const [aiModel, setAiModel] = useState("");
   const [aiBaseUrl, setAiBaseUrl] = useState("");
+  const [egoVoiceEnabled, setEgoVoiceEnabled] = useState(false);
+  const [egoVoiceName, setEgoVoiceName] = useState("");
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [dbPath, setDbPath] = useState("");
   const [mobileRequired, setMobileRequired] = useState(false);
@@ -655,6 +658,8 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       if (st.ai_provider) setAiProvider(st.ai_provider);
       if (st.ai_model) setAiModel(st.ai_model);
       if (st.ai_base_url) setAiBaseUrl(st.ai_base_url);
+      setEgoVoiceEnabled(["1", "true", "on", "yes"].includes((st.ego_voice_enabled ?? "").toLowerCase()));
+      if (st.ego_voice_name) setEgoVoiceName(st.ego_voice_name);
       setMobileRequired(["1", "true", "on", "yes"].includes((st.strict_mobile_required ?? "").toLowerCase()));
     }).catch(() => {});
     const poll = () => getExtensionStatus().then(setExtStatus).catch(() => {});
@@ -1968,6 +1973,15 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
       case "Integrations":
         return (
           <>
+            <div style={{ marginBottom: 16 }}>
+              <EgoLocalSettingsCard
+                voiceEnabled={egoVoiceEnabled}
+                onVoiceEnabledChange={setEgoVoiceEnabled}
+                voiceName={egoVoiceName}
+                onVoiceNameChange={setEgoVoiceName}
+              />
+            </div>
+
             <SectionCard title="AI Assistant (Any LLM Provider)" accentColor="#06b6d4" style={{ marginBottom: 16 }}>
               <SettingRow icon={Sparkles} label="AI Provider" sub="Auto-detects Groq (gsk_), OpenAI (sk-), Gemini (AIza), Claude (sk-ant-), OpenRouter, or custom OpenAI-compatible endpoints." accent="#06b6d4"
                 right={
@@ -1986,6 +2000,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
                     <option value="gemini">Google Gemini</option>
                     <option value="anthropic">Anthropic Claude</option>
                     <option value="openrouter">OpenRouter</option>
+                    <option value="local_device">Run on this device (EGO Local)</option>
                     <option value="custom">Custom / Local Ollama</option>
                   </select>
                 }

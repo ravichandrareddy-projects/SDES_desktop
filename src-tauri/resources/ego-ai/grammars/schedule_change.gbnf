@@ -1,0 +1,11 @@
+root ::= "{" ws "\"schema_version\"" ws ":" ws "\"1.0\"" ws "," ws "\"type\"" ws ":" ws "\"schedule_change\"" ws "," ws "\"sessions\"" ws ":" ws sessions ws "," ws "\"needs_clarification\"" ws ":" ws bool ws "," ws "\"clarification_question\"" ws ":" ws str-or-null ws "," ws "\"total_minutes\"" ws ":" ws int ws "," ws "\"change_summary\"" ws ":" ws string ws "," ws "\"preserved_commitments\"" ws ":" ws str-list ws "}"
+
+ws ::= [ \t\n]*
+string ::= "\"" ([^"\\] | "\\" .)* "\""
+int ::= [0-9]+
+bool ::= "true" | "false"
+null ::= "null"
+str-or-null ::= string | null
+str-list ::= "[" ws (string (ws "," ws string)*)? ws "]"
+session ::= "{" ws "\"topic\"" ws ":" ws string ws "," ws "\"duration_minutes\"" ws ":" ws int ws "}"
+sessions ::= "[" ws (session (ws "," ws session)*)? ws "]"

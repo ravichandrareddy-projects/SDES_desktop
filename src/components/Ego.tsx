@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAnimations } from "../context/AnimationContext";
 import type { WarningOverlayState } from "../hooks/useAppTelemetry";
 import { inTauriShell, toAppIconSrc } from "../lib/tauriApi";
+import { egoSpeak } from "../lib/egoLocal";
 import "../../sdes-browser-extension/ego.js";
 import "../../sdes-browser-extension/ego.css";
 import "./Ego.css";
@@ -54,7 +55,20 @@ export function EgoWindow() {
     void invoke("demo_resize_notepad", { preset }).catch(() => {});
   };
   useEffect(() => {
-    invoke<Notice>("ego_notice").then(setNotice).catch(() => setError(true));
+    invoke<Notice>("ego_notice").then((n) => {
+      setNotice(n);
+      if (n && !n.demo) {
+        if (n.done) {
+          void egoSpeak("Good job. Focus session complete.", "complete").catch(() => {});
+        } else {
+          const target = (n.name || "").trim();
+          const line = target
+            ? `${target} is paused until your focus session ends.`
+            : "Stay focused. That distraction is paused until your session ends.";
+          void egoSpeak(line, "block").catch(() => {});
+        }
+      }
+    }).catch(() => setError(true));
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") void back(); };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);

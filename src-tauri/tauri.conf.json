@@ -31,10 +31,18 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm"],
+    "targets": ["msi", "nsis", "deb", "rpm"],
+    "publisher": "SDOES",
+    "homepage": "https://sdoes.indevs.in/",
+    "copyright": "© 2026 SDOES. All rights reserved.",
+    "category": "Productivity",
+    "shortDescription": "Local-first focus enforcement and study scheduler",
+    "longDescription": "SDOES (Strict Discipline Obsessed EGO System) is a local-first desktop focus enforcement application that pauses distracting apps and websites, launches scheduled study workspaces in 1 click, and tracks streaks offline.",
     "licenseFile": "EULA-AND-PRIVACY.txt",
     "resources": {
-      "../sdes-browser-extension": "sdes-browser-extension"
+      "../sdes-browser-extension": "sdes-browser-extension",
+      "binaries/llama-cpu": "binaries/llama-cpu",
+      "resources/ego-ai": "resources/ego-ai"
     },
     "icon": [
       "icons/32x32.png",
@@ -44,6 +52,19 @@
       "icons/icon.ico"
     ],
     "windows": {
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "tsp": true,
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "wix": {
+        "version": "0.2.0",
+        "upgradeCode": "95961cb8-735e-50d8-af80-b0852d4c1f41",
+        "language": "en-US"
+      },
       "nsis": {
         "installerIcon": "icons/icon.ico",
         "headerImage": "icons/nsis-header.bmp",
