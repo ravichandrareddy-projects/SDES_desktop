@@ -2289,7 +2289,7 @@ export default function SettingsView({ onRescan }: { onRescan?: () => void | Pro
             <p style={{ color: "var(--custom-text-muted, var(--text-muted, #cbd5e1))", fontSize: 11, lineHeight: 1.7, marginBottom: 10, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>
               Strict Discipline Obsessed EGO System. Built to protect your focus, enforce discipline, and help you achieve extraordinary results.
             </p>
-            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginBottom: 12, opacity: 0.85, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2026 SDOES. All rights reserved.</div>
+            <div style={{ color: "var(--custom-text-muted, var(--text-muted, #94a3b8))", fontSize: 10, marginBottom: 12, opacity: 0.85, fontFamily: "var(--app-font, 'Rajdhani', sans-serif)" }}>© 2027 SDOES. All rights reserved.</div>
             <div style={{ display: "flex", gap: 8 }}>
               {([
                 { Icon: Database, title: "Show data folder", run: () => dbPath ? void revealItemInDir(dbPath).catch(() => toast.error("Could not open the folder")) : toast.info("Data folder not available yet") },

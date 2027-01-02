@@ -34,7 +34,7 @@
     "targets": ["msi", "nsis", "deb", "rpm"],
     "publisher": "SDOES",
     "homepage": "https://sdoes.indevs.in/",
-    "copyright": "© 2026 SDOES. All rights reserved.",
+    "copyright": "© 2027 SDOES. All rights reserved.",
     "category": "Productivity",
     "shortDescription": "Local-first focus enforcement and study scheduler",
     "longDescription": "SDOES (Strict Discipline Obsessed EGO System) is a local-first desktop focus enforcement application that pauses distracting apps and websites, launches scheduled study workspaces in 1 click, and tracks streaks offline.",
