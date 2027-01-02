@@ -8,6 +8,7 @@ const TESTER_ACCESS_HASHES = new Set<string>([
   "18c53e8de859329f87be8a4802d6b7571cf1f9c361fada4249dfdf331facd32a",
   "71d614bc3295d40ddea61f31b32174fadcf3001cb0c686ada6a6b86c1711f642",
   "fa348dcecbf808e2c20445939647e4f0ba2cc9915a8b8f0b968cfb01082e8bae",
+  "0e5d5957b6052f6e16b742d22eeb0333e554b7b34e72264cf437c321a5638465",
 ]);
 
 const STORAGE_KEY = "sdes_tester_access_hash";
@@ -22,7 +23,7 @@ export function isTesterAccessGranted(): boolean {
 }
 
 export function formatAccessCode(raw: string): string {
-  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
   const parts = clean.match(/.{1,4}/g) ?? [];
   return parts.join("-");
 }
@@ -43,8 +44,8 @@ export default function TesterAccessGate({ onUnlocked }: { onUnlocked: () => voi
   const handleVerify = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const normalized = formatAccessCode(code);
-    if (normalized.length !== 14) {
-      setError("Enter a complete 12-character code (XXXX-XXXX-XXXX)");
+    if (normalized.length !== 14 && normalized.length !== 19) {
+      setError("Enter a complete tester access code (12 or 16 characters)");
       return;
     }
     setChecking(true);
@@ -119,7 +120,7 @@ export default function TesterAccessGate({ onUnlocked }: { onUnlocked: () => voi
         </div>
 
         <p style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.5, margin: "0 0 18px" }}>
-          Enter your 12-character tester access code (<code style={{ color: "#e2e8f0" }}>XXXX-XXXX-XXXX</code>) to unlock SDOES.
+          Enter your tester access code (<code style={{ color: "#e2e8f0" }}>XXXX-XXXX-XXXX</code> or <code style={{ color: "#e2e8f0" }}>XXXX-XXXX-XXXX-XXXX</code>) to unlock SDOES.
         </p>
 
         <div style={{ position: "relative", marginBottom: 10 }}>
@@ -136,8 +137,8 @@ export default function TesterAccessGate({ onUnlocked }: { onUnlocked: () => voi
               setCode(formatAccessCode(e.target.value));
               if (error) setError(null);
             }}
-            placeholder="XXXX-XXXX-XXXX"
-            maxLength={14}
+            placeholder="XXXX-XXXX-XXXX-XXXX"
+            maxLength={19}
             spellCheck={false}
             autoComplete="off"
             style={{
