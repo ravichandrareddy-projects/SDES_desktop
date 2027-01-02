@@ -1,0 +1,143 @@
+name: Build macOS & Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-cross-platform.yml"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  LLAMA_VERSION: b13885
+
+jobs:
+  build-linux:
+    name: Linux (x64 .deb / .rpm / .AppImage)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri v2 & RPM system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            libfuse2 \
+            patchelf \
+            rpm
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Download pinned llama.cpp Linux x64 CPU runtime
+        run: |
+          set -euo pipefail
+          ARCHIVE="llama-${LLAMA_VERSION}-bin-ubuntu-x64.tar.gz"
+          EXPECTED_SHA256="8f9a337b5a83e8f018519db79dca2c10980569e0e622df1da090932753d0fd37"
+          curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+          echo "${EXPECTED_SHA256}  /tmp/${ARCHIVE}" | sha256sum -c -
+          mkdir -p src-tauri/binaries/llama-cpu /tmp/llama-extract
+          tar -xzf "/tmp/${ARCHIVE}" -C /tmp/llama-extract
+          find /tmp/llama-extract \( -type f -o -type l \) \( -name "llama-server" -o -name "*.so*" \) -exec cp -P {} src-tauri/binaries/llama-cpu/ \;
+          chmod +x src-tauri/binaries/llama-cpu/llama-server
+          ls -lh src-tauri/binaries/llama-cpu/
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDOES Linux packages (.deb, .rpm, .AppImage)
+        env:
+          VITE_APP_CHANNEL: production
+        run: pnpm tauri build --bundles deb,rpm,appimage
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDOES-linux-x64
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS (Apple Silicon .dmg / .app)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Download pinned llama.cpp macOS arm64 CPU runtime
+        run: |
+          set -euo pipefail
+          ARCHIVE="llama-${LLAMA_VERSION}-bin-macos-arm64.tar.gz"
+          EXPECTED_SHA256="68406154be80a54068aebdc8ede9e7721384d025fdcd234b34fa7a356ac352dd"
+          curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+          echo "${EXPECTED_SHA256}  /tmp/${ARCHIVE}" | shasum -a 256 -c -
+          mkdir -p src-tauri/binaries/llama-cpu /tmp/llama-extract
+          tar -xzf "/tmp/${ARCHIVE}" -C /tmp/llama-extract
+          find /tmp/llama-extract \( -type f -o -type l \) \( -name "llama-server" -o -name "*.dylib" \) -exec cp -P {} src-tauri/binaries/llama-cpu/ \;
+          chmod +x src-tauri/binaries/llama-cpu/llama-server
+          ls -lh src-tauri/binaries/llama-cpu/
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDOES macOS app & .dmg
+        env:
+          VITE_APP_CHANNEL: production
+        run: pnpm tauri build --config '{"identifier":"com.sdoes.desktop"}' --bundles dmg,app
+
+      - name: Package .app archive
+        run: |
+          cd src-tauri/target/release/bundle/macos
+          zip -r SDOES-macos-arm64-app.zip SDOES.app
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDOES-macos-arm64
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/macos/SDOES-macos-arm64-app.zip
+          if-no-files-found: error
