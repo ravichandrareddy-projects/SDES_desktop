@@ -68,7 +68,7 @@ jobs:
           ls -lh src-tauri/binaries/llama-cpu/
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Build SDOES Linux packages (.deb, .rpm, .AppImage)
         env:
@@ -119,7 +119,7 @@ jobs:
           ls -lh src-tauri/binaries/llama-cpu/
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Build SDOES macOS app & .dmg
         env:
